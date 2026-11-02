@@ -961,21 +961,47 @@ InitSocket = async (io) => {
             }
         }))
 
-        // 12. QUYEN: lắng nghe điểm quyền
-        socket.on(CONSTANT.SCORE_QUYEN, safeSocketHandler('SCORE_QUYEN', (input) => {
-            console.log('Điểm quyền: ', input);
-            // io.to(client.room_id).emit(CONSTANT.SCORE_QUYEN, input);
+        // Gửi điểm của 1 giám định (Quyền / Võ nhạc) về phòng thi đấu.
+        // Điểm luôn gắn với vị trí giám định (referrer) do admin phân công,
+        // lấy từ MapConn phía server — không tin referrer do client tự gửi.
+        const emitJudgeScore = (eventName, input) => {
             const client = MapConn[`${socket.id}`];
-            // gửi Admin
-            io.to(client?.room_id ?? connAdmin?.room_id).emit(CONSTANT.SCORE_QUYEN, {
-                type: CONSTANT.SCORE_QUYEN,
+            if (!client || !client.token) {
+                console.log(` [${eventName}] Client ${socket.id} chưa được xác thực`);
+                return;
+            }
+            const referrer = Number(client.referrer);
+            if (client.register_status_code === 'ADMIN' || !Number.isInteger(referrer) || referrer < 1) {
+                console.log(` [${eventName}] ${socket.id} chưa được phân công vị trí giám định`);
+                return;
+            }
+            const score = Number(input?.score);
+            if (!Number.isFinite(score)) {
+                console.log(` [${eventName}] Điểm không hợp lệ từ GĐ${referrer}:`, input?.score);
+                return;
+            }
+            const room_id = client.room_id ?? connAdmin?.room_id;
+            console.log(`📥 [${eventName}] GĐ${referrer} chấm ${score} điểm`);
+            io.to(room_id).emit(eventName, {
+                type: eventName,
                 status: 200,
                 message: 'Thực hiện thành công',
                 data: {
-                    score: input.score, 
-                    referrer: client.referrer,
+                    score: score,
+                    referrer: referrer,
                 }
-            })
+            });
+        };
+
+        // 12. QUYEN: lắng nghe điểm quyền
+        socket.on(CONSTANT.SCORE_QUYEN, safeSocketHandler('SCORE_QUYEN', (input) => {
+            emitJudgeScore(CONSTANT.SCORE_QUYEN, input);
+        }))
+
+        // 12b. VONHAC: lắng nghe điểm võ nhạc (tách riêng với quyền để
+        // bảng điểm Võ nhạc chỉ nhận điểm từ màn hình Võ nhạc của giám định)
+        socket.on(CONSTANT.SCORE_VONHAC, safeSocketHandler('SCORE_VONHAC', (input) => {
+            emitJudgeScore(CONSTANT.SCORE_VONHAC, input);
         }))
 
         // 13. DK_INFO: lắng nghe thông tin đk

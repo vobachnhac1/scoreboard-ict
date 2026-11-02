@@ -980,15 +980,17 @@ export default function BangDiemVoNhac() {
     );
   };
 
-  // lắng nghe điểm quyền
-  useSocketEvent(MSG_TP_CLIENT.SCORE_QUYEN, (response) => {
+  // lắng nghe điểm võ nhạc — mỗi điểm gắn với vị trí giám định (referrer)
+  useSocketEvent(MSG_TP_CLIENT.SCORE_VONHAC, (response) => {
     if (!showWaiting) return;
-    if (response?.data?.referrer) {
-      setScores({
-        ...scores,
-        [`judge${response?.data?.referrer}`]: response?.data?.score,
-      });
-    }
+    const referrer = Number(response?.data?.referrer);
+    if (!referrer) return;
+    // Dùng scoresRef.current (giá trị mới nhất) thay vì `scores` của lần render trước,
+    // tránh trường hợp nhiều giám định gửi gần như cùng lúc làm mất điểm của nhau
+    setScores({
+      ...scoresRef.current,
+      [`judge${referrer}`]: response?.data?.score,
+    });
   });
 
   // Timer functions

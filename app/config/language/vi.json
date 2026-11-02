@@ -2524,5 +2524,39 @@
     "custom_sheet_name": "Tên danh sách (HC_AUTO_...)",
     "custom_sheet_name_placeholder": "Nhập hậu tố (Bỏ trống để dùng ngày giờ tạo)",
     "win_prefix": "T.T."
+  },
+  "ui": {
+    "nav": {
+      "aria": "Điều hướng chính",
+      "overview": "Tổng quan",
+      "group_prepare": "Chuẩn bị giải",
+      "group_compete": "Thi đấu",
+      "group_after": "Sau giải",
+      "group_system": "Hệ thống",
+      "license": "License & gói",
+      "config": "Cấu hình thi đấu",
+      "competition": "Giải & nội dung",
+      "connect": "Kết nối giám định",
+      "sync": "Đồng bộ & sao lưu",
+      "update": "Cập nhật phần mềm",
+      "guide": "Hướng dẫn",
+      "about": "Giới thiệu & liên hệ",
+      "lock_activate": "Kích hoạt",
+      "lock_activate_hint": "Cần kích hoạt license",
+      "lock_enterprise": "Gói DN",
+      "lock_enterprise_hint": "Cần gói Doanh nghiệp"
+    },
+    "topbar": {
+      "license_hint": "Xem gói & license",
+      "package": "Gói",
+      "activated": "Đã kích hoạt",
+      "expires": "hết hạn",
+      "not_activated": "Chưa kích hoạt",
+      "server_online": "Máy chủ trực tuyến",
+      "server_offline": "Mất kết nối máy chủ",
+      "light": "Giao diện sáng",
+      "dark": "Giao diện tối",
+      "language": "Đổi ngôn ngữ"
+    }
   }
 }

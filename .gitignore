@@ -41,3 +41,5 @@ server/uploads/*
 !server/uploads/logos/
 server/uploads/logos/*
 !server/uploads/logos/.gitkeep
+# Cache build webpack
+.webpack-cache/

@@ -9,6 +9,7 @@ import { initI18n } from './i18n';
 import { connectSocket, disconnectSocket } from './config/redux/reducers/socket-reducer';
 import { useSocketEvent, emitSocketEvent } from './config/hooks/useSocketEvents';
 import { ThemeProvider } from './contexts/ThemeContext';
+import AntdThemeBridge from './components/ui/AntdThemeBridge';
 
 import { checkLicenseStatus, setLicenseStatus } from './config/redux/controller/licenseSlice';
 
@@ -49,9 +50,11 @@ const App = () => {
 
   return (
     <ThemeProvider>
-      <HashRouter>
-        <Routes />
-      </HashRouter>
+      <AntdThemeBridge>
+        <HashRouter>
+          <Routes />
+        </HashRouter>
+      </AntdThemeBridge>
     </ThemeProvider>
   );
 };

@@ -2539,5 +2539,39 @@
     "custom_sheet_name": "Competition Name (HC_AUTO_...)",
     "custom_sheet_name_placeholder": "Enter name suffix (leave blank for timestamp)",
     "win_prefix": "win."
+  },
+  "ui": {
+    "nav": {
+      "aria": "Main navigation",
+      "overview": "Overview",
+      "group_prepare": "Prepare",
+      "group_compete": "Compete",
+      "group_after": "After the event",
+      "group_system": "System",
+      "license": "License & plan",
+      "config": "Competition settings",
+      "competition": "Events & matches",
+      "connect": "Judge connections",
+      "sync": "Sync & backup",
+      "update": "Software update",
+      "guide": "User guide",
+      "about": "About & contact",
+      "lock_activate": "Activate",
+      "lock_activate_hint": "License activation required",
+      "lock_enterprise": "Enterprise",
+      "lock_enterprise_hint": "Requires Enterprise plan"
+    },
+    "topbar": {
+      "license_hint": "View plan & license",
+      "package": "Plan",
+      "activated": "Activated",
+      "expires": "expires",
+      "not_activated": "Not activated",
+      "server_online": "Server online",
+      "server_offline": "Server disconnected",
+      "light": "Light theme",
+      "dark": "Dark theme",
+      "language": "Change language"
+    }
   }
 }

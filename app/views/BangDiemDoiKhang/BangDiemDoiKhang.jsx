@@ -3361,8 +3361,9 @@ const BangDiemDoiKhang = () => {
                     onClick: handleStopMedical,
                   }
                   : {
-                    label: startPauseLabel,
-                    hint: hint("TOGGLE_TIMER"),
+                    // Đang nghỉ giữa hiệp: nút bị khoá → ghi rõ "Đang nghỉ" thay vì "Tạm dừng"
+                    label: isBreakTime ? t("ui.doikhang.on_break", "ĐANG NGHỈ") : startPauseLabel,
+                    hint: isBreakTime ? undefined : hint("TOGGLE_TIMER"),
                     disabled: isBreakTime,
                     onClick: toggleTimer,
                     icon: isRunning ? (

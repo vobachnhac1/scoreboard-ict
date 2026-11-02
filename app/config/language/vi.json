@@ -2590,7 +2590,8 @@
       "sound": "Âm thanh",
       "system": "Hệ thống",
       "time": "Thời gian",
-      "time_and_fouls": "Thời gian và lỗi"
+      "time_and_fouls": "Thời gian và lỗi",
+      "on_break": "ĐANG NGHỈ"
     },
     "quyen": {
       "close_scoring": "ĐÓNG CHẤM ĐIỂM",
@@ -2665,7 +2666,7 @@
       "qr_zalo_alt": "Mã QR Zalo hỗ trợ",
       "scan_to_download": "Quét mã bằng điện thoại để tải",
       "server_offline": "Mất kết nối",
-      "server_online": "Đang kết nối",
+      "server_online": "Trực tuyến",
       "support_info_title": "Thông tin gửi kèm khi cần hỗ trợ",
       "version": "Phiên bản {{version}}",
       "zalo_label": "Zalo {{phone}}"
@@ -2997,7 +2998,9 @@
       "view_mode": "Chế độ xem",
       "view_rank": "Xếp hạng",
       "view_table": "Bảng",
-      "winner": "Thắng"
+      "winner": "Thắng",
+      "vonhac_disabled": "Bảng điểm Võ nhạc đang tắt. Bật “Dùng bảng điểm Võ nhạc” trong Cấu hình thi đấu › Chế độ áp dụng.",
+      "quyen_disabled": "Bảng điểm Quyền đang tắt. Bật “Dùng bảng điểm Quyền” trong Cấu hình thi đấu › Chế độ áp dụng."
     },
     "config": {
       "logo_desc": "Logo hiển thị trên đầu các bảng điểm theo thứ tự. Thay đổi logo được lưu ngay.",

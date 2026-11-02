@@ -181,7 +181,7 @@ export const ControlButton = ({ label, hint, variant = 'default', size = 'md', a
     )}
   >
     {children}
-    <span className="truncate">{label}</span>
+    <span className="min-w-0 text-center leading-tight">{label}</span>
     {hint && <kbd className="rounded bg-black/25 px-1.5 py-0.5 font-sans text-xs font-semibold opacity-90">{hint}</kbd>}
   </button>
 );

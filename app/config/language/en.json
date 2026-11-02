@@ -2605,7 +2605,8 @@
       "sound": "Sound",
       "system": "System",
       "time": "Time",
-      "time_and_fouls": "Time and fouls"
+      "time_and_fouls": "Time and fouls",
+      "on_break": "ON BREAK"
     },
     "quyen": {
       "close_scoring": "CLOSE SCORING",
@@ -2680,7 +2681,7 @@
       "qr_zalo_alt": "Zalo support QR code",
       "scan_to_download": "Scan with your phone to download",
       "server_offline": "Disconnected",
-      "server_online": "Connected",
+      "server_online": "Online",
       "support_info_title": "Info to include when asking for support",
       "version": "Version {{version}}",
       "zalo_label": "Zalo {{phone}}"
@@ -3012,7 +3013,9 @@
       "view_mode": "View mode",
       "view_rank": "Ranking",
       "view_table": "Table",
-      "winner": "Winner"
+      "winner": "Winner",
+      "vonhac_disabled": "The Võ nhạc scoreboard is turned off. Enable “Use Võ nhạc scoreboard” in Competition settings › Modes.",
+      "quyen_disabled": "The Quyền scoreboard is turned off. Enable “Use Quyền scoreboard” in Competition settings › Modes."
     },
     "config": {
       "allowed_only": "Current plan only allows: {{values}}",

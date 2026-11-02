@@ -64,7 +64,7 @@ export default function AboutUs() {
     },
     {
       label: t("ui.about.info_server", "Máy chủ"),
-      value: connected ? t("ui.about.server_online", "Đang kết nối") : t("ui.about.server_offline", "Mất kết nối"),
+      value: connected ? t("ui.about.server_online", "Trực tuyến") : t("ui.about.server_offline", "Mất kết nối"),
     },
   ];
 

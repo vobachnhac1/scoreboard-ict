@@ -156,7 +156,7 @@ export const PageHeader = ({ breadcrumb, title, subtitle, actions, tabs, classNa
 /* Tab gạch chân & bộ lọc dạng chip                                      */
 /* ------------------------------------------------------------------ */
 export const Tabs = ({ items, value, onChange, className = '' }) => (
-  <div role="tablist" className={cx('flex gap-1 overflow-x-auto border-b border-slate-200 dark:border-slate-700', className)}>
+  <div role="tablist" className={cx('flex gap-1 overflow-x-auto overflow-y-hidden border-b border-slate-200 dark:border-slate-700', className)}>
     {items.map((it) => {
       const active = it.key === value;
       return (

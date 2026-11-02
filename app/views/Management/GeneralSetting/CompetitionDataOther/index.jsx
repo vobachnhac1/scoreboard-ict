@@ -340,7 +340,11 @@ export default function CompetitionDataOther() {
       isBlocked = !configSystem.data.ap_dung_quyen;
     }
     if (isBlocked) {
-      await showError(t("competition_data_other.feature_locked"));
+      await showError(
+        _match_type == "VON"
+          ? t("ui.matches.vonhac_disabled", "Bảng điểm Võ nhạc đang tắt. Bật “Dùng bảng điểm Võ nhạc” trong Cấu hình thi đấu › Chế độ áp dụng.")
+          : t("ui.matches.quyen_disabled", "Bảng điểm Quyền đang tắt. Bật “Dùng bảng điểm Quyền” trong Cấu hình thi đấu › Chế độ áp dụng.")
+      );
       return;
     }
 

@@ -70,10 +70,7 @@ const Sidebar = ({ groups, collapsed = false, onToggle }) => {
                       {Icon && <Icon className={cx('h-[18px] w-[18px] shrink-0', active ? 'text-blue-300' : 'text-slate-400 group-hover:text-slate-200')} />}
                       {!collapsed && <span className="min-w-0 flex-1 truncate">{item.name}</span>}
                       {!collapsed && item.locked && (
-                        <span className="flex items-center gap-1 text-[11px] text-slate-500">
-                          <LockClosedIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                          {item.lockShort}
-                        </span>
+                        <LockClosedIcon className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-label={item.lockLabel} />
                       )}
                     </Link>
                   </li>

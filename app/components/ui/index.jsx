@@ -310,7 +310,7 @@ export const Pagination = ({ page, pageSize, total, onPage, onPageSize, sizes = 
         {onPageSize && (
           <>
             <label htmlFor="ui-page-size">{labels.perPage || 'Mỗi trang'}</label>
-            <select id="ui-page-size" value={pageSize} onChange={(e) => onPageSize(Number(e.target.value))} className={cx(ui.select, 'h-8 w-auto')}>
+            <select id="ui-page-size" value={pageSize} onChange={(e) => onPageSize(Number(e.target.value))} className={cx(ui.select, '!h-8 !w-auto')}>
               {sizes.map((s) => (
                 <option key={s} value={s}>
                   {s}

@@ -130,9 +130,12 @@ export default function ManagementConnectionSocket() {
     if (!currentRoom?.room_id) return undefined;
     fetchRoomQr(currentRoom.room_id)
       .then((qr) => {
-        if (!cancelled && qr) setRoomQr(qr);
+        if (!cancelled) setRoomQr(qr || null); // null = không tạo được
       })
-      .catch((error) => console.error("Error generating QR code:", error));
+      .catch((error) => {
+        console.error("Error generating QR code:", error);
+        if (!cancelled) setRoomQr(null);
+      });
     return () => {
       cancelled = true;
     };
@@ -562,6 +565,10 @@ export default function ManagementConnectionSocket() {
           <div className="flex h-[132px] w-[132px] shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-600">
             {roomQr ? (
               <img src={roomQr} alt={t("connection.qr_code")} className="h-full w-full object-contain" />
+            ) : roomQr === null ? (
+              <span className="px-2 text-center text-xs font-medium text-amber-700 dark:text-amber-300">
+                {t("ui.connect.qr_failed", { defaultValue: "Không tạo được mã QR – kiểm tra license" })}
+              </span>
             ) : (
               <span className={cx("px-2 text-center text-xs", ui.muted)}>
                 {t("ui.connect.qr_loading", { defaultValue: "Đang tạo mã QR…" })}
@@ -668,7 +675,7 @@ export default function ManagementConnectionSocket() {
                 </label>
                 <select
                   id={selectId}
-                  className={cx(ui.select, "w-auto min-w-[180px]")}
+                  className={cx(ui.select, "!w-auto min-w-[180px]")}
                   value={getPendingSeat(row)}
                   onChange={(e) =>
                     setPendingSeat((prev) => ({
@@ -706,7 +713,7 @@ export default function ManagementConnectionSocket() {
         <h2 id="connect-seats-title" className={cx("text-[15px] font-semibold", ui.text)}>
           {t("ui.connect.seats_title", { defaultValue: "Vị trí giám định" })}
         </h2>
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
           {seats.map((s) => {
             const device = seatDevice[s];
             return (

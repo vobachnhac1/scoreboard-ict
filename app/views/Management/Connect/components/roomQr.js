@@ -8,7 +8,8 @@ export const fetchRoomQr = async (roomId) => {
     baseURL: "http://localhost:6789/api/config/get-qr-active",
     params: { room_id: roomId },
   });
-  if (response.status == 200) return response.data.data.base64QR;
+  // Máy chủ có thể trả data: null (vd. license không hợp lệ) → null để UI báo lỗi thay vì chờ mãi
+  if (response.status == 200) return response.data?.data?.base64QR || null;
   return null;
 };
 

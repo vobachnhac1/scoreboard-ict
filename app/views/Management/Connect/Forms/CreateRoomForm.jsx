@@ -9,6 +9,7 @@ export default function CreateRoomForm({ onSubmit, onClose, existingRoom }) {
   const [roomId, setRoomId] = useState("");
   const [uuidDesktop, setUuidDesktop] = useState("");
   const [qrCodeUrl, setQrCodeUrl] = useState("");
+  const [qrFailed, setQrFailed] = useState(false);
   const [serverUrl, setServerUrl] = useState("http://localhost:6789");
 
   // Generate random ID (10 characters, uppercase letters and numbers)
@@ -41,11 +42,14 @@ export default function CreateRoomForm({ onSubmit, onClose, existingRoom }) {
   }, [roomId, uuidDesktop, serverUrl]);
 
   const generateQRCode = async () => {
+    setQrFailed(false);
     try {
       const qr = await fetchRoomQr(roomId);
       if (qr) setQrCodeUrl(qr);
+      else setQrFailed(true);
     } catch (error) {
       console.error("Error generating QR code:", error);
+      setQrFailed(true);
     }
   };
 
@@ -112,6 +116,10 @@ export default function CreateRoomForm({ onSubmit, onClose, existingRoom }) {
                 {t("ui.connect.scan_hint", { defaultValue: "Giám định quét mã để vào phòng" })}
               </span>
             </>
+          ) : qrFailed ? (
+            <span className="px-4 text-center text-sm font-medium text-amber-700 dark:text-amber-300">
+              {t("ui.connect.qr_failed", { defaultValue: "Không tạo được mã QR – kiểm tra license" })}
+            </span>
           ) : (
             <span className={cx("flex items-center gap-2 text-sm", ui.muted)}>
               <ArrowPathIcon className="h-4 w-4 animate-spin" aria-hidden="true" />

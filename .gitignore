@@ -43,3 +43,6 @@ server/uploads/logos/*
 !server/uploads/logos/.gitkeep
 # Cache build webpack
 .webpack-cache/
+
+# Font do webpack sinh ra khi build
+public/fonts/

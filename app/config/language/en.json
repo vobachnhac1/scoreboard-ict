@@ -3141,7 +3141,8 @@
       "summary_seats": "{{count}} seats",
       "title": "Judge connections",
       "update_title": "Change seat / update device",
-      "use_room": "Use this room code"
+      "use_room": "Use this room code",
+      "qr_failed": "Could not create QR code – check license"
     },
     "sync": {
       "backup_now": "Back up now",

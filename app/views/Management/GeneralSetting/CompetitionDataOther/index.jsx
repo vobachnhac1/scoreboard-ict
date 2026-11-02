@@ -650,7 +650,7 @@ export default function CompetitionDataOther() {
                   id="matches-type-filter"
                   value={filterType}
                   onChange={(e) => setFilterType(e.target.value)}
-                  className={cx(ui.select, "w-auto min-w-[160px]")}
+                  className={cx(ui.select, "!w-auto min-w-[160px]")}
                 >
                   <option value="ALL">{t("competition_data_other.filter_all_content")}</option>
                   {Object.keys(TYPE_LABEL_KEYS).map((k) => (

@@ -3126,7 +3126,8 @@
       "summary_seats": "{{count}} vị trí",
       "title": "Kết nối giám định",
       "update_title": "Đổi vị trí / cập nhật thiết bị",
-      "use_room": "Dùng mã phòng này"
+      "use_room": "Dùng mã phòng này",
+      "qr_failed": "Không tạo được mã QR – kiểm tra license"
     },
     "sync": {
       "backup_now": "Sao lưu ngay",

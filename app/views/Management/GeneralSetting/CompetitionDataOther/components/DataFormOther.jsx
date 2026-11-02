@@ -195,7 +195,7 @@ export default function DataFormOther({
               onChange={(e) =>
                 setFormData({ ...formData, scores: { ...formData.scores, total: e.target.value === "" ? "" : Number(e.target.value) } })
               }
-              className={cx(ui.input, "w-36 text-right text-lg font-bold tabular-nums")}
+              className={cx(ui.input, "!w-36 text-right text-lg font-bold tabular-nums")}
               placeholder="0.0"
             />
           </div>

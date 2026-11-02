@@ -158,7 +158,7 @@ export default function DataManagementPanel(props) {
           id="cm-source-filter"
           value={dataTypeFilter}
           onChange={(e) => setDataTypeFilter(e.target.value)}
-          className={cx(ui.select, "w-auto")}
+          className={cx(ui.select, "!w-auto")}
         >
           {sourceOptions.map((o) => (
             <option key={o.key} value={o.key}>

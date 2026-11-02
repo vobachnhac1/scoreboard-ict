@@ -25,6 +25,7 @@ const competitionMatchTeamRoutes = require('./server/routes/competition_match_te
 const licenseRoutes = require('./server/routes/license.routes');
 const syncRoutes = require('./server/routes/sync.routes');
 const refereeRoutes = require('./server/routes/referee.routes');
+const cloudRoutes = require('./server/routes/cloud.routes');
 
 
 app.use(bodyParser.json());
@@ -75,6 +76,7 @@ app.use((req, res, next) => {
 app.use('/api/config', configRoutes);
 app.use('/api/license', licenseRoutes);
 app.use('/api/sync', syncRoutes);
+app.use('/api/cloud', cloudRoutes);
 // app.use('/api', commonRoutes);
 // app.use('/api', championRoutes);
 // app.use('/api', athleteRoutes);
@@ -114,4 +116,10 @@ if (isDevelopment) {
 }
 server.listen(6789, () => {
   console.log(`Server đang chạy tại http://localhost:${6789}`);
+  // Heartbeat + tự sao lưu đám mây (chạy sau 10 giây)
+  try {
+    require('./server/services/cloud').init();
+  } catch (error) {
+    console.error(' Không khởi động được dịch vụ đám mây:', error.message);
+  }
 });

@@ -1,9 +1,30 @@
 import React, { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import {
+  ArrowDownTrayIcon,
+  ArrowPathIcon,
+  CheckCircleIcon,
+  CheckIcon,
+  ExclamationCircleIcon,
+  PowerIcon,
+} from "@heroicons/react/24/outline";
+import { Btn, Card, Pill, ProgressBar, SectionTitle, cx, ui } from "../../components/ui";
+
+const formatSize = (size) => {
+  if (typeof size !== "number" || !isFinite(size)) return size || "";
+  if (size >= 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+  if (size >= 1024) return `${Math.round(size / 1024)} KB`;
+  return `${size} B`;
+};
+
+const noteText = (item) => {
+  if (item == null) return "";
+  if (typeof item === "string") return item;
+  if (typeof item === "object") return item.note || item.version || JSON.stringify(item);
+  return String(item);
+};
 
 export default function UpdateManager() {
-  const navigate = useNavigate();
   const { t } = useTranslation();
   const [currentVersion, setCurrentVersion] = useState("1.0.0");
   const [latestVersion, setLatestVersion] = useState(null);
@@ -11,6 +32,7 @@ export default function UpdateManager() {
   const [downloadProgress, setDownloadProgress] = useState(0);
   const [updateInfo, setUpdateInfo] = useState(null);
   const [errorMessage, setErrorMessage] = useState("");
+  const [lastChecked, setLastChecked] = useState(null);
 
   // Kiểm tra phiên bản mới
   const checkForUpdates = async () => {
@@ -81,8 +103,7 @@ export default function UpdateManager() {
           setLatestVersion(info.version);
           setUpdateInfo({
             version: info.version,
-            releaseDate:
-              info.releaseDate || new Date().toISOString().split("T")[0],
+            releaseDate: info.releaseDate || new Date().toISOString().split("T")[0],
             size: info.files && info.files[0] ? info.files[0].size : "Unknown",
             changelog: info.releaseNotes
               ? typeof info.releaseNotes === "string"
@@ -91,6 +112,7 @@ export default function UpdateManager() {
               : [],
             downloadUrl: info.files && info.files[0] ? info.files[0].url : "",
           });
+          setLastChecked(new Date());
           setUpdateStatus("idle");
         });
       }
@@ -99,6 +121,7 @@ export default function UpdateManager() {
       if (window.electron.onUpdateNotAvailable) {
         window.electron.onUpdateNotAvailable((info) => {
           console.log("Update not available:", info);
+          setLastChecked(new Date());
           setUpdateStatus("idle");
         });
       }
@@ -144,376 +167,195 @@ export default function UpdateManager() {
   }, []);
 
   const isUpdateAvailable = latestVersion && latestVersion !== currentVersion;
+  const busy = updateStatus === "checking" || updateStatus === "downloading" || updateStatus === "installing";
+  const percent = Math.round(Number(downloadProgress) || 0);
+
+  // Bước hiện tại trong quy trình cập nhật (1: có bản mới, 2: đang tải, 3: khởi động lại để cài)
+  const step =
+    updateStatus === "success" ? 3 : updateStatus === "downloading" || updateStatus === "installing" ? 2 : isUpdateAvailable ? 1 : 0;
+  const stepLabels = [
+    t("ui.update.step_available", "Có bản mới"),
+    t("ui.update.step_downloading", "Đang tải"),
+    t("ui.update.step_restart", "Khởi động lại để cài"),
+  ];
+
+  let title;
+  let tone = "slate";
+  if (updateStatus === "checking") {
+    title = t("update_manager.checking_new_version");
+  } else if (updateStatus === "error") {
+    title = t("ui.update.error_title", "Không thể cập nhật");
+    tone = "red";
+  } else if (updateStatus === "success") {
+    title = t("update_manager.update_downloaded_success");
+    tone = "green";
+  } else if (updateStatus === "downloading") {
+    title = t("ui.update.downloading_version", "Đang tải bản {{version}}", { version: latestVersion || "" });
+    tone = "blue";
+  } else if (updateStatus === "installing") {
+    title = t("update_manager.installing");
+    tone = "blue";
+  } else if (isUpdateAvailable) {
+    title = `${t("update_manager.new_version_available")}: v${latestVersion}`;
+    tone = "blue";
+  } else if (lastChecked || latestVersion) {
+    title = t("update_manager.using_latest_version");
+    tone = "green";
+  } else {
+    title = t("ui.update.not_checked", "Chưa kiểm tra cập nhật");
+  }
+
+  const StatusIcon = tone === "red" ? ExclamationCircleIcon : tone === "green" ? CheckCircleIcon : updateStatus === "checking" ? ArrowPathIcon : ArrowDownTrayIcon;
+  const iconTone = {
+    slate: "bg-slate-100 text-slate-500 dark:bg-slate-700 dark:text-slate-300",
+    blue: "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300",
+    green: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
+    red: "bg-red-100 text-red-600 dark:bg-red-950 dark:text-red-300",
+  }[tone];
+
+  const changelog = updateInfo && Array.isArray(updateInfo.changelog) ? updateInfo.changelog : [];
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
-      {/* Header */}
-      <div className="bg-white dark:bg-gray-800 shadow-sm border-b border-gray-200 dark:border-gray-700">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <button
-                onClick={() => navigate("/")}
-                className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded   transition-colors"
-              >
-                <svg
-                  className="w-6 h-6 text-gray-700 dark:text-gray-300"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M10 19l-7-7m0 0l7-7m-7 7h18"
-                  />
-                </svg>
-              </button>
-              <div>
-                <div className="flex items-center gap-3">
-                  <svg
-                    className="w-8 h-8 text-blue-600"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"
-                    />
-                  </svg>
-                  <h1 className="text-3xl font-black text-gray-900 dark:text-white">
-                    {t("update_manager.title")}
-                  </h1>
-                </div>
-                <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
-                  {t("update_manager.description")}
-                </p>
-              </div>
-            </div>
+    <div className="mx-auto flex max-w-4xl flex-col gap-4">
+      {/* Trạng thái cập nhật: 1 thẻ đổi theo bước */}
+      <Card padded={false} className="p-5" aria-labelledby="upd-status">
+        <div className="flex flex-wrap items-start gap-3">
+          <div className={cx("flex h-10 w-10 shrink-0 items-center justify-center rounded-full", iconTone)}>
+            <StatusIcon className={cx("h-5 w-5", updateStatus === "checking" && "animate-spin")} aria-hidden="true" />
           </div>
-        </div>
-      </div>
-
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="space-y-6">
-          {/* Current Version Card */}
-          <div className="bg-white dark:bg-gray-800 rounded   shadow-sm border border-gray-200 dark:border-gray-700 p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-1">
-                  {t("update_manager.current_version")}
-                </h2>
-                <p className="text-3xl font-black text-blue-600">
-                  v{currentVersion}
-                </p>
-              </div>
-              <div className="w-16 h-16 bg-blue-100 dark:bg-blue-900/30 rounded-full flex items-center justify-center">
-                <svg
-                  className="w-8 h-8 text-blue-600"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-                  />
-                </svg>
-              </div>
-            </div>
-          </div>
-
-          {/* Update Status Card */}
-          <div className="bg-white dark:bg-gray-800 rounded   shadow-sm border border-gray-200 dark:border-gray-700 p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold text-gray-900 dark:text-white">
-                {t("update_manager.check_for_updates")}
-              </h2>
-              <button
-                onClick={checkForUpdates}
-                disabled={
-                  updateStatus === "checking" ||
-                  updateStatus === "downloading" ||
-                  updateStatus === "installing"
-                }
-                className="px-4 py-2 bg-blue-600 text-white rounded   hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors flex items-center gap-2"
-              >
-                <svg
-                  className={`w-5 h-5 ${updateStatus === "checking" ? "animate-spin" : ""}`}
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                  />
-                </svg>
-                {updateStatus === "checking"
-                  ? t("update_manager.checking")
-                  : t("update_manager.check_now")}
-              </button>
-            </div>
-
-            {/* Status Messages */}
-            {updateStatus === "checking" && (
-              <div className="flex items-center gap-3 p-4 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded  ">
-                <svg
-                  className="w-5 h-5 text-blue-600 animate-spin"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                  />
-                </svg>
-                <p className="text-blue-700 dark:text-blue-300 font-medium">
-                  {t("update_manager.checking_new_version")}
-                </p>
-              </div>
-            )}
-
-            {updateStatus === "idle" && !isUpdateAvailable && latestVersion && (
-              <div className="flex items-center gap-3 p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded  ">
-                <svg
-                  className="w-5 h-5 text-green-600"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-                  />
-                </svg>
-                <p className="text-green-700 dark:text-green-300 font-medium">
-                  {t("update_manager.using_latest_version")}
-                </p>
-              </div>
-            )}
-
-            {updateStatus === "error" && (
-              <div className="flex items-center gap-3 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded  ">
-                <svg
-                  className="w-5 h-5 text-red-600"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                  />
-                </svg>
-                <p className="text-red-700 dark:text-red-300 font-medium">
-                  {errorMessage}
-                </p>
-              </div>
-            )}
-
-            {updateStatus === "success" && (
-              <div className="p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded  ">
-                <div className="flex items-start gap-3">
-                  <svg
-                    className="w-5 h-5 text-green-600 mt-0.5"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-                    />
-                  </svg>
-                  <div className="flex-1">
-                    <p className="text-green-700 dark:text-green-300 font-medium">
-                      {t("update_manager.update_downloaded_success")}
-                    </p>
-                    <p className="text-sm text-green-600 dark:text-green-400 mt-1">
-                      {t("update_manager.click_to_install_restart")}
-                    </p>
-                    <button
-                      onClick={installUpdate}
-                      className="mt-3 px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded   font-medium transition-colors"
-                    >
-                      {t("update_manager.install_and_restart")}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Update Available Card */}
-          {isUpdateAvailable && updateInfo && (
-            <div className="bg-white dark:bg-gray-800 rounded   shadow-sm border border-blue-200 dark:border-blue-800 p-6">
-              <div className="flex items-start justify-between mb-4">
-                <div>
-                  <div className="flex items-center gap-2 mb-2">
-                    <h2 className="text-lg font-bold text-gray-900 dark:text-white">
-                      {t("update_manager.new_version_available")}
-                    </h2>
-                    <span className="px-2 py-1 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold rounded">
-                      NEW
-                    </span>
-                  </div>
-                  <p className="text-2xl font-black text-blue-600">
-                    v{updateInfo.version}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <p className="text-sm text-gray-500 dark:text-gray-400">
-                    {t("update_manager.release_date")}
-                  </p>
-                  <p className="text-sm font-semibold text-gray-900 dark:text-white">
-                    {updateInfo.releaseDate}
-                  </p>
-                  <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                    {t("update_manager.size")}: {updateInfo.size}
-                  </p>
-                </div>
-              </div>
-
-              {/* Changelog */}
-              <div className="mb-6">
-                <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-3">
-                  {t("update_manager.update_content")}:
-                </h3>
-                <ul className="space-y-2">
-                  {updateInfo.changelog.map((item, index) => (
-                    <li key={index} className="flex items-start gap-2">
-                      <svg
-                        className="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-                        />
-                      </svg>
-                      <span className="text-gray-700 dark:text-gray-300">
-                        {item}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              {/* Download Progress */}
-              {(updateStatus === "downloading" ||
-                updateStatus === "installing") && (
-                <div className="mb-6">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">
-                      {updateStatus === "downloading"
-                        ? t("update_manager.downloading")
-                        : t("update_manager.installing")}
-                    </span>
-                    <span className="text-sm font-bold text-blue-600">
-                      {updateStatus === "downloading"
-                        ? `${downloadProgress}%`
-                        : ""}
-                    </span>
-                  </div>
-                  <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-3 overflow-hidden">
-                    <div
-                      className="bg-blue-600 h-full transition-all duration-300 rounded-full"
-                      style={{
-                        width:
-                          updateStatus === "downloading"
-                            ? `${downloadProgress}%`
-                            : "100%",
-                      }}
-                    >
-                      {updateStatus === "installing" && (
-                        <div className="w-full h-full bg-blue-600 animate-pulse"></div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Action Buttons */}
-              <div className="flex gap-3">
-                <button
-                  onClick={downloadAndInstall}
-                  disabled={
-                    updateStatus === "downloading" ||
-                    updateStatus === "installing"
-                  }
-                  className="flex-1 px-6 py-3 bg-blue-600 text-white rounded   hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors font-semibold flex items-center justify-center gap-2"
-                >
-                  <svg
-                    className="w-5 h-5"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
-                    />
-                  </svg>
-                  {updateStatus === "downloading"
-                    ? t("update_manager.downloading_short")
-                    : updateStatus === "installing"
-                      ? t("update_manager.installing_short")
-                      : t("update_manager.download_and_install")}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* System Info */}
-          <div className="bg-white dark:bg-gray-800 rounded   shadow-sm border border-gray-200 dark:border-gray-700 p-6">
-            <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-4">
-              {t("update_manager.system_info")}
+          <div className="min-w-[200px] flex-1">
+            <h2 id="upd-status" className={cx("text-base font-semibold", ui.text)} aria-live="polite">
+              {title}
             </h2>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <p className="text-sm text-gray-500 dark:text-gray-400">
-                  {t("update_manager.operating_system")}
-                </p>
-                <p className="text-sm font-semibold text-gray-900 dark:text-white">
-                  {navigator.platform}
-                </p>
-              </div>
-              <div>
-                <p className="text-sm text-gray-500 dark:text-gray-400">
-                  {t("update_manager.browser")}
-                </p>
-                <p className="text-sm font-semibold text-gray-900 dark:text-white">
-                  {navigator.userAgent.split(" ").slice(-1)[0]}
-                </p>
-              </div>
-            </div>
+            <p className={cx("mt-0.5 text-sm", ui.muted)}>
+              {t("update_manager.current_version")} <b className={ui.text}>v{currentVersion}</b>
+              {isUpdateAvailable && updateInfo && (
+                <>
+                  {" · "}
+                  {t("update_manager.release_date")} {updateInfo.releaseDate}
+                  {updateInfo.size && updateInfo.size !== "Unknown" && (
+                    <>
+                      {" · "}
+                      {t("update_manager.size")} {formatSize(updateInfo.size)}
+                    </>
+                  )}
+                </>
+              )}
+            </p>
           </div>
+          {step > 0 && <Pill tone="blue">{t("ui.update.step_n", "Bước {{n}}/3", { n: step })}</Pill>}
         </div>
-      </div>
+
+        {step > 0 && (
+          <ol aria-label={t("ui.update.steps_aria", "Các bước cập nhật")} className="mt-4 flex flex-wrap gap-2 text-sm">
+            {stepLabels.map((label, i) => {
+              const n = i + 1;
+              const done = n < step;
+              const current = n === step;
+              return (
+                <li
+                  key={label}
+                  aria-current={current ? "step" : undefined}
+                  className={cx(
+                    "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-semibold",
+                    done && "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300",
+                    current && "border-blue-300 bg-blue-50 text-blue-800 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300",
+                    !done && !current && "border-slate-200 text-slate-500 dark:border-slate-700 dark:text-slate-400"
+                  )}
+                >
+                  {done ? <CheckIcon className="h-4 w-4" aria-hidden="true" /> : <span aria-hidden="true">{n}.</span>}
+                  {label}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+
+        {(updateStatus === "downloading" || updateStatus === "installing") && (
+          <div className="mt-4">
+            <div className={cx("mb-1.5 flex justify-between text-sm", ui.muted)}>
+              <span>{updateStatus === "downloading" ? t("update_manager.downloading") : t("update_manager.installing")}</span>
+              {updateStatus === "downloading" && <span className={cx("font-semibold tabular-nums", ui.text)}>{percent}%</span>}
+            </div>
+            <ProgressBar value={updateStatus === "downloading" ? percent : 100} className="h-2" label={t("ui.update.progress_aria", "Tiến độ tải")} />
+          </div>
+        )}
+
+        {updateStatus === "error" && errorMessage && (
+          <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
+            {errorMessage}
+          </p>
+        )}
+
+        {updateStatus === "success" && <p className={cx("mt-3 text-sm", ui.muted)}>{t("update_manager.click_to_install_restart")}</p>}
+        {isUpdateAvailable && updateStatus !== "success" && (
+          <p className={cx("mt-3 text-sm", ui.muted)}>
+            {t("ui.update.install_hint", "Nên cài đặt khi không có trận đang diễn ra. Dữ liệu giải và cấu hình được giữ nguyên.")}
+          </p>
+        )}
+
+        <div className="mt-4 flex flex-wrap gap-2">
+          {updateStatus === "success" ? (
+            <Btn variant="primary" icon={PowerIcon} onClick={installUpdate}>
+              {t("update_manager.install_and_restart")}
+            </Btn>
+          ) : isUpdateAvailable && updateInfo ? (
+            <Btn variant="primary" icon={ArrowDownTrayIcon} onClick={downloadAndInstall} disabled={updateStatus === "downloading" || updateStatus === "installing"}>
+              {updateStatus === "downloading"
+                ? t("update_manager.downloading_short")
+                : updateStatus === "installing"
+                  ? t("update_manager.installing_short")
+                  : t("update_manager.download_and_install")}
+            </Btn>
+          ) : null}
+          <Btn
+            variant={updateStatus === "success" || (isUpdateAvailable && updateInfo) ? "secondary" : "primary"}
+            icon={ArrowPathIcon}
+            onClick={checkForUpdates}
+            disabled={busy}
+          >
+            {updateStatus === "checking" ? t("update_manager.checking") : t("update_manager.check_now")}
+          </Btn>
+        </div>
+      </Card>
+
+      {/* Ghi chú phát hành */}
+      {isUpdateAvailable && updateInfo && (
+        <Card padded={false} className="p-5">
+          <SectionTitle title={t("ui.update.whats_new", "Có gì mới trong v{{version}}", { version: updateInfo.version })} className="mb-3" />
+          {changelog.length > 0 ? (
+            <ul className={cx("flex list-disc flex-col gap-1.5 pl-5 text-sm", ui.text)}>
+              {changelog.map((item, index) => (
+                <li key={index}>{noteText(item)}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className={cx("text-sm", ui.muted)}>{t("ui.update.no_notes", "Bản phát hành không kèm ghi chú.")}</p>
+          )}
+        </Card>
+      )}
+
+      {/* Thông tin phiên bản */}
+      <Card padded={false} className="p-5" aria-label={t("update_manager.system_info")}>
+        <dl className="grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
+          <div>
+            <dt className={ui.muted}>{t("update_manager.current_version")}</dt>
+            <dd className={cx("font-semibold", ui.text)}>v{currentVersion}</dd>
+          </div>
+          <div>
+            <dt className={ui.muted}>{t("ui.update.last_checked", "Kiểm tra lần cuối")}</dt>
+            <dd className={cx("font-semibold", ui.text)}>{lastChecked ? lastChecked.toLocaleTimeString("vi-VN", { hour12: false }) : "—"}</dd>
+          </div>
+          <div>
+            <dt className={ui.muted}>{t("update_manager.operating_system")}</dt>
+            <dd className={cx("font-semibold", ui.text)}>{navigator.platform}</dd>
+          </div>
+          <div>
+            <dt className={ui.muted}>{t("update_manager.browser")}</dt>
+            <dd className={cx("break-all font-semibold", ui.text)}>{navigator.userAgent.split(" ").slice(-1)[0]}</dd>
+          </div>
+        </dl>
+      </Card>
     </div>
   );
 }

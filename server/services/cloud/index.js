@@ -82,6 +82,7 @@ async function getStatus() {
             intervalHours: s.autoBackup?.intervalHours || DEFAULT_AUTO_BACKUP_HOURS,
             lastError: s.lastAutoBackupError || null,
         },
+        backupEnabled: s.backupEnabled !== false,
         backupBusy: backup.busy,
         maxPhones: s.maxPhones ?? null,
         phones: phoneList,

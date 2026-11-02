@@ -221,7 +221,8 @@ class LicenseService {
                     uuid_desktop: uuid_desktop,
                     mac_address: mac_address,
                     app_version: require('../../../package.json').version,
-                    platform: process.platform
+                    platform: process.platform,
+                    hostname: require('os').hostname()
                 }
             }
             // Gọi API kích hoạt
@@ -517,7 +518,8 @@ class LicenseService {
                     uuid_desktop: device_uuid,
                     mac_address: mac_address,
                     app_version: require('../../../package.json').version,
-                    platform: process.platform
+                    platform: process.platform,
+                    hostname: require('os').hostname()
                 }
             };
 

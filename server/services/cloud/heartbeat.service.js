@@ -180,6 +180,8 @@ class HeartbeatService {
                     ? { quotaBytes: toNum(backup.quotaBytes), usedBytes: toNum(backup.usedBytes) }
                     : undefined,
             autoBackup: backup.autoBackup || undefined,
+            // Ngoài hợp đồng: backup.enabled=false khi máy chủ chưa cấu hình lưu trữ → ẩn/khoá sao lưu đám mây
+            backupEnabled: backup.enabled === undefined ? undefined : !!backup.enabled,
             remoteLastBackupAt: backup.lastBackupAt || undefined,
             lastHeartbeatAt: new Date().toISOString(),
         });

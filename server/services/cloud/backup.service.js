@@ -154,6 +154,9 @@ class CloudBackupService {
 
     async _createBackup({ kind, label, source }) {
         if (!KINDS.includes(kind)) kind = 'MANUAL';
+        if (store.get('backupEnabled') === false) {
+            throw new Error('Máy chủ chưa bật tính năng sao lưu đám mây.');
+        }
         const dir = workDir();
         const base = `DigiSports_${stamp()}`;
         const rawPath = path.join(dir, `${base}.sqlite`);
@@ -372,6 +375,7 @@ class CloudBackupService {
     async maybeAutoBackup() {
         if (this.busy) return null;
         if (!store.get('deviceToken')) return null;
+        if (store.get('backupEnabled') === false) return null;
         const auto = store.get('autoBackup') || {};
         if (auto.enabled === false) return null;
         const hours = Number(auto.intervalHours) > 0 ? Number(auto.intervalHours) : DEFAULT_AUTO_BACKUP_HOURS;

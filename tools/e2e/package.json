@@ -1,0 +1,16 @@
+{
+  "name": "scoreboard-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Kiểm thử toàn luồng local: backend bản quyền, desktop (thi đấu, sao lưu, đồng bộ), trang quản trị, cổng khách hàng",
+  "scripts": {
+    "up": "./stack.sh up",
+    "down": "./stack.sh down",
+    "status": "./stack.sh status",
+    "test": "node run.mjs",
+    "judges": "node sim/judges.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.48.2"
+  }
+}

@@ -114,8 +114,11 @@ if (isDevelopment) {
     }, 1000);
   }
 }
-server.listen(6789, () => {
-  console.log(`Server đang chạy tại http://localhost:${6789}`);
+// Cổng mặc định 6789 (app Electron/renderer dùng cố định). Biến DESKTOP_PORT chỉ dùng khi chạy server
+// độc lập để kiểm thử song song (tools/e2e), không ảnh hưởng bản phát hành.
+const PORT = Number(process.env.DESKTOP_PORT) || 6789;
+server.listen(PORT, () => {
+  console.log(`Server đang chạy tại http://localhost:${PORT}`);
   // Heartbeat + tự sao lưu đám mây (chạy sau 10 giây)
   try {
     require('./server/services/cloud').init();

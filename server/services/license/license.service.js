@@ -4,6 +4,9 @@ const { DB_SCHEME } = require('../common/constant_sql');
 const { getMacAddress, getUUID, getIP, API_ENCRYPTION_ENABLED } = require('../../config/config')
 const encryption = require('../../config/encryption');
 const init_config_db = require('../init-config');
+const cloudConfig = require('../../config/cloud');
+const cloudStore = require('../cloud/session.store');
+const cloudOffline = require('../cloud/offline');
 
 /**
  * License Service
@@ -19,12 +22,100 @@ const init_config_db = require('../init-config');
 class LicenseService {
     constructor() {
         this.db = new BetterSQLiteWrapper(DB_SCHEME);
-        this.apiUrl = 'https://digisports.com.vn/api/v1/device-activations/activate';
-        // this.apiUrl = 'http://localhost:3000/api/v1/device-activations/activate';
-        // URL cho việc huỷ key (revoke)
-        this.revokeBaseUrl = 'https://digisports.com.vn/api/v1/device-activations/client/deactivate';
-        // this.revokeBaseUrl = 'http://localhost:3000/api/v1/device-activations/client/deactivate';
         this.initDatabase();
+    }
+
+    // URL lấy từ server/config/cloud.js (ghi đè bằng env LICENSE_API_BASE)
+    get apiUrl() {
+        return cloudConfig.apiUrl('/device-activations/activate');
+    }
+
+    // URL cho việc huỷ key (revoke)
+    get revokeBaseUrl() {
+        return cloudConfig.apiUrl('/device-activations/client/deactivate');
+    }
+
+    /** Đọc object an toàn (backend có thể trả null/chuỗi JSON/thiếu trường) */
+    _safeObject(value) {
+        if (!value) return {};
+        if (typeof value === 'string') {
+            try {
+                const parsed = JSON.parse(value);
+                return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+            } catch (e) {
+                return {};
+            }
+        }
+        return typeof value === 'object' && !Array.isArray(value) ? value : {};
+    }
+
+    /**
+     * Lưu các trường mở rộng từ response activate (hợp đồng A0) vào client_session
+     * và ghi nhận đã xác thực online.
+     */
+    _saveCloudExtras(resultCheck = {}, { clearReactivation = false } = {}) {
+        try {
+            const toNum = (v) => (v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));
+            cloudStore.setMany({
+                deviceToken: resultCheck.deviceToken || undefined,
+                heartbeatIntervalSec: toNum(resultCheck.heartbeatIntervalSec),
+                offlineGraceDays: toNum(resultCheck.offlineGraceDays),
+                customer: resultCheck.customer && typeof resultCheck.customer === 'object' ? resultCheck.customer : undefined,
+                maxPhones: toNum(resultCheck.maxPhones),
+                maxComputers: toNum(resultCheck.maxComputers),
+                licenseKeyId: resultCheck.licenseKeyId || undefined,
+                licenseStatus: resultCheck.isActive === undefined ? undefined : (resultCheck.isActive ? 'ACTIVE' : 'INACTIVE'),
+            });
+            if (clearReactivation) cloudStore.del('needReactivation');
+            cloudOffline.markOnline({ serverTime: resultCheck.serverTime });
+        } catch (e) {
+            console.error('[license] Không lưu được thông tin phiên đám mây:', e.message);
+        }
+    }
+
+    /**
+     * Cập nhật license local từ khối `license` của heartbeat (hợp đồng A1).
+     * Không xoá dữ liệu: license hết hạn/thu hồi chỉ chuyển trạng thái 'inactive'.
+     */
+    async applyRemoteLicense(remote) {
+        if (!remote) return null;
+        const current = await this.getCurrentLicenseFromDB();
+        const licenseKey = remote.licenseKey || current?.license_key;
+        if (!licenseKey) return null;
+        const features = this._safeObject(remote.features);
+        const configPresets = this._safeObject(remote.config_presets);
+        const isActive = remote.isActive !== undefined ? !!remote.isActive : String(remote.status || '').toUpperCase() === 'ACTIVE';
+        const base = current && current.license_key === licenseKey ? current : null;
+
+        await this.saveLicenseToDatabase({
+            license_key: licenseKey,
+            device_uuid: base?.device_uuid || (await getUUID()),
+            mac_address: base?.mac_address || getMacAddress(),
+            activation_date: remote.activatedAt || base?.activation_date || new Date().toISOString(),
+            expiration_date: remote.expiredDate || base?.expiration_date,
+            status: isActive ? 'active' : 'inactive',
+            package_name: remote.packageName || base?.package_name || null,
+            max_devices: remote.maxComputers || remote.maxDevices || base?.max_devices || 1,
+            features: JSON.stringify({
+                ...features,
+                allowedOptions: features?.default_values?.allowed_options,
+                config_presets: configPresets,
+            }),
+            api_response: JSON.stringify({ source: 'heartbeat', license: remote }),
+            last_check_date: new Date().toISOString(),
+        });
+
+        await this._syncLicenseFeaturesToSystemConfig({
+            ...features,
+            allowedOptions: features?.default_values?.allowed_options,
+        });
+
+        cloudStore.setMany({
+            licenseStatus: remote.status || (isActive ? 'ACTIVE' : 'INACTIVE'),
+            maxPhones: remote.maxPhones === undefined ? undefined : remote.maxPhones,
+            maxComputers: remote.maxComputers === undefined ? undefined : remote.maxComputers,
+        });
+        return { licenseKey, isActive };
     }
 
     /**
@@ -173,8 +264,8 @@ class LicenseService {
                     deviceInfo: resultCheck.deviceInfo, // object
                     package_name: resultCheck.packageName || resultCheck.package_name || null,
                     max_devices: resultCheck.maxDevices || resultCheck.max_devices || 1,
-                    features: resultCheck.features || {},
-                    config_presets: resultCheck.config_presets || {}
+                    features: this._safeObject(resultCheck.features),
+                    config_presets: this._safeObject(resultCheck.config_presets)
                 }
 
                 // Lưu vào database với đầy đủ thông tin từ API
@@ -197,7 +288,7 @@ class LicenseService {
                         custom_event_name: licenseData.features.custom_event_name,
                         forced_keyboard_mode: licenseData.features.forced_keyboard_mode,
                         hiddenGroups: licenseData.features.hidden_groups,
-                        allowedOptions: licenseData.features.default_values.allowed_options,
+                        allowedOptions: licenseData.features?.default_values?.allowed_options,
                         config_presets: licenseData.config_presets
                     }),
                     api_response: JSON.stringify(response.data),
@@ -211,6 +302,8 @@ class LicenseService {
                 };
                 await this._syncLicenseFeaturesToSystemConfig(featuresToSync);
 
+                // Lưu deviceToken / heartbeat / offline grace / khách hàng (hợp đồng A0)
+                this._saveCloudExtras(resultCheck, { clearReactivation: true });
 
                 // Tính số ngày còn lại
                 const now = new Date();
@@ -387,6 +480,8 @@ class LicenseService {
      * @returns {Promise<Object>}
      */
     async deleteAllLicenses() {
+        // deviceToken gắn với lần kích hoạt → không còn dùng được
+        try { cloudStore.del('deviceToken'); } catch (e) { /* ignore */ }
         return new Promise((resolve, reject) => {
             this.db.run(
                 'DELETE FROM license_activation',
@@ -446,7 +541,9 @@ class LicenseService {
                 if (API_ENCRYPTION_ENABLED && response.headers['x-encrypted'] === 'true') {
                     responseData = encryption.decryptPayload(responseData);
                 }
-                const resultCheck = responseData;
+                const resultCheck = responseData || {};
+                resultCheck.features = this._safeObject(resultCheck.features);
+                resultCheck.config_presets = this._safeObject(resultCheck.config_presets);
 
                 // Update database với thông tin mới nhất từ server
                 await this.saveLicenseToDatabase({
@@ -473,6 +570,9 @@ class LicenseService {
                     allowedOptions: resultCheck.features?.default_values?.allowed_options,
                 };
                 await this._syncLicenseFeaturesToSystemConfig(featuresToSync);
+
+                // Lưu deviceToken / heartbeat / offline grace / khách hàng (hợp đồng A0)
+                this._saveCloudExtras(resultCheck);
 
                 const now = new Date();
                 const expirationDate = new Date(resultCheck.expiredDate);
@@ -590,7 +690,17 @@ class LicenseService {
                     const expirationDate = new Date(row.expiration_date);
                     const daysRemaining = Math.ceil((expirationDate - now) / (1000 * 60 * 60 * 24));
                     console.log('daysRemaining: ', daysRemaining);
-                    const isValid = daysRemaining > 0 && row.status === 'active';
+                    const licenseOk = daysRemaining > 0 && row.status === 'active';
+
+                    // Giới hạn offline: quá hạn ân hạn hoặc đồng hồ bị lùi → cần xác thực online
+                    let offlineState = null;
+                    try {
+                        offlineState = cloudOffline.evaluate();
+                    } catch (e) {
+                        console.error('[license] offline evaluate error:', e.message);
+                    }
+                    const requireOnline = !!(licenseOk && offlineState?.requireOnline);
+                    const isValid = licenseOk && !requireOnline;
 
                     // Update last_check_date
                     this.db.run(
@@ -610,7 +720,12 @@ class LicenseService {
                         config_presets: row.features ? (JSON.parse(row.features).config_presets || {}) : {},
                         status: row.status,
                         licenseKey: row.license_key,
-                        requireActivation: !isValid
+                        requireActivation: !licenseOk,
+                        requireOnline,
+                        offlineReason: requireOnline ? offlineState.reason : null,
+                        lastOnlineAt: offlineState?.lastOnlineAt || null,
+                        offlineDaysLeft: offlineState?.daysLeft ?? null,
+                        error: requireOnline ? offlineState.message : undefined
                     });
                 }
             );
@@ -689,6 +804,20 @@ class LicenseService {
                     };
                 }
                 license_key = currentLicense.license_key;
+            }
+
+            // Máy đã bị gỡ khỏi license trên máy chủ (heartbeat trả 401) → phải kích hoạt lại thủ công,
+            // không tự kích hoạt lại để tránh chiếm lại chỗ mà quản trị/khách vừa giải phóng.
+            if (cloudStore.get('needReactivation')) {
+                return {
+                    success: false,
+                    valid: false,
+                    online: false,
+                    requireActivation: true,
+                    deviceRemoved: true,
+                    licenseKey: license_key,
+                    error: 'Máy này đã bị gỡ khỏi bản quyền trên máy chủ. Vui lòng kích hoạt lại.'
+                };
             }
 
             // Lấy device info

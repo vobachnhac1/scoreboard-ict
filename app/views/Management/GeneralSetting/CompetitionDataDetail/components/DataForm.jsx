@@ -1,12 +1,16 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
+import { cx, Field, ui } from "../../../../../components/ui";
 
+/**
+ * Form cập nhật 1 trận Đối kháng. Nút gửi nằm ở chân modal (form={formId}).
+ */
 export default function DataForm({
+  formId,
   headers,
   data = null,
   row = null,
   onSubmit,
-  onCancel,
   showAlert,
 }) {
   const { t } = useTranslation();
@@ -36,6 +40,8 @@ export default function DataForm({
     return initialData;
   });
 
+  const set = (field) => (e) => setFormData({ ...formData, [field]: e.target.value });
+
   const handleSubmit = (e) => {
     e.preventDefault();
 
@@ -54,219 +60,127 @@ export default function DataForm({
     onSubmit(formData);
   };
 
-  const getStatusColor = (status) => {
-    switch (status) {
-      case "WAI":
-        return "bg-yellow-100 dark:bg-yellow-900 text-yellow-800 dark:text-yellow-300 border-yellow-300 dark:border-yellow-700";
-      case "IN":
-        return "bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-300 border-blue-300 dark:border-blue-700";
-      case "FIN":
-        return "bg-green-100 dark:bg-green-900 text-green-800 dark:text-green-300 border-green-300 dark:border-green-700";
-      case "CAN":
-        return "bg-red-100 dark:bg-red-900 text-red-800 dark:text-red-300 border-red-300 dark:border-red-700";
-      default:
-        return "bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-300 border-gray-300 dark:border-gray-700";
-    }
+  const sideBox = (side) => {
+    const red = side === "red";
+    const nameCol = red ? "col_3" : "col_6";
+    const unitCol = red ? "col_4" : "col_7";
+    return (
+      <fieldset
+        className={cx(
+          "rounded-xl border p-4",
+          red
+            ? "border-red-200 bg-red-50/60 dark:border-red-900/60 dark:bg-red-950/20"
+            : "border-blue-200 bg-blue-50/60 dark:border-blue-900/60 dark:bg-blue-950/20"
+        )}
+      >
+        <legend className={cx("px-1 text-sm font-bold", red ? "text-red-700 dark:text-red-400" : "text-blue-700 dark:text-blue-400")}>
+          {t(red ? "competition_detail.data_form.red_corner_label" : "competition_detail.data_form.blue_corner_label")}
+        </legend>
+        <div className="flex flex-col gap-3">
+          <Field label={t("competition_detail.data_form.name_label")} htmlFor={`dk-${nameCol}`} required>
+            <input
+              id={`dk-${nameCol}`}
+              type="text"
+              value={formData[nameCol] || ""}
+              onChange={set(nameCol)}
+              className={ui.input}
+              placeholder={t(red ? "competition_detail.data_form.red_athlete_name_placeholder" : "competition_detail.data_form.blue_athlete_name_placeholder")}
+            />
+          </Field>
+          <Field label={t("competition_detail.data_form.unit_label")} htmlFor={`dk-${unitCol}`}>
+            <input
+              id={`dk-${unitCol}`}
+              type="text"
+              value={formData[unitCol] || ""}
+              onChange={set(unitCol)}
+              className={ui.input}
+              placeholder={t("competition_detail.data_form.unit_placeholder")}
+            />
+          </Field>
+        </div>
+      </fieldset>
+    );
+  };
+
+  const winnerBtn = (value, label, activeCls) => {
+    const active = formData.winner === value;
+    return (
+      <button
+        type="button"
+        aria-pressed={active}
+        onClick={() => setFormData({ ...formData, winner: value })}
+        className={cx(
+          "h-10 flex-1 rounded-lg border text-sm font-semibold transition-colors",
+          active
+            ? activeCls
+            : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+        )}
+      >
+        {label}
+      </button>
+    );
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-8 max-w-2xl mx-auto py-2">
-      {/* 1. General Info Section */}
-      <section className="bg-white dark:bg-gray-800/40 p-6 rounded border border-gray-100 dark:border-gray-700 shadow-sm">
-        <h3 className="text-[10px] font-black text-blue-600 dark:text-blue-400 uppercase tracking-[0.2em] mb-6 flex items-center gap-2">
-          <span className="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
-          {t("competition_detail.modals.general_info_status")}
-        </h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div>
-            <label className="block text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-2 px-1">
-              {editableHeaders[0] || t("competition_detail.data_form.stt_label")} <span className="text-red-500">*</span>
-            </label>
-            <input
-              disabled
-              type="text"
-              value={formData.col_0 || ""}
-              className="w-full px-4 py-3 bg-gray-50/50 dark:bg-gray-900/50 border border-gray-100 dark:border-gray-800 rounded text-sm font-bold border-none ring-1 ring-gray-100 dark:ring-gray-800 text-gray-400"
-            />
-          </div>
-          <div className="md:col-span-2">
-            <label className="block text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-2 px-1">
-              {t("competition_detail.data_form.status_label")}
-            </label>
-            <div className="relative">
-              <select
-                value={formData.match_status}
-                onChange={(e) => setFormData({ ...formData, match_status: e.target.value })}
-                className={`w-full px-4 py-3 bg-white dark:bg-gray-900 rounded text-sm font-bold transition-all appearance-none ring-1 ${formData.match_status === "IN" ? "ring-blue-500/50 text-blue-600" :
-                  formData.match_status === "FIN" ? "ring-emerald-500/50 text-emerald-600" :
-                    "ring-gray-200 dark:ring-gray-800"
-                  }`}
-              >
-                <option value="WAI">{t("competition_detail.data_form.status_waiting")}</option>
-                <option value="IN">{t("competition_detail.data_form.status_ongoing")}</option>
-                <option value="FIN">{t("competition_detail.data_form.status_finished")}</option>
-                <option value="CAN">{t("competition_detail.data_form.status_cancelled")}</option>
-              </select>
-              <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none text-gray-400">
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" /></svg>
-              </div>
-            </div>
-          </div>
-          <div className="md:col-span-2">
-            <label className="block text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-2 px-1">
-              {editableHeaders[1] || t("competition_detail.data_form.content_label")}
-            </label>
-            <input
-              type="text"
-              value={formData.col_1 || ""}
-              onChange={(e) => setFormData({ ...formData, col_1: e.target.value })}
-              className="w-full px-4 py-3 bg-white dark:bg-gray-900 border-none ring-1 ring-gray-200 dark:ring-gray-800 rounded text-sm font-bold focus:ring-2 focus:ring-blue-500 transition-all"
-              placeholder={t("competition_detail.data_form.content_placeholder")}
-            />
-          </div>
-          <div>
-            <label className="block text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-2 px-1">
-              {editableHeaders[2] || t("competition_detail.data_form.weight_label")}
-            </label>
-            <input
-              type="text"
-              value={formData.col_2 || ""}
-              onChange={(e) => setFormData({ ...formData, col_2: e.target.value })}
-              className="w-full px-4 py-3 bg-white dark:bg-gray-900 border-none ring-1 ring-gray-200 dark:ring-gray-800 rounded text-sm font-bold focus:ring-2 focus:ring-blue-500 transition-all uppercase"
-              placeholder={t("competition_detail.data_form.weight_placeholder")}
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* 2. Athletes Section */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* RED ATHLETE */}
-        <section className="bg-red-50/30 dark:bg-red-950/20 p-6 rounded border border-red-100/50 dark:border-red-900/30">
-          <h3 className="text-[10px] font-black text-red-600 dark:text-red-400 uppercase tracking-[0.2em] mb-6 flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-red-600"></span>
-            {t("competition_detail.data_form.red_corner_label")}
-          </h3>
-          <div className="space-y-4">
-            <div>
-              <label className="block text-[10px] font-black text-red-400 dark:text-red-600/50 uppercase tracking-widest mb-2 px-1">
-                {t("competition_detail.data_form.name_label")}
-              </label>
-              <input
-                type="text"
-                value={formData.col_3 || ""}
-                onChange={(e) => setFormData({ ...formData, col_3: e.target.value })}
-                className="w-full px-4 py-3 bg-white dark:bg-gray-900 border-none ring-1 ring-red-200 dark:ring-red-900/50 rounded text-sm font-bold focus:ring-2 focus:ring-red-500 transition-all uppercase"
-                placeholder={t("competition_detail.data_form.red_athlete_name_placeholder")}
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-black text-red-400 dark:text-red-600/50 uppercase tracking-widest mb-2 px-1">
-                {t("competition_detail.data_form.unit_label")}
-              </label>
-              <input
-                type="text"
-                value={formData.col_4 || ""}
-                onChange={(e) => setFormData({ ...formData, col_4: e.target.value })}
-                className="w-full px-4 py-3 bg-white dark:bg-gray-900 border-none ring-1 ring-red-200 dark:ring-red-900/50 rounded text-sm font-bold focus:ring-2 focus:ring-red-500 transition-all"
-                placeholder={t("competition_detail.data_form.unit_placeholder")}
-              />
-            </div>
-          </div>
-        </section>
-
-        {/* BLUE ATHLETE */}
-        <section className="bg-blue-50/30 dark:bg-blue-950/20 p-6 rounded border border-blue-100/50 dark:border-blue-900/30">
-          <h3 className="text-[10px] font-black text-blue-600 dark:text-blue-400 uppercase tracking-[0.2em] mb-6 flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
-            {t("competition_detail.data_form.blue_corner_label")}
-          </h3>
-          <div className="space-y-4">
-            <div>
-              <label className="block text-[10px] font-black text-blue-400 dark:text-blue-600/50 uppercase tracking-widest mb-2 px-1">
-                {t("competition_detail.data_form.name_label")}
-              </label>
-              <input
-                type="text"
-                value={formData.col_6 || ""}
-                onChange={(e) => setFormData({ ...formData, col_6: e.target.value })}
-                className="w-full px-4 py-3 bg-white dark:bg-gray-900 border-none ring-1 ring-blue-200 dark:ring-blue-900/50 rounded text-sm font-bold focus:ring-2 focus:ring-blue-500 transition-all uppercase"
-                placeholder={t("competition_detail.data_form.blue_athlete_name_placeholder")}
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-black text-blue-400 dark:text-blue-600/50 uppercase tracking-widest mb-2 px-1">
-                {t("competition_detail.data_form.unit_label")}
-              </label>
-              <input
-                type="text"
-                value={formData.col_7 || ""}
-                onChange={(e) => setFormData({ ...formData, col_7: e.target.value })}
-                className="w-full px-4 py-3 bg-white dark:bg-gray-900 border-none ring-1 ring-blue-200 dark:ring-blue-900/50 rounded text-sm font-bold focus:ring-2 focus:ring-blue-500 transition-all"
-                placeholder={t("competition_detail.data_form.unit_placeholder")}
-              />
-            </div>
-          </div>
-        </section>
+    <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-5">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <Field label={editableHeaders[0] || t("competition_detail.data_form.stt_label")} htmlFor="dk-col_0" required>
+          <input id="dk-col_0" disabled type="text" value={formData.col_0 || ""} className={cx(ui.input, "opacity-60")} />
+        </Field>
+        <Field label={t("competition_detail.data_form.status_label")} htmlFor="dk-status" className="md:col-span-2">
+          <select id="dk-status" value={formData.match_status} onChange={set("match_status")} className={ui.select}>
+            <option value="WAI">{t("competition_detail.data_form.status_waiting")}</option>
+            <option value="IN">{t("competition_detail.data_form.status_ongoing")}</option>
+            <option value="FIN">{t("competition_detail.data_form.status_finished")}</option>
+            <option value="CAN">{t("competition_detail.data_form.status_cancelled")}</option>
+          </select>
+        </Field>
+        <Field label={editableHeaders[1] || t("competition_detail.data_form.content_label")} htmlFor="dk-col_1" required className="md:col-span-2">
+          <input
+            id="dk-col_1"
+            type="text"
+            value={formData.col_1 || ""}
+            onChange={set("col_1")}
+            className={ui.input}
+            placeholder={t("competition_detail.data_form.content_placeholder")}
+          />
+        </Field>
+        <Field label={editableHeaders[2] || t("competition_detail.data_form.weight_label")} htmlFor="dk-col_2" required>
+          <input
+            id="dk-col_2"
+            type="text"
+            value={formData.col_2 || ""}
+            onChange={set("col_2")}
+            className={ui.input}
+            placeholder={t("competition_detail.data_form.weight_placeholder")}
+          />
+        </Field>
       </div>
 
-      {/* 3. Result Section */}
-      <section className="bg-amber-50/30 dark:bg-amber-950/20 p-6 rounded border border-amber-100/50 dark:border-amber-900/30">
-        <div className="flex items-center justify-between mb-6">
-          <h3 className="text-[10px] font-black text-amber-600 dark:text-amber-400 uppercase tracking-[0.2em] flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-600"></span>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {sideBox("red")}
+        {sideBox("blue")}
+      </div>
+
+      <div>
+        <div className="mb-2 flex items-center justify-between">
+          <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">
             {t("competition_detail.data_form.winner_label")}
-          </h3>
+          </span>
           {formData.winner && (
             <button
               type="button"
               onClick={() => setFormData({ ...formData, winner: "" })}
-              className="text-[10px] font-black uppercase tracking-widest text-gray-400 hover:text-red-500 transition-colors"
+              className="text-sm font-semibold text-slate-500 hover:text-red-600 dark:text-slate-400"
             >
               {t("competition_detail.data_form.clear_winner")}
             </button>
           )}
         </div>
-        <div className="grid grid-cols-2 gap-4">
-          <button
-            type="button"
-            onClick={() => setFormData({ ...formData, winner: "red" })}
-            className={`flex items-center justify-center gap-3 p-4 rounded font-black text-[11px] uppercase tracking-widest transition-all ${formData.winner === "red"
-              ? "bg-red-600 text-white shadow-xl shadow-red-500/30 scale-[1.02]"
-              : "bg-white dark:bg-gray-900 text-gray-400 border border-gray-100 dark:border-gray-800"
-              }`}
-          >
-            {t("competition_detail.data_form.red_wins")}
-          </button>
-          <button
-            type="button"
-            onClick={() => setFormData({ ...formData, winner: "blue" })}
-            className={`flex items-center justify-center gap-3 p-4 rounded font-black text-[11px] uppercase tracking-widest transition-all ${formData.winner === "blue"
-              ? "bg-blue-600 text-white shadow-xl shadow-blue-500/30 scale-[1.02]"
-              : "bg-white dark:bg-gray-900 text-gray-400 border border-gray-100 dark:border-gray-800"
-              }`}
-          >
-            {t("competition_detail.data_form.blue_wins")}
-          </button>
+        <div className="flex gap-3">
+          {winnerBtn("red", t("ui.matches.red_wins", "Đỏ thắng"), "border-red-600 bg-red-600 text-white")}
+          {winnerBtn("blue", t("ui.matches.blue_wins", "Xanh thắng"), "border-blue-600 bg-blue-600 text-white")}
         </div>
-      </section>
-
-      {/* Footer Buttons */}
-      <div className="flex gap-4 pt-4">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="flex-1 px-8 py-4 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-500 dark:text-gray-400 rounded text-[11px] font-black uppercase tracking-widest transition-all active:scale-95"
-        >
-          {t("competition_detail.buttons.cancel")}
-        </button>
-        <button
-          type="submit"
-          className="flex- [2] px-8 py-4 bg-blue-600 hover:bg-blue-700 text-white rounded text-[11px] font-black uppercase tracking-widest shadow-xl shadow-blue-500/20 transition-all active:scale-95 flex items-center justify-center gap-3"
-        >
-          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
-          {data ? t("competition_detail.confirm.update") : t("competition_detail.confirm.add_new")}
-        </button>
       </div>
     </form>
   );

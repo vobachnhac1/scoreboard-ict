@@ -119,7 +119,8 @@ export const useDataSync = () => {
           ? `${API}/metadata?tables=${selectedTables.join(",")}`
           : `${API}/metadata`;
       const res = await axios.get(url);
-      if (res.data.success) setMetadata(res.data.data);
+      // Gộp với số liệu đã có để bảng "Dữ liệu trên máy này" luôn có số bản ghi của mọi bảng
+      if (res.data.success) setMetadata((prev) => ({ ...prev, ...res.data.data }));
     } catch (e) {
       console.error("Error loading metadata:", e);
     }

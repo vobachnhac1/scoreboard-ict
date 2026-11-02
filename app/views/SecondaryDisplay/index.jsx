@@ -1,10 +1,15 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import VoNhacScoreDisplay from "../BangDiemVoNhac/components/VoNhacScoreDisplay";
-import JudgeScore from "../BangDiemVoNhac/components/JudgeScore";
-import TotalScore from "../BangDiemVoNhac/components/TotalScore";
-import Header from "../BangDiemVoNhac/components/Header";
 import DoiKhangDisplay from "./DoiKhangDisplay";
+import { ScoreboardFrame, getScoreboardBackground } from "../../components/scoreboard";
+import {
+  PerformanceHeader,
+  PerformanceInfoStrip,
+  QuyenJudgeRow,
+  VoNhacGroups,
+  PerformanceTotalColumn,
+  computeVoNhac,
+} from "../BangDiemQuyen/shared/PerformanceBoard";
 
 /**
  * SecondaryDisplay - Màn hình phụ hiển thị điểm (Electron BrowserWindow riêng)
@@ -167,134 +172,102 @@ export default function SecondaryDisplay() {
   // Không cần tính toán - nhận điểm đã tính từ màn hình chính
   // scores.total và scores.hidden (maxIndex, minIndex) đã được tính sẵn
 
-  // Helper to get background style based on config
-  const getBackgroundStyle = () => {
-    if (!configSystem) return {};
+  // Watermark bản quyền – giữ, thu nhỏ ở góc
+  const watermark = (
+    <div className="pointer-events-none fixed bottom-2 right-3 z-50 text-xs text-white/30" aria-hidden="true">
+      Digisports - NhacVo
+    </div>
+  );
 
-    const type = configSystem[`bg_${screenType}_type`] || 'color';
-    const color = configSystem[`bg_${screenType}_color`] || '#1e3a8a';
-    const image = configSystem[`bg_${screenType}_image`] || '';
-    const opacity = configSystem[`bg_${screenType}_opacity`] ?? 100;
+  if (screenType === "doikhang") {
+    // DoiKhangDisplay tự dựng khung toàn màn hình (ScoreboardFrame + nền bg_doikhang_*)
+    return (
+      <>
+        <DoiKhangDisplay
+          matchInfo={matchInfo}
+          redScore={redScore}
+          blueScore={blueScore}
+          timeLeft={timeLeft}
+          currentRound={currentRound}
+          isRunning={isRunning}
+          isBreakTime={isBreakTime}
+          breakTimeLeft={breakTimeLeft}
+          isMedicalTime={isMedicalTime}
+          medicalTimeLeft={medicalTimeLeft}
+          medicalTeam={medicalTeam}
+          ready={ready}
+          pauseMatch={pauseMatch}
+          lsLogo={lsLogo}
+          flashingRefs={flashingRefs}
+          remindRed={remindRed}
+          remindBlue={remindBlue}
+          warnRed={warnRed}
+          warnBlue={warnBlue}
+          kickRed={kickRed}
+          kickBlue={kickBlue}
+          medicalRed={medicalRed}
+          medicalBlue={medicalBlue}
+          buttonPermissions={buttonPermissions}
+          announcedWinner={announcedWinner}
+          configSystem={configSystem}
+        />
+        {watermark}
+      </>
+    );
+  }
 
-    if (type === 'image' && image) {
-      const imageUrl = image.startsWith('http') ? image : `http://localhost:6789${image}`;
-      return {
-        backgroundImage: `linear-gradient(rgba(0,0,0,${1 - opacity / 100}), rgba(0,0,0,${1 - opacity / 100})), url(${imageUrl})`,
-        backgroundSize: 'cover',
-        backgroundPosition: 'center',
-        backgroundAttachment: 'fixed'
-      };
-    }
-    return {
-      backgroundColor: color,
-    };
-  };
+  // Quyền / Võ nhạc – cùng khung bảng điểm, chữ to hơn, không thanh điều khiển
+  const isVoNhac = screenType === "vonhac" || soGiamDinhRef.current === 7;
+  const safeScores = scores || {};
+  const judgeCount =
+    Number(soGiamDinhRef.current) ||
+    Object.keys(safeScores).filter((k) => k.includes("judge")).length ||
+    5;
 
   return (
-    <div
-      className="min-h-screen text-white flex flex-col items-center p-2 transition-all duration-500"
-      style={getBackgroundStyle()}
+    <ScoreboardFrame
+      className="gap-5 px-10 pb-10 pt-6"
+      style={getScoreboardBackground(configSystem || {}, isVoNhac ? "vonhac" : "quyen", "#1e3a8a")}
     >
-      {screenType === "doikhang" ? (
-        // Đối kháng layout - no header, just scoreboard
-        <>
-          <DoiKhangDisplay
-            matchInfo={matchInfo}
-            redScore={redScore}
-            blueScore={blueScore}
-            timeLeft={timeLeft}
-            currentRound={currentRound}
-            isRunning={isRunning}
-            isBreakTime={isBreakTime}
-            breakTimeLeft={breakTimeLeft}
-            isMedicalTime={isMedicalTime}
-            medicalTimeLeft={medicalTimeLeft}
-            medicalTeam={medicalTeam}
-            ready={ready}
-            pauseMatch={pauseMatch}
-            lsLogo={lsLogo}
-            flashingRefs={flashingRefs}
-            remindRed={remindRed}
-            remindBlue={remindBlue}
-            warnRed={warnRed}
-            warnBlue={warnBlue}
-            kickRed={kickRed}
-            kickBlue={kickBlue}
-            medicalRed={medicalRed}
-            medicalBlue={medicalBlue}
-            buttonPermissions={buttonPermissions}
-            announcedWinner={announcedWinner}
-            configSystem={configSystem}
-          />
-        </>
-      ) : (
-        // Quyền and Võ Nhạc layout - with header
-        <>
-          <Header
-            title={matchData?.ten_giai_dau || t("secondary_display.default_tournament")}
-            desc={matchData?.ten_mon_thi || "VOVINAM"}
-            logos={lsLogo}
-            config={{
-              titleColor: (screenType === 'vonhac' ? configSystem.header_title_color_vonhac : configSystem.header_title_color_quyen) || '#FFFFFF',
-              descColor: (screenType === 'vonhac' ? configSystem.header_desc_color_vonhac : configSystem.header_desc_color_quyen) || '#FDE68A',
-            }}
-          />
+      <PerformanceHeader
+        type={isVoNhac ? "vonhac" : "quyen"}
+        size="lg"
+        logos={lsLogo}
+        matchData={matchData || {}}
+        configSystem={configSystem || {}}
+      />
 
-          {/* Match Name & Team Name */}
-          <div className="w-full m-4 flex flex-row justify-center">
-            <div className="px-6 py-4 shadow-2xl">
-              <p className="text-start text-2xl font-bold tracking-wide">
-                NỘI DUNG:{" "}
-                {matchData?.match_name?.toUpperCase() ||
-                  matchData?.match_type?.toUpperCase() ||
-                  ""}
-              </p>
-            </div>
-            <div className="px-6 py-4 shadow-2xl">
-              <p className="text-start text-2xl font-bold tracking-wide">
-                ĐƠN VỊ: {matchData?.team_name?.toUpperCase() || ""}
-              </p>
-            </div>
-          </div>
+      <PerformanceInfoStrip matchData={matchData || {}} large />
 
-          {/* Score Display */}
-          <div className="w-full max-w-7xl mt-6">
-            {soGiamDinhRef.current === 7 ? (
-              <VoNhacScoreDisplay scores={scores} />
-            ) : (
-              // Layout for 3 or 5 judges
-              <div className="grid grid-cols-1 gap-6">
-                <div className="flex flex-wrap justify-center gap-8">
-                  {Object.entries(scores)
-                    .filter(([key]) => key.includes("judge"))
-                    .map(([key, value], index) => {
-                      // Kiểm tra xem điểm này có bị loại không (cao nhất hoặc thấp nhất)
-                      const isHighest = scores.hidden?.maxIndex === index;
-                      const isLowest = scores.hidden?.minIndex === index;
-                      return (
-                        <JudgeScore
-                          key={key}
-                          judge={key.replace("judge", "")}
-                          score={value}
-                          isHighest={isHighest}
-                          isLowest={isLowest}
-                        />
-                      );
-                    })}
-                </div>
-                <div className="flex justify-center mt-2">
-                  <TotalScore total={scores.total || 0} />
-                </div>
-              </div>
-            )}
-          </div>
-        </>
-      )}
+      <main className="flex min-h-0 flex-1 gap-6">
+        {isVoNhac ? (
+          <>
+            <VoNhacGroups scores={safeScores} large />
+            <PerformanceTotalColumn
+              width="w-[480px]"
+              showTimer={false}
+              total={computeVoNhac(safeScores).total.toFixed(2)}
+              note={t("ui.vonhac.formula", "30% Chuyên môn + 30% Nghệ thuật + 30% Thực hiện + 10% Trọng tài trưởng")}
+            />
+          </>
+        ) : (
+          <>
+            <QuyenJudgeRow scores={safeScores} soGiamDinh={judgeCount} />
+            <PerformanceTotalColumn
+              width="w-[560px]"
+              showTimer={false}
+              total={safeScores.total || 0}
+              note={
+                judgeCount == 5
+                  ? t("ui.quyen.total_note_drop", "Loại 1 cao nhất + 1 thấp nhất")
+                  : t("ui.quyen.total_note_sum", "Cộng điểm tất cả giám định")
+              }
+            />
+          </>
+        )}
+      </main>
 
-      {/* Watermark */}
-      <div className="fixed bottom-4 right-4 text-gray-400 text-sm opacity-50">
-        Digisports - NhacVo
-      </div>
-    </div>
+      {watermark}
+    </ScoreboardFrame>
   );
 }

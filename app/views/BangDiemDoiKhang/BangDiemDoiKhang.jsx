@@ -15,6 +15,9 @@ import {
 import {
   createKeyDownHandler,
   getNextMode,
+  getKeymap,
+  getSystemKeys,
+  formatKeyHint,
   KEYBOARD_MODES,
 } from "./keyboardConfig";
 import { MSG_TP_CLIENT } from "../../common/Constants";
@@ -25,9 +28,6 @@ import {
 import { initSocket as initSocketUtil } from "../../utils/socketUtils";
 import IpMasker from "../../common/IpMasker";
 
-// Import flag manager utility
-import { getFlagImage, getDefaultFlag } from "../../utils/flagManager";
-
 // Import Match Config Modal
 import MatchConfigModal from "./MatchConfigModal";
 import HistoryModal from "./HistoryModal";
@@ -35,11 +35,27 @@ import WinnerSelectionModal from "./WinnerSelectionModal";
 import WinnerAnnouncementModal from "./WinnerAnnouncementModal";
 import MatchListModal from "../../components/MatchListModal";
 
-// Import helpers
+// Giao diện bảng điểm dùng chung
 import {
-  getActionTypeLabel,
-  getActionTypeColorClass,
-} from "../../helpers/actionType";
+  ScoreboardFrame,
+  ScoreboardHeader,
+  HeaderChip,
+  TimerDisplay,
+  ControlButton,
+  JudgeStatusBar,
+  getScoreboardBackground,
+} from "../../components/scoreboard";
+import {
+  SidePanel,
+  PenaltyPanel,
+  DoiKhangStatusBanner,
+  getRoundChipLabel,
+} from "./components/DoiKhangBoard";
+import {
+  SideButtons,
+  CenterControls,
+  DoiKhangControlBar,
+} from "./components/ScoreControls";
 
 // Tạo Audio object một lần duy nhất để tránh lỗi autoplay
 let bellAudio = null;
@@ -365,9 +381,6 @@ const BangDiemDoiKhang = () => {
   const [disableRedButtons, setDisableRedButtons] = useState(false);
   const [disableBlueButtons, setDisableBlueButtons] = useState(false);
 
-  // State hiển thị controls (toggle bằng F6)
-  const [showControls, setShowControls] = useState(false);
-
   // State cho hiệu ứng nháy RF khi nhận tín hiệu từ giám định
   // Structure: { red: { 0: false, 1: false, ... }, blue: { 0: false, 1: false, ... } }
   // index tương ứng với RF (0 = RF1, 1 = RF2, ...)
@@ -510,30 +523,6 @@ const BangDiemDoiKhang = () => {
     config_system: matchData.config_system || {},
   });
 
-  // Background style từ config
-  const getBackgroundStyle = () => {
-    const configSystem = matchInfo.config_system || {};
-
-    const type = configSystem.bg_doikhang_type || 'color';
-    const color = configSystem.bg_doikhang_color || '#1e3a8a';
-    const image = configSystem.bg_doikhang_image || '';
-    const opacity = configSystem.bg_doikhang_opacity ?? 100;
-
-    if (type === 'image' && image) {
-      const imageUrl = image.startsWith('http') ? image : `http://localhost:6789${image}`;
-      return {
-        backgroundImage: `linear-gradient(rgba(0,0,0,${1 - opacity / 100}), rgba(0,0,0,${1 - opacity / 100})), url("${imageUrl}")`,
-        backgroundSize: 'cover',
-        backgroundPosition: 'center',
-        backgroundRepeat: 'no-repeat',
-        backgroundColor: '#000000'
-      };
-    }
-    return {
-      backgroundColor: color,
-    };
-  };
-
   // Sync config_system when location state changes
   useEffect(() => {
     if (location.state?.matchData?.config_system) {
@@ -563,7 +552,7 @@ const BangDiemDoiKhang = () => {
   const [isMedicalTime, setIsMedicalTime] = useState(false); // Thời gian y tế
   const [medicalTimeLeft, setMedicalTimeLeft] = useState(0); // Thời gian y tế còn lại
   const [medicalTeam, setMedicalTeam] = useState(null); // 'red' hoặc 'blue'
-  const [showControlBar, setShowControlBar] = useState(true); // true = Control Bar, false = Grid 2 cột
+  const [showControlBar, setShowControlBar] = useState(true); // F5: ẩn/hiện toàn bộ thanh điều khiển (màn hình sạch)
   const timerRef = useRef(null);
   const medicalTimerRef = useRef(null);
   const wasRunningBeforeMedical = useRef(false);
@@ -1446,8 +1435,8 @@ const BangDiemDoiKhang = () => {
   //   undoLastAction();
   // });
 
-  // Hotkey F7 để hiển thị danh sách trận đấu
-  // useHotkeys("f7", (e) => {
+  // Hotkey F6 để hiển thị danh sách trận đấu
+  // useHotkeys("f6", (e) => {
   //   e.preventDefault();
   //   fetchMatchesList();
   //   setShowMatchListModal(true);
@@ -1488,6 +1477,12 @@ const BangDiemDoiKhang = () => {
       console.error("Lỗi khi tải danh sách trận đấu:", error);
     }
   };
+
+  // Tải danh sách trận mỗi khi mở hộp thoại (F6 hoặc nút "Danh sách trận")
+  useEffect(() => {
+    if (showMatchListModal) fetchMatchesList();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showMatchListModal]);
 
   // Handler khi chọn trận từ modal
   const handleSelectMatch = (match) => {
@@ -1625,21 +1620,6 @@ const BangDiemDoiKhang = () => {
         },
       ]);
     }
-  };
-
-  // tạo gdData từ matchInfo.so_giam_dinh và matchInfo.he_diem
-  const generateGdData = () => {
-    const soGiamDinh = matchInfo.so_giam_dinh || 3;
-    const heDiem = matchInfo.he_diem || 2;
-    const gdData = [];
-    for (let i = 0; i < heDiem; i++) {
-      const row = [];
-      for (let j = 0; j < soGiamDinh; j++) {
-        row.push(`${t('scoreboard.doikhang.referrer_name')}${j + 1}`);
-      }
-      gdData.push(row);
-    }
-    return gdData;
   };
 
   // Format time với 0.1 giây - trả về object để hiển thị với font size khác nhau
@@ -2361,49 +2341,6 @@ const BangDiemDoiKhang = () => {
     }, 100); // 100ms = 0.1s
   };
 
-  // Hàm render điểm giám định với hiệu ứng nháy
-  const renderGDScores = (colors, team) => {
-    const teamFlashing = flashingRefs[team] || {};
-    const justifyClass = team === "red" ? "justify-start" : "justify-end";
-    return (
-      <div className="flex flex-col gap-1 mt-2 text-white text-center text-xs font-bold">
-        {colors.map((colorRow, rowIndex) => {
-          // Đảo ngược thứ tự cho BLUE team
-          const displayRow =
-            team === "blue" ? [...colorRow].reverse() : colorRow;
-          return (
-            <div key={rowIndex} className={`flex gap-1 ${justifyClass}`}>
-              {displayRow.map((gd, i) => {
-                // Với BLUE team, index thực tế cần đảo ngược để kiểm tra flashing
-                const actualIndex =
-                  team === "blue" ? colorRow.length - 1 - i : i;
-                // Kiểm tra xem RF này có đang nháy không
-                const isFlashing = teamFlashing[actualIndex] === rowIndex;
-                // Xác định màu nền base
-                let baseColor = "";
-                if (rowIndex === 0) {
-                  baseColor = !isFlashing ? "bg-yellow-800" : "bg-yellow-200";
-                } else if (rowIndex === 1) {
-                  baseColor = !isFlashing ? "bg-green-800" : "bg-green-200";
-                } else {
-                  baseColor = !isFlashing ? "bg-rose-800" : "bg-rose-200";
-                }
-                return (
-                  <div
-                    key={`${rowIndex}-${actualIndex}`}
-                    className={`w-8 h-8 flex items-center justify-center ${baseColor} rounded`}
-                  >
-                    {gd}
-                  </div>
-                );
-              })}
-            </div>
-          );
-        })}
-      </div>
-    );
-  };
-
   // Hàm lưu kết quả trận đấu
   const saveMatchResult = async (winner, winnerText) => {
     try {
@@ -2471,23 +2408,6 @@ const BangDiemDoiKhang = () => {
         `${t("scoreboard.doikhang.save_result_error")}: ${error.message}\n\n${t("scoreboard.doikhang.error_detail")}`,
       );
     }
-  };
-
-  // Helper function để tạo className cho button với disabled state
-  const getButtonClassName = (team, baseColor, isDisabled) => {
-    const disabled = team === "red" ? disableRedButtons : disableBlueButtons;
-    if (disabled || isDisabled) {
-      return "bg-gray-400 cursor-not-allowed text-gray-600 font-bold py-1 text-sm transition-colors rounded";
-    }
-    return `${baseColor} font-bold py-1 text-sm transition-colors rounded`;
-  };
-
-  const getActionButtonClassName = (team, baseColor, isDisabled) => {
-    const disabled = team === "red" ? disableRedButtons : disableBlueButtons;
-    if (disabled || isDisabled) {
-      return "bg-gray-400 cursor-not-allowed text-gray-600 font-bold py-1 transition-colors text-xs rounded";
-    }
-    return `${baseColor} font-bold py-1 transition-colors text-xs rounded`;
   };
 
   // Helper function để extract competition_dk_id từ returnUrl
@@ -3281,1518 +3201,355 @@ const BangDiemDoiKhang = () => {
     }
   }
 
+  // ================== GIAO DIỆN ==================
+  const boardConfig = matchInfo.config_system || matchData.config_system || {};
+  const soHiep = matchInfo.so_hiep || 3;
+  const activeKeymap = getKeymap(keyboardMode, features);
+  const systemKeys = getSystemKeys(features);
+  const hint = (action) => formatKeyHint(activeKeymap[action]);
+  const sysHint = (name) => formatKeyHint(systemKeys[name]);
+
+  // Đồng hồ: khi nghỉ giữa hiệp hiển thị thời gian nghỉ (như trước)
+  const shownTime = formatTime(isBreakTime ? breakTimeLeft : timeLeft);
+  const roundMaxTime =
+    currentRound > soHiep
+      ? (matchInfo.thoi_gian_hiep_phu || 60) * 10
+      : (matchInfo.thoi_gian_thi_dau || 180) * 10;
+  const startPauseLabel = (
+    isRunning
+      ? t("scoreboard.doikhang.pause")
+      : timeLeft === roundMaxTime
+        ? t("scoreboard.doikhang.start")
+        : t("scoreboard.doikhang.continue")
+  ).toUpperCase();
+
+  // Băng thông báo (giữ nguyên điều kiện hiển thị cũ, y tế ưu tiên)
+  const bannerMode = pauseMatch
+    ? null
+    : isMedicalTime
+      ? "medical"
+      : isBreakTime
+        ? "break"
+        : !isRunning && !ready
+          ? "paused"
+          : null;
+
+  // Bấm nút = bấm phím hệ thống (dùng cho F2 để giữ đúng luồng mở/đóng màn hình phụ)
+  const pressSystemKey = (key) => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  };
+
+  const refName = t("scoreboard.doikhang.referrer_name");
+  const judgeCount = matchInfo.config_system?.so_giam_dinh || 3;
+  const judges = Array.from({ length: judgeCount }, (_, index) => {
+    const no = index + 1;
+    const device = referrerDevices.find((d) => Number(d.referrer) === no);
+    return {
+      no,
+      ready: !!device?.ready,
+      connected: !!device?.connected,
+      label: `${refName}${no}`,
+    };
+  });
+
+  const gridRows = matchInfo.he_diem || 2;
+  const gridCols = matchInfo.so_giam_dinh || 3;
+
+  const sideActions = (team) => ({
+    score: (value) => handleScoreChange(team, value),
+    remind: (value) => handleRemind(team, value),
+    warn: (value) => handleWarn(team, value),
+    kick: (value) => handleKick(team, value),
+    bien: () => handleBien(team),
+    nga: () => handleNga(team),
+    medical: () => handleMedical(team),
+    winner: () => handleWinner(team),
+  });
+
   return (
-    <div
-      className="h-screen w-screen text-white flex flex-col items-center justify-start relative overflow-hidden pb-20 transition-all duration-500"
-      style={getBackgroundStyle()}
-    >
-      {/* Background overlay if needed (optional since we use linear-gradient) */}
-
-      {/* CSS Animations cho hiệu ứng chiến thắng */}
-      <style>{`
-        @keyframes victoryPulse {
-          0%, 100% {
-            transform: scale(1);
-            filter: brightness(1) drop-shadow(0 0 30px rgba(255, 215, 0, 0.8));
-          }
-          50% {
-            transform: scale(1.15);
-            filter: brightness(1.3) drop-shadow(0 0 80px rgba(255, 215, 0, 1));
-          }
+    <ScoreboardFrame style={getScoreboardBackground(boardConfig, "doikhang")}>
+      <ScoreboardHeader
+        logos={lsLogo}
+        title={matchInfo.ten_giai_dau}
+        subtitle={[matchInfo.ten_mon_thi, matchInfo.match_type, matchInfo.match_weight]
+          .filter(Boolean)
+          .join(" · ")}
+        titleColor={boardConfig.header_title_color_doikhang || "#FBBF24"}
+        subtitleColor={boardConfig.header_desc_color_doikhang || undefined}
+        right={
+          <>
+            <HeaderChip>
+              {t("scoreboard.doikhang.match_no").toUpperCase()} {matchInfo.match_no || "---"}
+            </HeaderChip>
+            <HeaderChip accent>{getRoundChipLabel(t, currentRound, soHiep)}</HeaderChip>
+          </>
         }
+      />
 
-        @keyframes victoryGlow {
-          0%, 100% {
-            box-shadow:
-              0 0 40px rgba(255, 215, 0, 0.9),
-              0 0 80px rgba(255, 215, 0, 0.7),
-              0 0 120px rgba(255, 215, 0, 0.5),
-              inset 0 0 60px rgba(255, 215, 0, 0.3);
-          }
-          50% {
-            box-shadow:
-              0 0 60px rgba(255, 255, 0, 1),
-              0 0 120px rgba(255, 215, 0, 0.9),
-              0 0 180px rgba(255, 215, 0, 0.7),
-              inset 0 0 80px rgba(255, 215, 0, 0.5);
-          }
-        }
+      {/* KHU VỰC ĐIỂM: ĐỎ | giữa | XANH */}
+      <main className="flex min-h-0 flex-1 gap-5">
+        <SidePanel
+          side="red"
+          name={formatMatchName(matchInfo.red?.name, t) || t("scoreboard.doikhang.red_default")}
+          unit={matchInfo.red?.unit || ""}
+          country={matchInfo.red?.country}
+          score={redScore}
+          isWinner={announcedWinner?.team === "red"}
+          grid={{ rows: gridRows, cols: gridCols, flashing: flashingRefs.red || {} }}
+        />
 
-        @keyframes victoryShine {
-          0% {
-            background-position: -200% center;
-          }
-          100% {
-            background-position: 200% center;
-          }
-        }
-
-        @keyframes confetti {
-          0% {
-            transform: translateY(-100%) rotate(0deg);
-            opacity: 1;
-          }
-          100% {
-            transform: translateY(100vh) rotate(720deg);
-            opacity: 0;
-          }
-        }
-
-        @keyframes victoryOverlay {
-          0%, 100% {
-            opacity: 0.3;
-          }
-          50% {
-            opacity: 0.6;
-          }
-        }
-
-        @keyframes victoryBorder {
-          0%, 100% {
-            border-color: rgba(255, 215, 0, 1);
-            border-width: 4px;
-          }
-          50% {
-            border-color: rgba(255, 255, 0, 1);
-            border-width: 8px;
-          }
-        }
-
-        .victory-animation {
-          animation:
-            victoryPulse 1.2s ease-in-out infinite,
-            victoryGlow 1.5s ease-in-out infinite,
-            victoryBorder 1s ease-in-out infinite;
-          border: 6px solid gold !important;
-          position: relative;
-          z-index: 100;
-        }
-
-        .victory-animation::after {
-          content: '';
-          position: absolute;
-          top: 0;
-          left: 0;
-          right: 0;
-          bottom: 0;
-          background: linear-gradient(
-            90deg,
-            rgba(255, 215, 0, 0.15) 0%,
-            rgba(255, 255, 0, 0.35) 50%,
-            rgba(255, 215, 0, 0.15) 100%
-          );
-          background-size: 200% auto;
-          animation: victoryShine 2s linear infinite;
-          border-radius: inherit;
-          pointer-events: none;
-          z-index: 1;
-        }
-
-        .victory-animation::before {
-          content: '';
-          position: absolute;
-          top: -30px;
-          left: 50%;
-          transform: translateX(-50%);
-          font-size: 60px;
-          animation: victoryPulse 1s ease-in-out infinite;
-          background: transparent;
-        }
-
-        .victory-overlay {
-          position: fixed;
-          top: 0;
-          left: 0;
-          width: 100vw;
-          height: 100vh;
-          background: radial-gradient(
-            circle at center,
-            rgba(255, 215, 0, 0.4) 0%,
-            rgba(255, 215, 0, 0.2) 30%,
-            transparent 70%
-          );
-          animation: victoryOverlay 2s ease-in-out infinite;
-          pointer-events: none;
-          z-index: 90;
-        }
-
-        .confetti-piece {
-          position: absolute;
-          width: 10px;
-          height: 10px;
-          animation: confetti 3s linear infinite;
-        }
-      `}</style>
-
-      {/* Victory Overlay - Toàn màn hình khi có winner */}
-      {announcedWinner && <div className="victory-overlay"></div>}
-
-      {/* Thiết kế hiển thị danh sách Logo - Căn giữa hàng ngang */}
-      {lsLogo.length > 0 ? (
-        <div className="w-full max-w-7xl mx-auto mb-3 mt-3">
-          <div className="flex justify-center items-center gap-8 px-8">
-            {lsLogo.map((logo, index) => (
-              <div
-                key={logo.id || index}
-                className="flex justify-center items-center shadow-lg hover:shadow-xl transition-shadow rounded"
-                style={{ minWidth: "50px", maxWidth: "50px" }}
-              >
-                <img
-                  src={
-                    logo.url.startsWith("http")
-                      ? logo.url
-                      : `http://localhost:6789${logo.url}`
-                  }
-                  alt={`Logo ${index + 1}`}
-                  className="h-20 w-auto object-contain"
-                  onError={(e) => {
-                    e.target.style.display = "none";
-                  }}
-                />
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : (
-        <div className="w-full max-w-7xl mx-auto mb-6 mt-6" />
-      )}
-
-      {/* Header */}
-      <div className="text-center mb-8 max-w-7xl mx-auto">
-        <h1
-          className="text-4xl font-black leading-tight uppercase"
-          style={{
-            color: matchData.config_system.header_title_color_doikhang || '#FBBF24' // Default yellow-400
-          }}
+        <section
+          aria-label={t("ui.doikhang.time_and_fouls", "Thời gian và lỗi")}
+          className="flex w-[460px] shrink-0 flex-col gap-4"
         >
-          {/* Tự động xuống dòng mỗi từ */}
-          {matchInfo.ten_giai_dau?.split("\n").map((word, index) => (
-            <React.Fragment key={index}>
-              {word}
-              {index < matchInfo.ten_giai_dau.split(" ").length - 1 && <br />}
-            </React.Fragment>
-          ))}
-        </h1>
-        <div
-          className="h-1 w-48 mx-auto my-4"
-          style={{
-            backgroundColor: matchData.config_system.header_title_color_doikhang || '#FBBF24'
-          }}
-        ></div>
-        <p
-          className="text-3xl mt-3 font-bold uppercase tracking-wider"
-          style={{
-            color: matchData.config_system.header_desc_color_doikhang || '#D1D5DB' // Default gray-300
-          }}
-        >
-          {matchInfo.ten_mon_thi}
-        </p>
-      </div>
-
-      {/* Scoreboard - Optimized for 1920x1080 */}
-      <div className="flex w-full max-w-7xl justify-between items-start px-4 gap-3">
-        {/* Đỏ */}
-        <div className="flex-1">
-          <div
-            className={`text-white p-6 rounded flex flex-col items-center shadow-2xl transition-all duration-500 overflow-hidden relative ${announcedWinner?.team === "red" ? "victory-animation" : ""
-              }`}
-            style={{
-              background: "linear-gradient(135deg, #FF0000 0%, #CC0000 100%)",
-              boxShadow:
-                "0 10px 40px rgba(255, 0, 0, 0.4), inset 0 -5px 20px rgba(0, 0, 0, 0.2)",
+          <TimerDisplay
+            label={
+              isBreakTime
+                ? t("scoreboard.doikhang.break_time_banner")
+                : t("ui.doikhang.time", "Thời gian").toUpperCase()
+            }
+            main={shownTime.main}
+            decimal={shownTime.decimal}
+            statusText={getStatusText()}
+            statusTone={isBreakTime ? "amber" : isRunning ? "green" : "slate"}
+          />
+          <PenaltyPanel
+            buttonPermissions={buttonPermissions}
+            values={{
+              remindRed,
+              remindBlue,
+              warnRed,
+              warnBlue,
+              kickRed,
+              kickBlue,
+              medicalRed,
+              medicalBlue,
             }}
-          >
-            {/* Glow effect background */}
-            <div className="absolute inset-0 bg-white/10 rounded pointer-events-none"></div>
+          />
+        </section>
 
-            <div
-              className="text-[200px] font-black leading-none w-full text-center relative z-10"
-              style={{
-                lineHeight: "320px",
-                textShadow:
-                  "0 8px 16px rgba(0, 0, 0, 0.5), 0 0 40px rgba(255, 255, 255, 0.3)",
-                fontFamily: "'Arial Black', sans-serif",
-                letterSpacing: "-0.02em",
-              }}
-            >
-              {redScore}
-            </div>
-            <div className="flex justify-between items-center w-full mt-4">
-              <div
-                className="h-20 w-20 mr-4 flex justify-center items-center overflow-hidden rounded shadow-lg relative z-10"
-                style={{
-                  background:
-                    "linear-gradient(135deg, #FF0000 0%, #CC0000 100%)",
-                  border: "1px solid rgba(255, 255, 255, 1)",
-                }}
-              >
-                <img
-                  src={getFlagImage(matchInfo.red?.country)}
-                  alt={matchInfo.red?.country || "Vietnam"}
-                  className="w-full h-full object-cover"
-                  onError={(e) => {
-                    // Nếu lỗi load ảnh, dùng fallback
-                    console.error("Error loading flag for RED team");
-                    e.target.src = getDefaultFlag();
-                  }}
-                />
-              </div>
-              <div className="flex-1 text-white relative z-10">
-                <p
-                  className="text-xl font-black mb-1 uppercase tracking-wide"
-                  style={{
-                    textShadow:
-                      "0 4px 8px rgba(0, 0, 0, 0.6), 0 0 20px rgba(255, 255, 255, 0.2)",
-                    fontFamily: "'Segoe UI', 'Roboto', 'Arial', sans-serif",
-                    fontWeight: "900",
-                  }}
-                >
-                  {formatMatchName(matchInfo.red?.name, t) || t("scoreboard.doikhang.red_default")}
-                </p>
-                <p
-                  className="text-lg font-semibold opacity-95"
-                  style={{
-                    textShadow: "0 2px 4px rgba(0, 0, 0, 0.5)",
-                    fontFamily: "'Segoe UI', 'Roboto', 'Arial', sans-serif",
-                  }}
-                >
-                  {matchInfo.red?.unit || ""}
-                </p>
-              </div>
-            </div>
-          </div>
-          {renderGDScores(generateGdData(), "red")}
-        </div>
+        <SidePanel
+          side="blue"
+          name={formatMatchName(matchInfo.blue?.name, t) || t("scoreboard.doikhang.blue_default")}
+          unit={matchInfo.blue?.unit || ""}
+          country={matchInfo.blue?.country}
+          score={blueScore}
+          isWinner={announcedWinner?.team === "blue"}
+          grid={{ rows: gridRows, cols: gridCols, flashing: flashingRefs.blue || {} }}
+        />
+      </main>
 
-        {/* Giữa */}
-        <div
-          className="flex flex-col items-center justify-center space-y-4 px-4 flex-shrink-0"
-          style={{ minWidth: "300px" }}
-        >
-          <p className="font-bold text-2xl">
-            {t('scoreboard.doikhang.match_no').toUpperCase()} {matchInfo.match_no || "---"}
-          </p>
-          <p className="text-xl font-bold">{matchInfo.match_type || "---"}</p>
-          <p className="text-xl font-bold">{matchInfo.match_weight || "---"}</p>
-
-          {/* Timer display */}
-          <div className="bg-yellow-300 text-black font-bold text-2xl px-6 py-3 rounded shadow-lg min-w-[250px] text-center">
-            {currentRound > (matchInfo.so_hiep || 3)
-              ? `${t("scoreboard.doikhang.extra_round_label")} ${currentRound - (matchInfo.so_hiep || 3)}`
-              : `${t("scoreboard.doikhang.round")} ${currentRound}`}
-          </div>
-          <div
-            className={`font-bold px-10 py-4 rounded shadow-lg min-w-[300px] text-center ${!isRunning && !isBreakTime
-              ? "bg-green-500 text-white"
-              : "bg-white text-black"
-              }`}
-          >
-            {(() => {
-              const time = isBreakTime
-                ? formatTime(breakTimeLeft)
-                : formatTime(timeLeft);
-              return (
-                <>
-                  <span className="text-6xl">{time.main}</span>
-                  <span className="text-3xl">{time.decimal}</span>
-                </>
-              );
-            })()}
-          </div>
-          {/* <div className="text-center text-yellow-400 font-bold text-lg">
-            {getStatusText()}
-          </div> */}
-
-          {/* Thông tin nhắc nhở, cảnh cáo, đòn chân, y tế - Giữa màn hình */}
-          <div className="mt-6 space-y-2 w-full max-w-md">
-            {/* Nhắc nhở */}
-            {buttonPermissions.hien_thi_thong_tin_nhac_nho && (
-              <div className="flex items-center justify-between gap-3">
-                <div className="bg-red-600 text-white font-bold px-4 py-2 rounded min-w-[60px] text-center text-lg">
-                  {remindRed}
-                </div>
-                <div className="text-yellow-400 font-bold text-base uppercase flex-1 text-center">
-                  {t("scoreboard.doikhang.button_remind")}
-                </div>
-                <div className="bg-blue-600 text-white font-bold px-4 py-2 rounded min-w-[60px] text-center text-lg">
-                  {remindBlue}
-                </div>
-              </div>
-            )}
-
-            {/* Cảnh cáo */}
-            {buttonPermissions.hien_thi_thong_tin_canh_cao && (
-              <div className="flex items-center justify-between gap-3">
-                <div className="bg-red-600 text-white font-bold px-4 py-2 rounded min-w-[60px] text-center text-lg">
-                  {warnRed}
-                </div>
-                <div className="text-orange-400 font-bold text-base uppercase flex-1 text-center">
-                  {t("scoreboard.doikhang.warning")}
-                </div>
-                <div className="bg-blue-600 text-white font-bold px-4 py-2 rounded min-w-[60px] text-center text-lg">
-                  {warnBlue}
-                </div>
-              </div>
-            )}
-
-            {/* Đòn chân */}
-            {buttonPermissions.hien_thi_thong_tin_don_chan && (
-              <div className="flex items-center justify-between gap-3">
-                <div className="bg-red-600 text-white font-bold px-4 py-2 rounded min-w-[60px] text-center text-lg">
-                  {kickRed}
-                </div>
-                <div className="text-cyan-400 font-bold text-base uppercase flex-1 text-center">
-                  {t("scoreboard.doikhang.kick")}
-                </div>
-                <div className="bg-blue-600 text-white font-bold px-4 py-2 rounded min-w-[60px] text-center text-lg">
-                  {kickBlue}
-                </div>
-              </div>
-            )}
-
-            {/* Y tế */}
-            {buttonPermissions.hien_thi_thong_tin_y_te && (
-              <div className="flex items-center justify-between gap-3">
-                <div className="bg-red-600 text-white font-bold px-4 py-2 rounded min-w-[60px] text-center text-lg">
-                  {medicalRed}
-                </div>
-                <div className="text-red-400 font-bold text-base uppercase flex-1 text-center">
-                  {t("scoreboard.doikhang.medical")}
-                </div>
-                <div className="bg-blue-600 text-white font-bold px-4 py-2 rounded min-w-[60px] text-center text-lg">
-                  {medicalBlue}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Banner nghỉ giải lao */}
-          {!pauseMatch && isBreakTime && (
-            <div className="fixed top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-40 pointer-events-none">
-              <div className="relative bg-yellow-500 text-white px-16 py-10 rounded border-4 border-yellow-300">
-                {/* Decorative corners */}
-                {/* <div className="absolute top-0 left-0 w-8 h-8 border-t-4 border-l-4 border-white rounded-tl-2xl"></div>
-                <div className="absolute top-0 right-0 w-8 h-8 border-t-4 border-r-4 border-white rounded-tr-2xl"></div>
-                <div className="absolute bottom-0 left-0 w-8 h-8 border-b-4 border-l-4 border-white rounded-bl-2xl"></div>
-                <div className="absolute bottom-0 right-0 w-8 h-8 border-b-4 border-r-4 border-white rounded-br-2xl"></div> */}
-
-                <div className="text-center">
-                  <div className="mb-4">
-                    <div className="inline-block bg-white/20 backdrop-blur-sm px-8 py-2 rounded-full">
-                      <p className="text-3xl font-bold tracking-wider">
-                        {t("scoreboard.doikhang.break_time_banner")}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-baseline justify-center bg-black/20 backdrop-blur-sm rounded px-12 py-6">
-                    <span className="text-8xl font-black tabular-nums">
-                      {formatTime(breakTimeLeft).main}
-                    </span>
-                    <span className="text-5xl font-bold text-yellow-200 tabular-nums">
-                      {formatTime(breakTimeLeft).decimal}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Banner Y TẾ */}
-          {!pauseMatch && isMedicalTime && (
-            <div className="fixed top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-40 pointer-events-none">
-              <div className="relative bg-yellow-500 text-white px-16 py-10 rounded border-4 border-yellow-300">
-                {/* Decorative corners */}
-                {/* <div className="absolute top-0 left-0 w-8 h-8 border-t-4 border-l-4 border-white rounded-tl-2xl"></div>
-                <div className="absolute top-0 right-0 w-8 h-8 border-t-4 border-r-4 border-white rounded-tr-2xl"></div>
-                <div className="absolute bottom-0 left-0 w-8 h-8 border-b-4 border-l-4 border-white rounded-bl-2xl"></div>
-                <div className="absolute bottom-0 right-0 w-8 h-8 border-b-4 border-r-4 border-white rounded-br-2xl"></div> */}
-
-                <div className="text-center">
-                  <div className="mb-3">
-                    <div className="inline-block bg-white/20 backdrop-blur-sm px-6 py-1 rounded-full">
-                      <p className="text-2xl font-bold">
-                        {currentRound > (matchInfo.so_hiep || 3)
-                          ? `${t("scoreboard.doikhang.extra_round_label")} ${currentRound - (matchInfo.so_hiep || 3)}`
-                          : `${t("scoreboard.doikhang.round")} ${currentRound}`}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="mb-4">
-                    <div className="inline-block bg-white/20 backdrop-blur-sm px-8 py-2 rounded-full">
-                      <p className="text-3xl font-bold tracking-wider">
-                        {t("scoreboard.doikhang.medical_time")}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="mb-4">
-                    <div
-                      className={`inline-block px-10 py-3 rounded ${medicalTeam === "red" ? "bg-red-700" : "bg-blue-700"} shadow-lg`}
-                    >
-                      <p className="text-4xl font-black">
-                        {medicalTeam === "red"
-                          ? formatMatchName(matchInfo.red.name, t)
-                          : formatMatchName(matchInfo.blue.name, t)}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-baseline justify-center bg-black/20 backdrop-blur-sm rounded px-12 py-6">
-                    <span className="text-8xl font-black tabular-nums">
-                      {formatTime(medicalTimeLeft).main}
-                    </span>
-                    <span className="text-5xl font-bold text-red-200 tabular-nums">
-                      {formatTime(medicalTimeLeft).decimal}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Banner tạm ngưng giữa trận - chỉ hiển thị trong hiệp thi đấu - ẩn khi đã trọn VĐV  thắng */}
-          {!pauseMatch &&
-            !isRunning &&
-            !isBreakTime &&
-            !isMedicalTime &&
-            !ready && (
-              <div className="fixed top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-40 pointer-events-none">
-                <div className="relative bg-yellow-500 text-white px-16 py-10 rounded border-4 border-yellow-300">
-                  {/* Decorative corners */}
-                  {/* <div className="absolute top-0 left-0 w-8 h-8 border-t-4 border-l-4 border-white rounded-tl-2xl"></div>
-                  <div className="absolute top-0 right-0 w-8 h-8 border-t-4 border-r-4 border-white rounded-tr-2xl"></div>
-                  <div className="absolute bottom-0 left-0 w-8 h-8 border-b-4 border-l-4 border-white rounded-bl-2xl"></div>
-                  <div className="absolute bottom-0 right-0 w-8 h-8 border-b-4 border-r-4 border-white rounded-br-2xl"></div> */}
-
-                  <div className="text-center">
-                    <div className="mb-3">
-                      <div className="inline-block bg-white/20 backdrop-blur-sm px-6 py-1 rounded-full">
-                        <p className="text-2xl font-bold">
-                          {currentRound > (matchInfo.so_hiep || 3)
-                            ? `HIỆP PHỤ ${currentRound - (matchInfo.so_hiep || 3)}`
-                            : `HIỆP ${currentRound}`}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="mb-4">
-                      <div className="inline-block bg-white/20 backdrop-blur-sm px-8 py-2 rounded-full">
-                        <p className="text-3xl font-bold tracking-wider">
-                          {t("scoreboard.doikhang.paused")}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-baseline justify-center bg-black/20 backdrop-blur-sm rounded px-12 py-6">
-                      <span className="text-8xl font-black tabular-nums">
-                        {formatTime(timeLeft).main}
-                      </span>
-                      <span className="text-5xl font-bold text-blue-200 tabular-nums">
-                        {formatTime(timeLeft).decimal}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-        </div>
-
-        {/* Xanh */}
-        <div className="flex-1">
-          <div
-            className={`text-white p-6 rounded flex flex-col items-center shadow-2xl transition-all duration-500 overflow-hidden relative ${announcedWinner?.team === "blue" ? "victory-animation" : ""
-              }`}
-            style={{
-              background: "linear-gradient(135deg, #0000FF 0%, #0000CC 100%)",
-              boxShadow:
-                "0 10px 40px rgba(0, 0, 255, 0.4), inset 0 -5px 20px rgba(0, 0, 0, 0.2)",
-            }}
-          >
-            {/* Glow effect background */}
-            <div className="absolute inset-0 bg-white/10 rounded pointer-events-none"></div>
-
-            <div
-              className="text-[200px] font-black leading-none w-full text-center relative z-10"
-              style={{
-                lineHeight: "320px",
-                textShadow:
-                  "0 8px 16px rgba(0, 0, 0, 0.5), 0 0 40px rgba(255, 255, 255, 0.3)",
-                fontFamily: "'Arial Black', sans-serif",
-                letterSpacing: "-0.02em",
-              }}
-            >
-              {blueScore}
-            </div>
-            <div className="flex justify-between items-center w-full mt-4">
-              <div className="flex-1 text-right text-white relative z-10">
-                <p
-                  className="text-xl font-black mb-1 uppercase tracking-wide"
-                  style={{
-                    textShadow:
-                      "0 4px 8px rgba(0, 0, 0, 0.6), 0 0 20px rgba(255, 255, 255, 0.2)",
-                    fontFamily: "'Segoe UI', 'Roboto', 'Arial', sans-serif",
-                    fontWeight: "900",
-                  }}
-                >
-                  {formatMatchName(matchInfo.blue?.name, t) || t("scoreboard.doikhang.blue_default")}
-                </p>
-                <p
-                  className="text-lg font-semibold opacity-95"
-                  style={{
-                    textShadow: "0 2px 4px rgba(0, 0, 0, 0.5)",
-                    fontFamily: "'Segoe UI', 'Roboto', 'Arial', sans-serif",
-                  }}
-                >
-                  {matchInfo.blue?.unit || ""}
-                </p>
-              </div>
-              <div
-                className="h-20 w-20 ml-4 flex justify-center items-center overflow-hidden rounded shadow-lg relative z-10"
-                style={{
-                  background:
-                    "linear-gradient(135deg, #0000FF 0%, #0000CC 100%)",
-                  border: "1px solid rgba(255, 255, 255, 1)",
-                }}
-              >
-                <img
-                  src={getFlagImage(matchInfo.blue?.country)}
-                  alt={matchInfo.blue?.country || "Vietnam"}
-                  className="w-full h-full object-cover"
-                  onError={(e) => {
-                    // Nếu lỗi load ảnh, dùng fallback
-                    console.error("Error loading flag for BLUE team");
-                    e.target.src = getDefaultFlag();
-                  }}
-                />
-              </div>
-            </div>
-          </div>
-          {renderGDScores(generateGdData(), "blue")}
-        </div>
-      </div>
-
-      {/* Control Bar - Below Scoreboard */}
+      {/* THANH ĐIỀU KHIỂN – F5 ẩn/hiện để có màn hình sạch */}
       {showControlBar && (
-        <div className="fixed bottom-0 left-0 right-0 w-full backdrop-blur-sm z-50">
-          <div className="max-w-[1920px] mx-auto px-2 p-3 mb-16 ">
-            <div className="flex items-center justify-center gap-3 flex-wrap">
-              {/* Nút kết thúc thời gian y tế */}
-              {isMedicalTime && (
-                <button
-                  onClick={handleStopMedical}
-                  className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded flex items-center font-bold text-sm gap-2 transition-colors animate-pulse"
-                >
-                  {t("scoreboard.doikhang.stop_medical")}
-                </button>
-              )}
-
-              {/* Nút Thoát */}
-              <button
-                onClick={() => btnGoBack()}
-                className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded flex items-center gap-2 transition-all text-sm shadow-lg hover:shadow-xl"
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  className="h-4 w-4"
-                  viewBox="0 0 20 20"
-                  fill="currentColor"
-                >
-                  <path
-                    fillRule="evenodd"
-                    d="M3 3a1 1 0 00-1 1v12a1 1 0 102 0V4a1 1 0 00-1-1zm10.293 9.293a1 1 0 001.414 1.414l3-3a1 1 0 000-1.414l-3-3a1 1 0 10-1.414 1.414L14.586 9H7a1 1 0 100 2h7.586l-1.293 1.293z"
-                    clipRule="evenodd"
-                  />
-                </svg>
-                {t("scoreboard.doikhang.control_exit")}
-              </button>
-
-              {/* Nút Reset */}
-              <button
-                onClick={resetTimer}
-                className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded flex items-center gap-2 transition-all text-sm shadow-lg hover:shadow-xl"
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  className="h-4 w-4"
-                  viewBox="0 0 20 20"
-                  fill="currentColor"
-                >
-                  <path
-                    fillRule="evenodd"
-                    d="M4 2a1 1 0 011 1v2.101a7.002 7.002 0 0111.601 2.566 1 1 0 11-1.885.666A5.002 5.002 0 005.999 7H9a1 1 0 010 2H4a1 1 0 01-1-1V3a1 1 0 011-1zm.008 9.057a1 1 0 011.276.61A5.002 5.002 0 0014.001 13H11a1 1 0 110-2h5a1 1 0 011 1v5a1 1 0 11-2 0v-2.101a7.002 7.002 0 01-11.601-2.566 1 1 0 01.61-1.276z"
-                    clipRule="evenodd"
-                  />
-                </svg>
-                {t("scoreboard.doikhang.control_reset")}
-              </button>
-
-              {/* Nút Lịch sử */}
-              <button
-                onClick={() => setShowHistoryModal(true)}
-                className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded flex items-center gap-2 transition-all text-sm shadow-lg hover:shadow-xl"
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  className="h-4 w-4"
-                  viewBox="0 0 20 20"
-                  fill="currentColor"
-                >
-                  <path
-                    fillRule="evenodd"
-                    d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z"
-                    clipRule="evenodd"
-                  />
-                </svg>
-                {t("scoreboard.doikhang.control_history")}
-              </button>
-
-              {/* Nút Cấu hình */}
-              <button
-                onClick={() => setShowConfigModal(true)}
-                className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded flex items-center gap-2 transition-all text-sm shadow-lg hover:shadow-xl"
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  className="h-4 w-4"
-                  viewBox="0 0 20 20"
-                  fill="currentColor"
-                >
-                  <path
-                    fillRule="evenodd"
-                    d="M11.49 3.17c-.38-1.56-2.6-1.56-2.98 0a1.532 1.532 0 01-2.286.948c-1.372-.836-2.942.734-2.106 2.106.54.886.061 2.042-.947 2.287-1.561.379-1.561 2.6 0 2.978a1.532 1.532 0 01.947 2.287c-.836 1.372.734 2.942 2.106 2.106a1.532 1.532 0 012.287.947c.379 1.561 2.6 1.561 2.978 0a1.533 1.533 0 012.287-.947c1.372.836 2.942-.734 2.106-2.106a1.533 1.533 0 01.947-2.287c1.561-.379 1.561-2.6 0-2.978a1.532 1.532 0 01-.947-2.287c.836-1.372-.734-2.942-2.106-2.106a1.532 1.532 0 01-2.287-.947zM10 13a3 3 0 100-6 3 3 0 000 6z"
-                    clipRule="evenodd"
-                  />
-                </svg>
-                {t("scoreboard.doikhang.control_config")}
-              </button>
-
-              {/* Nút Kết thúc */}
-              {buttonPermissions.hien_thi_button_ket_thuc && (
-                <button
-                  onClick={btnFinishMatch}
-                  className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded flex items-center gap-2 transition-all text-sm shadow-lg hover:shadow-xl"
-                >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    className="h-4 w-4"
-                    viewBox="0 0 20 20"
-                    fill="currentColor"
-                  >
-                    <path
-                      fillRule="evenodd"
-                      d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
-                      clipRule="evenodd"
-                    />
-                  </svg>
-                  {t("scoreboard.doikhang.control_finish")}
-                </button>
-              )}
-              {buttonPermissions.hien_thi_button_tran_truoc && (
-                <button
-                  onClick={btnPreviousMatch}
-                  className="bg-yellow-600 hover:bg-yellow-700 text-white px-4 py-2 rounded flex items-center gap-2 transition-all text-sm shadow-lg hover:shadow-xl"
-                >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    className="h-4 w-4"
-                    viewBox="0 0 20 20"
-                    fill="currentColor"
-                  >
-                    <path
-                      fillRule="evenodd"
-                      d="M12.707 5.293a1 1 0 010 1.414L9.414 10l3.293 3.293a1 1 0 01-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z"
-                      clipRule="evenodd"
-                    />
-                  </svg>
-                  {t("scoreboard.doikhang.control_prev_match")}
-                </button>
-              )}
-
-              {/* Nút Trận sau */}
-              {buttonPermissions.hien_thi_button_tran_tiep_theo && (
-                <button
-                  onClick={btnNextMatch}
-                  className="bg-yellow-600 hover:bg-yellow-700 text-white px-4 py-2 rounded flex items-center gap-2 transition-all text-sm shadow-lg hover:shadow-xl"
-                >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    className="h-4 w-4"
-                    viewBox="0 0 20 20"
-                    fill="currentColor"
-                  >
-                    <path
-                      fillRule="evenodd"
-                      d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z"
-                      clipRule="evenodd"
-                    />
-                  </svg>
-                  {t("scoreboard.doikhang.control_next_match")}
-                </button>
-              )}
-
-              {/* Nút Hiệp phụ */}
-              {buttonPermissions.hien_thi_button_hiep_phu && (
-                <button
-                  onClick={btnExtraRound}
-                  className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded flex items-center gap-2 transition-all text-sm shadow-lg hover:shadow-xl"
-                >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    className="h-4 w-4"
-                    viewBox="0 0 20 20"
-                    fill="currentColor"
-                  >
-                    <path
-                      fillRule="evenodd"
-                      d="M10 5a1 1 0 011 1v3h3a1 1 0 110 2h-3v3a1 1 0 11-2 0v-3H6a1 1 0 110-2h3V6a1 1 0 011-1z"
-                      clipRule="evenodd"
-                    />
-                  </svg>
-                  {t("scoreboard.doikhang.control_extra_round")}
-                </button>
-              )}
-
-              {/* Nút Tắt/Bật âm thanh */}
-              <button
-                onClick={() => {
-                  stopAllAudios();
-                  setIsSoundEnabled(!isSoundEnabled);
-                }}
-                className={`${isSoundEnabled
-                  ? "bg-green-600 hover:bg-green-700"
-                  : "bg-gray-600 hover:bg-gray-700"
-                  } text-white px-4 py-2 rounded flex items-center gap-2 transition-all text-sm shadow-lg hover:shadow-xl`}
-              >
-                {isSoundEnabled ? (
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    className="h-4 w-4"
-                    viewBox="0 0 20 20"
-                    fill="currentColor"
-                  >
-                    <path
-                      fillRule="evenodd"
-                      d="M9.383 3.076A1 1 0 0110 4v12a1 1 0 01-1.707.707L4.586 13H2a1 1 0 01-1-1V8a1 1 0 011-1h2.586l3.707-3.707a1 1 0 011.09-.217zM14.657 2.929a1 1 0 011.414 0A9.972 9.972 0 0119 10a9.972 9.972 0 01-2.929 7.071 1 1 0 01-1.414-1.414A7.971 7.971 0 0017 10c0-2.21-.894-4.208-2.343-5.657a1 1 0 010-1.414zm-2.829 2.828a1 1 0 011.415 0A5.983 5.983 0 0115 10a5.984 5.984 0 01-1.757 4.243 1 1 0 01-1.415-1.415A3.984 3.984 0 0013 10a3.983 3.983 0 00-1.172-2.828 1 1 0 010-1.415z"
-                      clipRule="evenodd"
-                    />
-                  </svg>
-                ) : (
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    className="h-4 w-4"
-                    viewBox="0 0 20 20"
-                    fill="currentColor"
-                  >
-                    <path
-                      fillRule="evenodd"
-                      d="M9.383 3.076A1 1 0 0110 4v12a1 1 0 01-1.707.707L4.586 13H2a1 1 0 01-1-1V8a1 1 0 011-1h2.586l3.707-3.707a1 1 0 011.09-.217zM12.293 7.293a1 1 0 011.414 0L15 8.586l1.293-1.293a1 1 0 111.414 1.414L16.414 10l1.293 1.293a1 1 0 01-1.414 1.414L15 11.414l-1.293 1.293a1 1 0 01-1.414-1.414L13.586 10l-1.293-1.293a1 1 0 010-1.414z"
-                      clipRule="evenodd"
-                    />
-                  </svg>
-                )}
-                {isSoundEnabled ? t("scoreboard.doikhang.sound_on") : t("scoreboard.doikhang.sound_off")}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {!showControlBar && (
-        <div className="fixed bottom-[65px] left-0 right-0 w-full backdrop-blur-sm z-50 pl-10 pr-10">
-          {/* Grid layout: 2 cột cho Đỏ và Xanh */}
-          <div className="grid grid-cols-2 gap-2">
-            {/* Cột ĐỎ */}
-            <div className="flex flex-col">
-              {/* Container cho Điểm số và Hành động - dùng flex để tự động dồn */}
-              <div className="flex flex-col gap-0.5 flex-1">
-                {/* Điểm số ĐỎ - Grid 5 cột, mỗi cột có 2 buttons (+/-) */}
-                <div className="grid grid-cols-5 gap-0.5">
-                  {/* Cột 1: +1/-1 */}
-                  {buttonPermissions.hien_thi_button_diem_1 && (
-                    <div className="flex flex-col gap-0.5">
-                      <button
-                        onClick={() => handleScoreChange("red", 1)}
-                        disabled={disableRedButtons}
-                        className={getButtonClassName(
-                          "red",
-                          "bg-red-600 hover:bg-red-700 text-white",
-                        )}
-                      >
-                        +1
-                      </button>
-                      <button
-                        onClick={() => handleScoreChange("red", -1)}
-                        disabled={disableRedButtons}
-                        className={getButtonClassName(
-                          "red",
-                          "bg-red-800 hover:bg-red-900 text-white",
-                        )}
-                      >
-                        -1
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Cột 2: +2/-2 */}
-                  {buttonPermissions.hien_thi_button_diem_2 && (
-                    <div className="flex flex-col gap-0.5">
-                      <button
-                        onClick={() => handleScoreChange("red", 2)}
-                        disabled={disableRedButtons}
-                        className={getButtonClassName(
-                          "red",
-                          "bg-red-600 hover:bg-red-700 text-white",
-                        )}
-                      >
-                        +2
-                      </button>
-                      <button
-                        onClick={() => handleScoreChange("red", -2)}
-                        disabled={disableRedButtons}
-                        className={getButtonClassName(
-                          "red",
-                          "bg-red-800 hover:bg-red-900 text-white",
-                        )}
-                      >
-                        -2
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Cột 3: +3/-3 */}
-                  {buttonPermissions.hien_thi_button_diem_3 && (
-                    <div className="flex flex-col gap-0.5">
-                      <button
-                        onClick={() => handleScoreChange("red", 3)}
-                        disabled={disableRedButtons}
-                        className={getButtonClassName(
-                          "red",
-                          "bg-red-600 hover:bg-red-700 text-white",
-                        )}
-                      >
-                        +3
-                      </button>
-                      <button
-                        onClick={() => handleScoreChange("red", -3)}
-                        disabled={disableRedButtons}
-                        className={getButtonClassName(
-                          "red",
-                          "bg-red-800 hover:bg-red-900 text-white",
-                        )}
-                      >
-                        -3
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Cột 4: +5/-5 */}
-                  {buttonPermissions.hien_thi_button_diem_5 && (
-                    <div className="flex flex-col gap-0.5">
-                      <button
-                        onClick={() => handleScoreChange("red", 5)}
-                        disabled={disableRedButtons}
-                        className={getButtonClassName(
-                          "red",
-                          "bg-red-600 hover:bg-red-700 text-white",
-                        )}
-                      >
-                        +5
-                      </button>
-                      <button
-                        onClick={() => handleScoreChange("red", -5)}
-                        disabled={disableRedButtons}
-                        className={getButtonClassName(
-                          "red",
-                          "bg-red-800 hover:bg-red-900 text-white",
-                        )}
-                      >
-                        -5
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Cột 5: +10/-10 */}
-                  {buttonPermissions.hien_thi_button_diem_10 && (
-                    <div className="flex flex-col gap-0.5">
-                      <button
-                        onClick={() => handleScoreChange("red", 10)}
-                        disabled={disableRedButtons}
-                        className={getButtonClassName(
-                          "red",
-                          "bg-red-600 hover:bg-red-700 text-white",
-                        )}
-                      >
-                        +10
-                      </button>
-                      <button
-                        onClick={() => handleScoreChange("red", -10)}
-                        disabled={disableRedButtons}
-                        className={getButtonClassName(
-                          "red",
-                          "bg-red-800 hover:bg-red-900 text-white",
-                        )}
-                      >
-                        -10
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Hành động ĐỎ - Grid 5 cột */}
-                <div className="grid grid-cols-5 gap-0.5">
-                  {/* Cột 1: Nhắc nhở +/- */}
-                  {buttonPermissions.hien_thi_button_nhac_nho && (
-                    <div className="flex flex-col gap-0.5">
-                      <button
-                        onClick={() => handleRemind("red", 1)}
-                        disabled={disableRedButtons}
-                        className={getActionButtonClassName(
-                          "red",
-                          "bg-red-600 hover:bg-red-700 text-white",
-                        )}
-                      >
-                        {t("scoreboard.doikhang.remind_plus")}
-                      </button>
-                      <button
-                        onClick={() => handleRemind("red", -1)}
-                        disabled={disableRedButtons}
-                        className={getActionButtonClassName(
-                          "red",
-                          "bg-red-800 hover:bg-red-900 text-white",
-                        )}
-                      >
-                        {t("scoreboard.doikhang.remind_minus")}
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Cột 2: Cảnh cáo +/- */}
-                  {buttonPermissions.hien_thi_button_canh_cao && (
-                    <div className="flex flex-col gap-0.5">
-                      <button
-                        onClick={() => handleWarn("red", 1)}
-                        disabled={disableRedButtons}
-                        className={getActionButtonClassName(
-                          "red",
-                          "bg-red-600 hover:bg-red-700 text-white",
-                        )}
-                      >
-                        {t("scoreboard.doikhang.warn_plus")}
-                      </button>
-                      <button
-                        onClick={() => handleWarn("red", -1)}
-                        disabled={disableRedButtons}
-                        className={getActionButtonClassName(
-                          "red",
-                          "bg-red-800 hover:bg-red-900 text-white",
-                        )}
-                      >
-                        {t("scoreboard.doikhang.warn_minus")}
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Cột 3: Đòn chân +/- */}
-                  {buttonPermissions.hien_thi_button_don_chan && (
-                    <div className="flex flex-col gap-0.5">
-                      <button
-                        onClick={() => handleKick("red", 1)}
-                        disabled={disableRedButtons}
-                        className={getActionButtonClassName(
-                          "red",
-                          "bg-red-600 hover:bg-red-700 text-white",
-                        )}
-                      >
-                        {t("scoreboard.doikhang.kick_plus")}
-                      </button>
-                      <button
-                        onClick={() => handleKick("red", -1)}
-                        disabled={disableRedButtons}
-                        className={getActionButtonClassName(
-                          "red",
-                          "bg-red-800 hover:bg-red-900 text-white",
-                        )}
-                      >
-                        {t("scoreboard.doikhang.kick_minus")}
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Cột 4: Biên/Ngã */}
-                  <div className="flex flex-col gap-0.5">
-                    {buttonPermissions.hien_thi_button_bien && (
-                      <button
-                        onClick={() => handleBien("red")}
-                        disabled={disableRedButtons}
-                        className={getActionButtonClassName(
-                          "red",
-                          "bg-red-600 hover:bg-red-700 text-white",
-                        )}
-                      >
-                        {t("scoreboard.doikhang.edge")}
-                      </button>
-                    )}
-                    {buttonPermissions.hien_thi_button_nga && (
-                      <button
-                        onClick={() => handleNga("red")}
-                        disabled={disableRedButtons}
-                        className={getActionButtonClassName(
-                          "red",
-                          "bg-red-800 hover:bg-red-900 text-white",
-                        )}
-                      >
-                        {t("scoreboard.doikhang.fall")}
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Cột 5: Y tế/Thắng */}
-                  <div className="flex flex-col gap-0.5">
-                    {buttonPermissions.hien_thi_button_y_te && (
-                      <button
-                        onClick={() => handleMedical("red")}
-                        disabled={disableRedButtons}
-                        className={getActionButtonClassName(
-                          "red",
-                          "bg-red-600 hover:bg-red-700 text-white",
-                        )}
-                      >
-                        {t("scoreboard.doikhang.medical").toUpperCase()}
-                      </button>
-                    )}
-                    {buttonPermissions.hien_thi_button_thang && (
-                      <button
-                        onClick={() => handleWinner("red")}
-                        disabled={disableRedButtons}
-                        className={getActionButtonClassName(
-                          "red",
-                          "bg-yellow-600 hover:bg-yellow-500 text-white flex items-center gap-2",
-                        )}
-                      >
-                        <svg
-                          xmlns="http://www.w3.org/2000/svg"
-                          className="h-5 w-5"
-                          viewBox="0 0 20 20"
-                          fill="currentColor"
-                        >
-                          <path d="M10 3.5a1.5 1.5 0 013 0V4a1 1 0 001 1h3a1 1 0 011 1v3a1 1 0 01-1 1h-.5a1.5 1.5 0 00-1.5 1.5v.5h-11v-.5A1.5 1.5 0 002.5 10H2a1 1 0 01-1-1V6a1 1 0 011-1h3a1 1 0 001-1v-.5a1.5 1.5 0 013 0V4h2v-.5zM10 14a5 5 0 01-5-5v-1h10v1a5 5 0 01-5 5zm-7 4a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1z" />
-                        </svg>
-                        {t("scoreboard.doikhang.button_winner").toUpperCase()}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Cột XANH */}
-            <div className="flex flex-col items-end">
-              {/* Container cho Điểm số và Hành động - dùng flex để tự động dồn */}
-              <div className="flex flex-col gap-0.5 flex-1 w-full">
-                {/* Điểm số XANH - Grid 5 cột, mỗi cột có 2 buttons (+/-) */}
-                <div className="grid grid-cols-5 gap-0.5" dir="rtl">
-                  {/* Cột 5: +1/-1 */}
-                  {buttonPermissions.hien_thi_button_diem_1 && (
-                    <div className="flex flex-col gap-0.5">
-                      <button
-                        onClick={() => handleScoreChange("blue", 1)}
-                        disabled={disableBlueButtons}
-                        className={getButtonClassName(
-                          "blue",
-                          "bg-blue-600 hover:bg-blue-700 text-white",
-                        )}
-                      >
-                        1+
-                      </button>
-                      <button
-                        onClick={() => handleScoreChange("blue", -1)}
-                        disabled={disableBlueButtons}
-                        className={getButtonClassName(
-                          "blue",
-                          "bg-blue-800 hover:bg-blue-900 text-white",
-                        )}
-                      >
-                        1-
-                      </button>
-                    </div>
-                  )}
-                  {/* Cột 4: +2/-2 */}
-                  {buttonPermissions.hien_thi_button_diem_2 && (
-                    <div className="flex flex-col gap-0.5">
-                      <button
-                        onClick={() => handleScoreChange("blue", 2)}
-                        disabled={disableBlueButtons}
-                        className={getButtonClassName(
-                          "blue",
-                          "bg-blue-600 hover:bg-blue-700 text-white",
-                        )}
-                      >
-                        2+
-                      </button>
-                      <button
-                        onClick={() => handleScoreChange("blue", -2)}
-                        disabled={disableBlueButtons}
-                        className={getButtonClassName(
-                          "blue",
-                          "bg-blue-800 hover:bg-blue-900 text-white",
-                        )}
-                      >
-                        2-
-                      </button>
-                    </div>
-                  )}
-                  {/* Cột 3: +3/-3 */}
-                  {buttonPermissions.hien_thi_button_diem_3 && (
-                    <div className="flex flex-col gap-0.5">
-                      <button
-                        onClick={() => handleScoreChange("blue", 3)}
-                        disabled={disableBlueButtons}
-                        className={getButtonClassName(
-                          "blue",
-                          "bg-blue-600 hover:bg-blue-700 text-white",
-                        )}
-                      >
-                        3+
-                      </button>
-                      <button
-                        onClick={() => handleScoreChange("blue", -3)}
-                        disabled={disableBlueButtons}
-                        className={getButtonClassName(
-                          "blue",
-                          "bg-blue-800 hover:bg-blue-900 text-white",
-                        )}
-                      >
-                        3-
-                      </button>
-                    </div>
-                  )}
-                  {/* Cột 2: +5/-5 */}
-                  {buttonPermissions.hien_thi_button_diem_5 && (
-                    <div className="flex flex-col gap-0.5">
-                      <button
-                        onClick={() => handleScoreChange("blue", 5)}
-                        disabled={disableBlueButtons}
-                        className={getButtonClassName(
-                          "blue",
-                          "bg-blue-600 hover:bg-blue-700 text-white",
-                        )}
-                      >
-                        5+
-                      </button>
-                      <button
-                        onClick={() => handleScoreChange("blue", -5)}
-                        disabled={disableBlueButtons}
-                        className={getButtonClassName(
-                          "blue",
-                          "bg-blue-800 hover:bg-blue-900 text-white",
-                        )}
-                      >
-                        5-
-                      </button>
-                    </div>
-                  )}
-                  {/* Cột 1: +10/-10 (đảo ngược cho XANH) */}
-                  {buttonPermissions.hien_thi_button_diem_10 && (
-                    <div className="flex flex-col gap-0.5">
-                      <button
-                        onClick={() => handleScoreChange("blue", 10)}
-                        disabled={disableBlueButtons}
-                        className={getButtonClassName(
-                          "blue",
-                          "bg-blue-600 hover:bg-blue-700 text-white",
-                        )}
-                      >
-                        10+
-                      </button>
-                      <button
-                        onClick={() => handleScoreChange("blue", -10)}
-                        disabled={disableBlueButtons}
-                        className={getButtonClassName(
-                          "blue",
-                          "bg-blue-800 hover:bg-blue-900 text-white",
-                        )}
-                      >
-                        10-
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Hành động XANH - Grid 5 cột */}
-                <div className="grid grid-cols-5 gap-0.5" dir="rtl">
-                  {/* Cột 1: Nhắc nhở +/- */}
-                  {buttonPermissions.hien_thi_button_nhac_nho && (
-                    <div className="flex flex-col gap-0.5">
-                      <button
-                        onClick={() => handleRemind("blue", 1)}
-                        disabled={disableBlueButtons}
-                        className={getActionButtonClassName(
-                          "blue",
-                          "bg-blue-600 hover:bg-blue-700 text-white",
-                        )}
-                      >
-                        {t("scoreboard.doikhang.remind_plus")}
-                      </button>
-                      <button
-                        onClick={() => handleRemind("blue", -1)}
-                        disabled={disableBlueButtons}
-                        className={getActionButtonClassName(
-                          "blue",
-                          "bg-blue-800 hover:bg-blue-900 text-white",
-                        )}
-                      >
-                        {t("scoreboard.doikhang.remind_minus")}
-                      </button>
-                    </div>
-                  )}
-                  {/* Cột 2: Cảnh cáo +/- */}
-                  {buttonPermissions.hien_thi_button_canh_cao && (
-                    <div className="flex flex-col gap-0.5">
-                      <button
-                        onClick={() => handleWarn("blue", 1)}
-                        disabled={disableBlueButtons}
-                        className={getActionButtonClassName(
-                          "blue",
-                          "bg-blue-600 hover:bg-blue-700 text-white",
-                        )}
-                      >
-                        {t("scoreboard.doikhang.warn_plus")}
-                      </button>
-                      <button
-                        onClick={() => handleWarn("blue", -1)}
-                        disabled={disableBlueButtons}
-                        className={getActionButtonClassName(
-                          "blue",
-                          "bg-blue-800 hover:bg-blue-900 text-white",
-                        )}
-                      >
-                        {t("scoreboard.doikhang.warn_minus")}
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Cột 3: Đòn chân +/- */}
-                  {buttonPermissions.hien_thi_button_don_chan && (
-                    <div className="flex flex-col gap-0.5">
-                      <button
-                        onClick={() => handleKick("blue", 1)}
-                        disabled={disableBlueButtons}
-                        className={getActionButtonClassName(
-                          "blue",
-                          "bg-blue-600 hover:bg-blue-700 text-white",
-                        )}
-                      >
-                        {t("scoreboard.doikhang.kick_plus")}
-                      </button>
-                      <button
-                        onClick={() => handleKick("blue", -1)}
-                        disabled={disableBlueButtons}
-                        className={getActionButtonClassName(
-                          "blue",
-                          "bg-blue-800 hover:bg-blue-900 text-white",
-                        )}
-                      >
-                        {t("scoreboard.doikhang.kick_minus")}
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Cột 4: Biên/Ngã */}
-                  <div className="flex flex-col gap-0.5">
-                    {buttonPermissions.hien_thi_button_bien && (
-                      <button
-                        onClick={() => handleBien("blue")}
-                        disabled={disableBlueButtons}
-                        className={getActionButtonClassName(
-                          "blue",
-                          "bg-blue-600 hover:bg-blue-700 text-white",
-                        )}
-                      >
-                        {t("scoreboard.doikhang.edge")}
-                      </button>
-                    )}
-                    {buttonPermissions.hien_thi_button_nga && (
-                      <button
-                        onClick={() => handleNga("blue")}
-                        disabled={disableBlueButtons}
-                        className={getActionButtonClassName(
-                          "blue",
-                          "bg-blue-800 hover:bg-blue-900 text-white",
-                        )}
-                      >
-                        {t("scoreboard.doikhang.fall")}
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Cột 5: Y tế/Thắng */}
-                  <div className="flex flex-col gap-0.5">
-                    {buttonPermissions.hien_thi_button_y_te && (
-                      <button
-                        onClick={() => handleMedical("blue")}
-                        disabled={disableBlueButtons}
-                        className={getActionButtonClassName(
-                          "blue",
-                          "bg-blue-600 hover:bg-blue-700 text-white",
-                        )}
-                      >
-                        {t("scoreboard.doikhang.medical").toUpperCase()}
-                      </button>
-                    )}
-                    {buttonPermissions.hien_thi_button_thang && (
-                      <button
-                        onClick={() => handleWinner("blue")}
-                        disabled={disableBlueButtons}
-                        className={getActionButtonClassName(
-                          "blue",
-                          "bg-yellow-600 hover:bg-yellow-500 text-white flex items-center gap-2",
-                        )}
-                      >
-                        <svg
-                          xmlns="http://www.w3.org/2000/svg"
-                          className="h-5 w-5"
-                          viewBox="0 0 20 20"
-                          fill="currentColor"
-                        >
-                          <path d="M10 3.5a1.5 1.5 0 013 0V4a1 1 0 001 1h3a1 1 0 011 1v3a1 1 0 01-1 1h-.5a1.5 1.5 0 00-1.5 1.5v.5h-11v-.5A1.5 1.5 0 002.5 10H2a1 1 0 01-1-1V6a1 1 0 011-1h3a1 1 0 001-1v-.5a1.5 1.5 0 013 0V4h2v-.5zM10 14a5 5 0 01-5-5v-1h10v1a5 5 0 01-5 5zm-7 4a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1z" />
-                        </svg>
-                        {t("scoreboard.doikhang.button_winner").toUpperCase()}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Statistics and Ready Indicator - Below Scoreboard */}
-      <div className="fixed bottom-0 left-0 right-0 w-full bg-gray-900/95 backdrop-blur-sm z-50 ">
-        <div className="max-w-[1920px] mx-auto px-2 p-3">
-          <div className="flex items-center justify-between text-xs">
-            {/* Left: Statistics */}
-            <div className="flex items-center gap-6">
-              <span className="text-gray-400">
-                {t("scoreboard.doikhang.statistics_total")}:{" "}
-                <span className="text-white font-bold text-sm">
-                  {matchInfo.config_system?.so_giam_dinh || 3}
-                </span>
-              </span>
-              <span className="text-gray-400">
-                {t("scoreboard.doikhang.statistics_ready")}:{" "}
-                <span className="text-green-400 font-bold text-sm">
-                  {referrerDevices.filter((s) => s.ready).length}
-                </span>
-              </span>
-              <span className="text-gray-400">
-                {t("scoreboard.doikhang.statistics_connected")}:{" "}
-                <span className="text-yellow-400 font-bold text-sm">
-                  {
-                    referrerDevices.filter((s) => s.connected && !s.ready)
-                      .length
+        <DoiKhangControlBar
+          left={
+            <SideButtons
+              side="red"
+              perms={buttonPermissions}
+              disabled={disableRedButtons}
+              keymap={activeKeymap}
+              actions={sideActions("red")}
+            />
+          }
+          center={
+            <CenterControls
+              primary={
+                isMedicalTime
+                  ? {
+                    label: t("scoreboard.doikhang.stop_medical"),
+                    variant: "danger",
+                    onClick: handleStopMedical,
                   }
-                </span>
-              </span>
-              {/* <span className="text-gray-400">
-                {t("scoreboard.doikhang.statistics_disconnected")}:{" "}
-                <span className="text-red-400 font-bold text-sm">
-                  {referrerDevices.filter((s) => !s.connected).length}
-                </span>
-              </span> */}
-
-              {/* Layout Switch */}
-              <div className="flex items-center gap-2 ml-4 pl-4 border-l border-gray-600">
-                <span className="text-gray-400 text-xs">{t("scoreboard.doikhang.mode")}</span>
-                <button
-                  onClick={() => setShowControlBar(!showControlBar)}
-                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${showControlBar ? "bg-blue-600" : "bg-gray-600"
-                    }`}
-                  title={showControlBar ? t("scoreboard.doikhang.management_mode") : t("scoreboard.doikhang.competition_mode")}
-                >
-                  <span
-                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${showControlBar ? "translate-x-6" : "translate-x-1"
-                      }`}
-                  />
-                </button>
-                <span className="text-white text-xs font-semibold">
-                  {showControlBar ? t("scoreboard.doikhang.management_mode") : t("scoreboard.doikhang.competition_mode")}
-                </span>
-              </div>
-            </div>
-
-            {/* Center: Individual GĐ Indicators */}
-            <div className="flex items-center gap-2">
-              {Array.from(
-                { length: matchInfo.config_system?.so_giam_dinh || 3 },
-                (_, index) => {
-                  const gdNumber = index + 1;
-                  // Tìm device có referrer tương ứng với GĐ này
-                  const device = referrerDevices.find(
-                    (d) => Number(d.referrer) === gdNumber,
-                  );
-                  // Xác định trạng thái: ready (xanh) hoặc không (đỏ)
-                  const isReady = device?.ready || false;
-                  const bgColor = isReady ? "bg-green-500" : "bg-red-500";
-                  const textColor = "text-white";
-
-                  return (
-                    <div
-                      key={gdNumber}
-                      className={`${bgColor} ${textColor} font-bold px-3 py-1.5 rounded text-sm min-w-[50px] text-center shadow-lg`}
-                      title={
-                        isReady
-                          ? `${t('scoreboard.doikhang.referrer_name')}${gdNumber}: ${t("scoreboard.doikhang.referee_ready")}`
-                          : `${t('scoreboard.doikhang.referrer_name')}${gdNumber}: ${t("scoreboard.doikhang.referee_not_ready")}`
-                      }
-                    >
-                      {t('scoreboard.doikhang.referrer_name')}{gdNumber}
-                    </div>
-                  );
+                  : {
+                    label: startPauseLabel,
+                    hint: hint("TOGGLE_TIMER"),
+                    disabled: isBreakTime,
+                    onClick: toggleTimer,
+                    icon: isRunning ? (
+                      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <rect x="6" y="5" width="4" height="14" />
+                        <rect x="14" y="5" width="4" height="14" />
+                      </svg>
+                    ) : (
+                      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M7 5v14l12-7z" />
+                      </svg>
+                    ),
+                  }
+              }
+              items={[
+                {
+                  key: "undo",
+                  label: t("scoreboard.doikhang.history_undo"),
+                  hint: hint("UNDO"),
+                  disabled: isBreakTime || actionHistory.length === 0,
+                  onClick: undoLastAction,
                 },
-              )}
-            </div>
+                {
+                  key: "extra",
+                  show: !!buttonPermissions.hien_thi_button_hiep_phu,
+                  label: t("scoreboard.doikhang.control_extra_round"),
+                  onClick: btnExtraRound,
+                },
+                {
+                  key: "history",
+                  label: t("scoreboard.doikhang.control_history"),
+                  hint: sysHint("TOGGLE_HISTORY_MODAL"),
+                  onClick: () => setShowHistoryModal(true),
+                },
+                {
+                  key: "finish",
+                  show: !!buttonPermissions.hien_thi_button_ket_thuc,
+                  label: t("scoreboard.doikhang.control_finish"),
+                  onClick: () => btnFinishMatch(),
+                },
+                {
+                  key: "prev",
+                  show: !!buttonPermissions.hien_thi_button_tran_truoc,
+                  label: `◀ ${t("scoreboard.doikhang.control_prev_match")}`,
+                  hint: hint("PREVIOUS_MATCH"),
+                  onClick: btnPreviousMatch,
+                },
+                {
+                  key: "next",
+                  show: !!buttonPermissions.hien_thi_button_tran_tiep_theo,
+                  label: `${t("scoreboard.doikhang.control_next_match")} ▶`,
+                  hint: hint("NEXT_MATCH"),
+                  onClick: btnNextMatch,
+                },
+                {
+                  key: "config",
+                  label: t("scoreboard.doikhang.control_config"),
+                  hint: sysHint("TOGGLE_CONFIG_MODAL"),
+                  onClick: () => setShowConfigModal(true),
+                },
+                {
+                  key: "secondary",
+                  label: t("ui.doikhang.secondary_display", "Màn hình phụ"),
+                  hint: sysHint("TOGGLE_SECONDARY_DISPLAY"),
+                  active: showSecondaryDisplay,
+                  onClick: () => pressSystemKey(systemKeys.TOGGLE_SECONDARY_DISPLAY),
+                },
+                {
+                  key: "matches",
+                  label: t("ui.doikhang.match_list", "Danh sách trận"),
+                  hint: sysHint("TOGGLE_MATCH_LIST"),
+                  onClick: () => setShowMatchListModal(true),
+                },
+                {
+                  key: "sound",
+                  label: isSoundEnabled
+                    ? t("scoreboard.doikhang.sound_on")
+                    : t("scoreboard.doikhang.sound_off"),
+                  hint: sysHint("TOGGLE_SOUND"),
+                  onClick: () => {
+                    stopAllAudios();
+                    setIsSoundEnabled(!isSoundEnabled);
+                  },
+                },
+                {
+                  key: "reset",
+                  label: t("scoreboard.doikhang.control_reset"),
+                  hint: hint("RESET"),
+                  onClick: resetTimer,
+                },
+                {
+                  key: "exit",
+                  label: t("scoreboard.doikhang.control_exit"),
+                  hint: sysHint("GO_BACK"),
+                  variant: "danger",
+                  onClick: () => btnGoBack(),
+                },
+              ]}
+            />
+          }
+          right={
+            <SideButtons
+              side="blue"
+              perms={buttonPermissions}
+              disabled={disableBlueButtons}
+              keymap={activeKeymap}
+              actions={sideActions("blue")}
+            />
+          }
+        />
+      )}
 
-            {/* Right: Ready Indicator */}
-            {referrerDevices.filter((s) => s.ready).length ===
-              (matchInfo.config_system?.so_giam_dinh || 3) ? (
-              <div className="flex items-center gap-2 bg-green-500/20 border border-green-500 rounded px-4 py-2">
-                <span className="text-green-400 font-bold text-sm">
-                  {t("scoreboard.doikhang.all_ready")}
-                </span>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2 bg-yellow-500/20 border border-yellow-500 rounded px-4 py-2 animate-pulse">
-                <span className="text-yellow-400 font-bold text-sm">
-                  {t("scoreboard.doikhang.waiting_referees")}
-                </span>
-              </div>
-            )}
-            {/* Right: Connection Button */}
-            <button
+      {/* DẢI TRẠNG THÁI */}
+      <JudgeStatusBar
+        judges={judges}
+        labels={{
+          title: t("ui.doikhang.judges", "Giám định").toUpperCase(),
+          ready: (x, n) => t("ui.doikhang.judges_ready", { x, n, defaultValue: "{{x}}/{{n}} sẵn sàng" }),
+          lost: t("ui.doikhang.judge_lost", "mất kết nối"),
+        }}
+        right={
+          <>
+            <span className="whitespace-nowrap text-arena-muted">
+              {t("ui.doikhang.keyboard", "Bàn phím")}:{" "}
+              <b className="text-slate-200">{KEYBOARD_MODES[keyboardMode]?.label || keyboardMode}</b> (
+              {sysHint("SWITCH_KEYBOARD_MODE")})
+            </span>
+            <span className="whitespace-nowrap text-arena-muted">
+              {t("ui.doikhang.sound", "Âm thanh")}:{" "}
+              <b className="text-slate-200">
+                {isSoundEnabled ? t("ui.doikhang.on", "Bật") : t("ui.doikhang.off", "Tắt")}
+              </b>{" "}
+              ({sysHint("TOGGLE_SOUND")})
+            </span>
+            <ControlButton
+              size="sm"
+              className="h-9"
+              label={
+                showControlBar
+                  ? t("ui.doikhang.hide_controls", "Ẩn điều khiển")
+                  : t("ui.doikhang.show_controls", "Hiện điều khiển")
+              }
+              hint={sysHint("TOGGLE_CONTROL_BAR")}
+              onClick={() => setShowControlBar((prev) => !prev)}
+            />
+            <ControlButton
+              size="sm"
+              className="h-9"
+              label={t("ui.doikhang.connect_judges", "Kết nối giám định")}
+              hint={sysHint("TOGGLE_CONNECTION_MODAL")}
               onClick={() => setShowConnectionModal(true)}
-              className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded flex items-center gap-2 transition-all text-sm font-bold"
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                className="h-4 w-4"
-                viewBox="0 0 20 20"
-                fill="currentColor"
-              >
-                <path d="M2 11a1 1 0 011-1h2a1 1 0 011 1v5a1 1 0 01-1 1H3a1 1 0 01-1-1v-5zM8 7a1 1 0 011-1h2a1 1 0 011 1v9a1 1 0 01-1 1H9a1 1 0 01-1-1V7zM14 4a1 1 0 011-1h2a1 1 0 011 1v12a1 1 0 01-1 1h-2a1 1 0 01-1-1V4z" />
-              </svg>
-              {t("scoreboard.doikhang.connection_status")} ({referrerDevices.filter((s) => s.ready).length}/
-              {matchInfo.config_system?.so_giam_dinh || 3})
-            </button>
-          </div>
-        </div>
-      </div>
+            />
+          </>
+        }
+      />
 
-      {/* Modal Lịch sử - Using HistoryModal Component */}
+      {/* Băng thông báo nghỉ / y tế / tạm dừng */}
+      <DoiKhangStatusBanner
+        mode={bannerMode}
+        currentRound={currentRound}
+        soHiep={soHiep}
+        breakTimeLeft={breakTimeLeft}
+        medicalTimeLeft={medicalTimeLeft}
+        timeLeft={timeLeft}
+        medicalTeam={medicalTeam}
+        medicalName={
+          medicalTeam === "red"
+            ? formatMatchName(matchInfo.red?.name, t) || t("scoreboard.doikhang.red_default")
+            : formatMatchName(matchInfo.blue?.name, t) || t("scoreboard.doikhang.blue_default")
+        }
+      />
+
+      {/* Modal Lịch sử */}
       <HistoryModal
         showHistoryModal={showHistoryModal}
         setShowHistoryModal={setShowHistoryModal}
         actionHistory={actionHistory}
         undoLastAction={undoLastAction}
+        matchInfo={matchInfo}
+        redScore={redScore}
+        blueScore={blueScore}
+        currentRound={currentRound}
+        roundHistory={roundHistory}
+        current={{ remindRed, remindBlue, warnRed, warnBlue, kickRed, kickBlue }}
       />
 
-      {/* Modal Cấu hình - Using MatchConfigModal Component */}
+      {/* Modal Cấu hình */}
       <MatchConfigModal
         showConfigModal={showConfigModal}
         setShowConfigModal={setShowConfigModal}
@@ -4814,7 +3571,7 @@ const BangDiemDoiKhang = () => {
         keyboardMode={keyboardMode}
       />
 
-      {/* Modal chọn winner - Using WinnerSelectionModal Component */}
+      {/* Chọn người thắng khi hoà điểm (bước 1) */}
       <WinnerSelectionModal
         showWinnerModal={showWinnerModal}
         setShowWinnerModal={setShowWinnerModal}
@@ -4825,15 +3582,18 @@ const BangDiemDoiKhang = () => {
         setIsFinishingMatch={setIsFinishingMatch}
       />
 
-      {/* Modal công bố winner - Using WinnerAnnouncementModal Component */}
+      {/* Công bố người thắng + lý do (bước 2 / nút THẮNG) */}
       <WinnerAnnouncementModal
         showWinnerAnnouncementModal={showWinnerAnnouncementModal}
         announcedWinner={announcedWinner}
         btnReturnWinner={btnReturnWinner}
         btnConfirmWinner={btnConfirmWinner}
+        redScore={redScore}
+        blueScore={blueScore}
+        matchInfo={matchInfo}
       />
 
-      {/* Match List Modal - Hiển thị danh sách trận đấu (F7) */}
+      {/* Danh sách trận đấu (F6) */}
       <MatchListModal
         isOpen={showMatchListModal}
         onClose={() => setShowMatchListModal(false)}
@@ -4843,7 +3603,7 @@ const BangDiemDoiKhang = () => {
         currentMatchId={matchInfo?.match_id}
       />
 
-      {/* Connection Manager Modal */}
+      {/* Connection Manager Modal (F1) */}
       <ConnectionManagerModal
         isOpen={showConnectionModal}
         onClose={() => setShowConnectionModal(false)}
@@ -4860,24 +3620,7 @@ const BangDiemDoiKhang = () => {
 
       {/* Modal thông báo chung */}
       <ConfirmModal {...modalProps} />
-
-      {/* Toast thông báo chế độ bàn phím */}
-      {/* {showKeyboardModeToast && (
-        <div className="fixed top-4 left-1/2 transform -translate-x-1/2 z-[9999] animate-fade-in">
-          <div className="bg-gray-900/95 backdrop-blur-md text-white px-6 py-3 rounded shadow-2xl border border-gray-700 flex items-center gap-3">
-            <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-blue-400" viewBox="0 0 20 20" fill="currentColor">
-              <path fillRule="evenodd" d="M3 5a2 2 0 012-2h10a2 2 0 012 2v8a2 2 0 01-2 2h-2.22l.123.489.804.804A1 1 0 0113 18H7a1 1 0 01-.707-1.707l.804-.804L7.22 15H5a2 2 0 01-2-2V5zm5.771 7H5V5h10v7H8.771z" clipRule="evenodd" />
-            </svg>
-            <div>
-              <div className="text-xs text-gray-400 uppercase tracking-wider">Chế độ bàn phím</div>
-              <div className="font-bold text-lg">{KEYBOARD_MODES[keyboardMode]?.label || keyboardMode}</div>
-              <div className="text-xs text-gray-400">{KEYBOARD_MODES[keyboardMode]?.description}</div>
-            </div>
-            <span className="text-xs bg-blue-600 text-white px-2 py-0.5 rounded font-mono">F8</span>
-          </div>
-        </div>
-      )} */}
-    </div>
+    </ScoreboardFrame>
   );
 };
 

@@ -1,12 +1,17 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import JudgeScore from "./components/JudgeScore";
-import Header from "./components/Header";
-import TotalScore from "./components/TotalScore";
-import ControlPanel from "./components/ControlPanel";
-import QuyenScoreForm from "./Forms/QuyenScoreForm";
+import ManualScoreForm from "./Forms/ManualScoreForm";
 import ConnectionManagerModal from "./components/ConnectionManagerModal";
+import {
+  PerformanceHeader,
+  PerformanceInfoStrip,
+  QuyenJudgeRow,
+  PerformanceTotalColumn,
+  PerformanceControls,
+  PerformanceJudgeFooter,
+} from "./shared/PerformanceBoard";
+import { ScoreboardFrame, getScoreboardBackground } from "../../components/scoreboard";
 import MatchListModal from "../../components/MatchListModal";
 import axios from "axios";
 import useConfirmModal from "../../hooks/useConfirmModal";
@@ -113,29 +118,8 @@ export default function BangDiemQuyen() {
   );
   const returnUrl = location.state?.returnUrl || "/management/competition-data";
 
-  // Background style từ config
-  const getBackgroundStyle = () => {
-    if (!configSystem) return {};
-
-    const type = configSystem.bg_quyen_type || 'color';
-    const color = configSystem.bg_quyen_color || '#1e3a8a';
-    const image = configSystem.bg_quyen_image || '';
-    const opacity = configSystem.bg_quyen_opacity ?? 100;
-
-    if (type === 'image' && image) {
-      const imageUrl = image.startsWith('http') ? image : `http://localhost:6789${image}`;
-      return {
-        backgroundImage: `linear-gradient(rgba(0,0,0,${1 - opacity / 100}), rgba(0,0,0,${1 - opacity / 100})), url("${imageUrl}")`,
-        backgroundSize: 'cover',
-        backgroundPosition: 'center',
-        backgroundRepeat: 'no-repeat',
-        backgroundColor: '#000000'
-      };
-    }
-    return {
-      backgroundColor: color,
-    };
-  };
+  // Nền bảng điểm từ cấu hình (bg_quyen_*)
+  const backgroundStyle = getScoreboardBackground(configSystem || {}, "quyen", "#1e3a8a");
   // Cập nhật matchData khi location.state thay đổi
   useEffect(() => {
     if (location.state?.matchData) {
@@ -156,8 +140,6 @@ export default function BangDiemQuyen() {
   const [openModal, setOpenModal] = useState(false);
   const [showAthletes, setShowAthletes] = useState(true);
   const [showActionButtons, setShowActionButtons] = useState(true);
-  const [showScores, setShowScores] = useState(true);
-  const [showRefConnectionState, setShowRefConnectionState] = useState(false);
 
   // Chuyển scores sang useRef để tránh stale closure
   const scoresRef = useRef({});
@@ -197,8 +179,12 @@ export default function BangDiemQuyen() {
 
   // Timer states
   const isTimerRunning = useRef(false);
+  const [timerRunning, setTimerRunning] = useState(false); // để nhãn BẮT ĐẦU/DỪNG đổi theo trạng thái
   const timerInterval = useRef(null);
   const [elapsedTime, setElapsedTime] = useState(0); // in seconds
+
+  // Tham chiếu tới các hàm mới nhất cho trình nghe phím tắt
+  const handlersRef = useRef({});
 
   // Room management state
   const [currentRoom, setCurrentRoom] = useState(null);
@@ -308,43 +294,32 @@ export default function BangDiemQuyen() {
     fetchLogos();
   }, []); // Chỉ chạy 1 lần khi mount
 
-  // F2 hotkey listener - Toggle secondary display window (Electron)
-  useEffect(() => {
-    const handleKeyPress = async (event) => {
-      if (event.key === "F2") {
-        event.preventDefault();
-
-        // Toggle secondary display window
-        if (!showSecondaryDisplay) {
-          // Mở cửa sổ mới
-          if (window.electron && window.electron.openSecondaryDisplay) {
-            const dataToSend = {
-              scores: scoresRef.current,
-              configSystem: configSystem,
-              matchData: matchDataRef.current,
-              screenType: "quyen",
-              so_giam_dinh: configSystem.so_giam_dinh,
-            };
-            console.log(" Sending data to secondary display:", dataToSend);
-            const result =
-              await window.electron.openSecondaryDisplay(dataToSend);
-            console.log("🖥️ Secondary display opened:", result);
-            setShowSecondaryDisplay(true);
-          }
-        } else {
-          // Đóng cửa sổ
-          if (window.electron && window.electron.closeSecondaryDisplay) {
-            const result = await window.electron.closeSecondaryDisplay();
-            console.log("🖥️ Secondary display closed:", result);
-            setShowSecondaryDisplay(false);
-          }
-        }
+  // F2 / nút "Màn hình phụ" - Bật/tắt cửa sổ màn hình phụ (Electron)
+  const toggleSecondaryDisplay = async () => {
+    if (!showSecondaryDisplay) {
+      // Mở cửa sổ mới
+      if (window.electron && window.electron.openSecondaryDisplay) {
+        const dataToSend = {
+          scores: scoresRef.current,
+          configSystem: configSystem,
+          matchData: matchDataRef.current,
+          screenType: "quyen",
+          so_giam_dinh: configSystem.so_giam_dinh,
+        };
+        console.log(" Sending data to secondary display:", dataToSend);
+        const result = await window.electron.openSecondaryDisplay(dataToSend);
+        console.log("🖥️ Secondary display opened:", result);
+        setShowSecondaryDisplay(true);
       }
-    };
-
-    window.addEventListener("keydown", handleKeyPress);
-    return () => window.removeEventListener("keydown", handleKeyPress);
-  }, [showSecondaryDisplay, configSystem]);
+    } else {
+      // Đóng cửa sổ
+      if (window.electron && window.electron.closeSecondaryDisplay) {
+        const result = await window.electron.closeSecondaryDisplay();
+        console.log("🖥️ Secondary display closed:", result);
+        setShowSecondaryDisplay(false);
+      }
+    }
+  };
 
   // Update secondary display when scores change
   useEffect(() => {
@@ -406,28 +381,31 @@ export default function BangDiemQuyen() {
       setCurrentRoom(roomData);
     }
 
-    // F1: connect | F2: scores | F3: action buttons | F4: athletes | F5: reset 
-    // | F6: ref connection state | F7: fetch matches list | F8: fetch devices 
-    // | F2: open secondary display | F10: toggle waiting overlay
-
+    // Phím tắt dùng handlersRef để luôn gọi hàm mới nhất (tránh closure cũ):
+    // Esc: quay lại | Space: bắt đầu/dừng | F1: kết nối giám định | F2: màn hình phụ
+    // F3: ẩn/hiện thanh điều khiển | F4: ẩn/hiện VĐV | F5: làm mới (hỏi xác nhận)
+    // F6 / F7: danh sách lượt thi | F10: mở/đóng chấm điểm
     const handleKeyPress = (e) => {
+      const h = handlersRef.current;
       if (e.key === "Escape") {
         e.preventDefault();
-        handleBack();
-      } else if (e.key === "F7") {
+        h.handleBack();
+      } else if (e.key === "F10") {
         e.preventDefault();
-        fetchMatchesList();
+        setShowWaiting((prev) => !prev);
+      } else if (e.key === "F6" || e.key === "F7") {
+        e.preventDefault();
+        h.fetchMatchesList();
         setShowMatchListModal(true);
       } else if (e.key === "F1") {
         e.preventDefault();
         setShowConnectionModal((prev) => !prev);
-      } else if (e.key === "F6") {
+      } else if (e.key === "F2") {
         e.preventDefault();
-        setShowRefConnectionState((prev) => !prev);
+        h.toggleSecondaryDisplay();
       } else if (e.key === "F5") {
         e.preventDefault();
-        resetTimer();
-        clearScore();
+        h.handleRefresh();
       } else if (e.key === "F4") {
         e.preventDefault();
         setShowAthletes((prev) => !prev);
@@ -435,8 +413,11 @@ export default function BangDiemQuyen() {
         e.preventDefault();
         setShowActionButtons((prev) => !prev);
       } else if (e.key === " ") {
+        // Không chiếm phím Space khi đang gõ trong ô nhập
+        const tag = (e.target?.tagName || "").toLowerCase();
+        if (tag === "input" || tag === "textarea" || tag === "select" || e.target?.isContentEditable) return;
         e.preventDefault();
-        startTimer();
+        h.startTimer();
       }
     };
 
@@ -585,70 +566,27 @@ export default function BangDiemQuyen() {
     // showSuccess("Đang làm mới danh sách thiết bị...");
   };
 
-  const buttons = useRef([
-    {
-      label: t("common.back").toUpperCase(),
-      onClick: () => handleBack(),
-      iconName: "Exit",
-      variant: "red",
-      fontBold: true,
-    },
-    {
-      label: !isTimerRunning.current ? t("common.start").toUpperCase() : t("common.stop").toUpperCase(),
-      onClick: () => startTimer(),
-      iconName: "Start",
-      fontBold: true,
-    },
-    {
-      label: t("common.previous").toUpperCase(),
-      onClick: () => previousMatch(),
-      iconName: "ChevronLeft",
-      variant: "yellow",
-      fontBold: true,
-    },
-    {
-      label: t("common.next").toUpperCase(),
-      onClick: () => nextMatch(),
-      iconName: "ChevronRight",
-      variant: "yellow",
-      fontBold: true,
-      iconBehind: true,
-    },
-    {
-      label: t("scoreboard.quyen.calculate_score").toUpperCase(),
-      onClick: () => handleCaculator(),
-      iconName: "Calculator",
-      fontBold: true,
-    },
-    {
-      label: t("scoreboard.quyen.manual_input").toUpperCase(),
-      onClick: () => handleManualInput(),
-      iconName: "Edit",
-      fontBold: true,
-    },
-    {
-      label: t("scoreboard.quyen.open_scoring").toUpperCase(),
-      onClick: () => {
-        if (!showWaiting) playBell();
-        setShowWaiting((prev) => !prev);
+  // Mở / đóng chấm điểm (nút): phát chuông khi mở
+  const toggleScoring = () => {
+    if (!showWaiting) playBell();
+    setShowWaiting((prev) => !prev);
+  };
+
+  // Làm mới (F5 / nút): hỏi xác nhận rồi đặt lại đồng hồ + xoá điểm
+  const handleRefresh = async () => {
+    const confirmed = await showConfirm(
+      t("ui.quyen.confirm_refresh_message", "Đặt lại đồng hồ về 00:00 và xoá toàn bộ điểm giám định của lượt này?"),
+      {
+        title: t("ui.quyen.confirm_refresh_title", "Làm mới lượt thi"),
+        confirmText: t("common.refresh"),
+        cancelText: t("common.cancel"),
       },
-      iconName: "Open",
-      fontBold: true,
-    },
-    {
-      label: t("common.save").toUpperCase() + " " + t("scoreboard.quyen.result").toUpperCase(),
-      onClick: () => onSaveResult(),
-      iconName: "Save",
-      fontBold: true,
-    },
-    {
-      label: t("common.refresh").toUpperCase(),
-      onClick: () => resetTimer(),
-      iconName: "Reset",
-      variant: "blue",
-      fontBold: true,
-    },
-  ]);
+    );
+    if (confirmed) {
+      resetTimer();
+      clearScore();
+    }
+  };
 
   // Thực hiện quay lại
   const handleBack = async () => {
@@ -704,17 +642,21 @@ export default function BangDiemQuyen() {
       const maxScore = Math.max(...scoresArray);
       const minScore = Math.min(...scoresArray);
       const hasNonZeroScores = scoresArray.some((s) => s > 0);
-      const scoresToCalculate = currentScores || scoresRef.current;
 
       if (hasNonZeroScores) {
+        // Vị trí trả về là VỊ TRÍ GIÁM ĐỊNH (0 = GĐ1 … 4 = GĐ5) để bảng điểm,
+        // màn hình phụ và báo cáo gạch đúng ô (trước đây lấy theo mảng đã sắp xếp).
+        const judgeOrdered = Array.from({ length: 5 }, (_, i) =>
+          Number(judgeScores[`judge${i + 1}`]) || 0,
+        );
         // Tìm tất cả các index có điểm cao nhất
-        const maxIndices = scoresArray
+        const maxIndices = judgeOrdered
           .map((score, idx) => ({ score: Number(score), idx }))
           .filter((item) => item.score === Number(maxScore))
           .map((item) => item.idx);
 
         // Tìm tất cả các index có điểm thấp nhất
-        const minIndices = scoresArray
+        const minIndices = judgeOrdered
           .map((score, idx) => ({ score: Number(score), idx }))
           .filter((item) => item.score === Number(minScore) && item.score > 0)
           .map((item) => item.idx);
@@ -729,10 +671,15 @@ export default function BangDiemQuyen() {
 
         // Random chọn 1 index từ danh sách điểm thấp nhất
         if (minIndices.length > 0) {
-          selectedMinIndex =
+          // Không trùng với ô đã chọn là cao nhất (khi nhiều GĐ bằng điểm nhau)
+          const minPool =
             minIndices.length > 1
-              ? minIndices[Math.floor(Math.random() * minIndices.length)]
-              : minIndices[0];
+              ? minIndices.filter((idx) => idx !== selectedMaxIndex)
+              : minIndices;
+          selectedMinIndex =
+            minPool.length > 1
+              ? minPool[Math.floor(Math.random() * minPool.length)]
+              : minPool[0];
         }
       }
       const newScores = {
@@ -1027,24 +974,6 @@ export default function BangDiemQuyen() {
     }
   };
 
-  // Thực hiện tạo file excel kết quả
-  const RenderContentModal = ({ setScores, scoresRef }) => {
-    return (
-      <QuyenScoreForm
-        type={"other"}
-        soGiamDinh={configSystem.so_giam_dinh}
-        scores={matchData.scores ?? scoresRef.current}
-        scoresRef={scoresRef}
-        onAgree={(data) => {
-          setScores(data);
-          // Gọi handleCaculator với data mới để tính toán ngay
-          setOpenModal(false);
-        }}
-        onGoBack={() => setOpenModal(false)}
-      />
-    );
-  };
-
   // lắng nghe điểm quyền — mỗi điểm gắn với vị trí giám định (referrer)
   useSocketEvent(MSG_TP_CLIENT.SCORE_QUYEN, (response) => {
     if (!showWaiting) return;
@@ -1062,12 +991,14 @@ export default function BangDiemQuyen() {
   const startTimer = () => {
     if (!isTimerRunning.current) {
       isTimerRunning.current = true;
+      setTimerRunning(true);
       const interval = setInterval(() => {
         setElapsedTime((prev) => prev + 1);
       }, 1000);
       timerInterval.current = interval;
     } else {
       isTimerRunning.current = false;
+      setTimerRunning(false);
       if (timerInterval.current) {
         clearInterval(timerInterval.current);
         timerInterval.current = null;
@@ -1078,6 +1009,7 @@ export default function BangDiemQuyen() {
   const stopTimer = () => {
     if (isTimerRunning.current) {
       isTimerRunning.current = false;
+      setTimerRunning(false);
       if (timerInterval.current) {
         clearInterval(timerInterval.current);
         timerInterval.current = null;
@@ -1166,22 +1098,20 @@ export default function BangDiemQuyen() {
     });
   };
 
+  // Hàm mới nhất cho phím tắt (listener đăng ký 1 lần)
+  handlersRef.current = {
+    handleBack,
+    fetchMatchesList,
+    toggleSecondaryDisplay,
+    handleRefresh,
+    startTimer,
+  };
+
+  const soGiamDinh = configSystem.so_giam_dinh || 3;
+
   return (
-    <div
-      className="min-h-screen p-3 pb-20 text-white flex flex-col items-center relative transition-all duration-500"
-      style={getBackgroundStyle()}
-    >
-      {/* Background layer */}
-
-      {/* Waiting Overlay */}
-      {/* <ScoreWaitingOverlay
-        show={showWaiting}
-        message="Đang chờ nhập điểm từ giám định"
-        judgeCount={configSystem.so_giam_dinh || 5}
-        receivedScores={receivedJudges}
-      /> */}
-
-      {/* Connection Manager Modal */}
+    <ScoreboardFrame style={backgroundStyle}>
+      {/* Connection Manager Modal (F1) */}
       <ConnectionManagerModal
         isOpen={showConnectionModal}
         onClose={() => setShowConnectionModal(false)}
@@ -1196,310 +1126,73 @@ export default function BangDiemQuyen() {
         serverIpHash={serverIpHash.current}
       />
 
-      {/* Header Vovinam */}
-      <Header
-        title={matchDataRef.current.ten_giai_dau || "GIẢI VÔ ĐỊCH"}
-        desc={matchDataRef.current.ten_mon_thi || "DigiSports"}
-        logos={lsLogo}
-        config={{
-          titleColor: configSystem.header_title_color_quyen,
-          descColor: configSystem.header_desc_color_quyen,
-        }}
+      <PerformanceHeader type="quyen" logos={lsLogo} matchData={matchDataRef.current} configSystem={configSystem} />
+
+      <PerformanceInfoStrip matchData={matchDataRef.current} showAthletes={showAthletes} />
+
+      {/* Điểm giám định + cột tổng điểm / đồng hồ / trạng thái chấm */}
+      <main className="flex min-h-0 flex-1 gap-5">
+        <QuyenJudgeRow scores={scores} soGiamDinh={configSystem.so_giam_dinh ?? 5} />
+        <PerformanceTotalColumn
+          total={scores.total ?? 0}
+          note={
+            configSystem.so_giam_dinh == 5
+              ? t("ui.quyen.total_note_drop", "Loại 1 cao nhất + 1 thấp nhất")
+              : t("ui.quyen.total_note_sum", "Cộng điểm tất cả giám định")
+          }
+          time={formatTime(elapsedTime)}
+          scoringOpen={showWaiting}
+        />
+      </main>
+
+      {/* Thanh điều khiển (F3 ẩn/hiện) */}
+      {showActionButtons && (
+        <PerformanceControls
+          timerRunning={timerRunning}
+          scoringOpen={showWaiting}
+          secondaryOpen={showSecondaryDisplay}
+          onToggleTimer={() => startTimer()}
+          onToggleScoring={toggleScoring}
+          onCalculate={() => handleCaculator()}
+          onManualInput={() => handleManualInput()}
+          onSave={() => onSaveResult()}
+          onPrevious={() => previousMatch()}
+          onNext={() => nextMatch()}
+          onRefresh={handleRefresh}
+          onSecondaryDisplay={toggleSecondaryDisplay}
+          onBack={() => handleBack()}
+        />
+      )}
+
+      {/* Trạng thái giám định */}
+      <PerformanceJudgeFooter
+        count={soGiamDinh}
+        devices={referrerDevices}
+        showControls={showActionButtons}
+        onToggleControls={() => setShowActionButtons((prev) => !prev)}
+        onOpenConnection={() => setShowConnectionModal(true)}
       />
 
-      {/* Match Name & Team Name */}
-      <div className="w-full flex flex-row justify-center">
-        <div className="px-4 py-2 shadow-2xl">
-          <p className="text-start text-2xl font-bold tracking-wide">
-            {t("scoreboard.quyen.content").toUpperCase()}:{" "}
-            {matchDataRef.current?.match_name?.toUpperCase() ||
-              matchDataRef.current?.match_type?.toUpperCase() ||
-              ""}
-          </p>
-        </div>
-        <div className="px-4 py-2 shadow-2xl ">
-          <p className="text-start text-2xl font-bold tracking-wide">
-            {t("scoreboard.quyen.unit").toUpperCase()}: {matchDataRef.current?.team_name?.toUpperCase() || ""}
-          </p>
-        </div>
-      </div>
-
-      {/* Timer Section - Center (when showScores = false) */}
-      {!showScores && (
-        <div className="flex items-center gap-4 mt-8">
-          <div className="bg-white/10 px-8 py-6 shadow-2xl !rounded">
-            <span className="text-6xl font-mono font-bold tracking-wider text-yellow-300">
-              {formatTime(elapsedTime)}
-            </span>
-          </div>
-        </div>
-      )}
-
-      {/* Bố cục điểm: Giám định 1-5 + Tổng điểm */}
-      {showScores && (
-        <>
-          {/* Score Display - Giống SecondaryDisplay */}
-          <div className="w-full max-w-7xl mt-6">
-            <div className="grid grid-cols-1 gap-6">
-              <div className="flex flex-wrap justify-center gap-6">
-                {/* Render JudgeScores */}
-                {(() => {
-                  // Tính toán selectedMaxIndex và selectedMinIndex một lần duy nhất
-                  // Render các JudgeScore
-                  return Array.from({
-                    length: configSystem.so_giam_dinh ?? 5,
-                  }).map((_, index) => {
-                    const judgeNum = index + 1;
-                    const judgeScore = scores[`judge${judgeNum}`] || 0;
-
-                    const isHighest =
-                      configSystem.so_giam_dinh == 3
-                        ? false
-                        : index === scores?.hidden?.maxIndex;
-                    const isLowest =
-                      configSystem.so_giam_dinh == 3
-                        ? false
-                        : index === scores?.hidden?.minIndex;
-
-                    return (
-                      <JudgeScore
-                        key={index}
-                        judge={judgeNum}
-                        score={judgeScore}
-                        isHighest={isHighest}
-                        isLowest={isLowest}
-                        main={true}
-                        t={t}
-                      />
-                    );
-                  });
-                })()}
-              </div>
-              <div className="flex justify-center">
-                <TotalScore total={scores.total} main={true} />
-              </div>
-            </div>
-          </div>
-        </>
-      )}
-
-      {/* Danh sách VĐV (Toggle với F5) */}
-      {showAthletes && (
-        <div className="w-full max-w-6xl animate-fadeIn mt-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {(matchDataRef.current.athletes || []).map((athlete, index) => (
-              <div
-                key={index}
-                className="bg-white/10 backdrop-blur-sm px-4 py-2 flex items-center gap-2 rounded"
-              >
-                <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-yellow-500 text-black font-bold text-sm">
-                  {index + 1}
-                </span>
-                <span className="font-semibold">{athlete.athlete_name}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Action Buttons */}
-      {showActionButtons && (
-        <div className="w-full max-w-6xl mt-6">
-          <ControlPanel
-            buttons={buttons.current}
-            timer={formatTime(elapsedTime)}
-            showTimer={true}
-          />
-        </div>
-      )}
-
-      {/*  Statistics and Ready Indicator - Below Scoreboard */}
-      <div className="fixed bottom-0 left-0 right-0 w-full bg-gray-900/95 backdrop-blur-sm z-50">
-        <div className="max-w-[1920px] mx-auto px-2 p-3">
-          <div className="flex items-center justify-between text-xs">
-            {/* Left: Statistics */}
-            <div className="flex items-center gap-6">
-              {/* Trạng thái tính điểm */}
-              <div className="flex items-center gap-2">
-                <span className="text-gray-400">{t("scoreboard.quyen.scoring_status")}:</span>
-                {showWaiting ? (
-                  <div className="flex items-center gap-1.5 bg-green-500/20 border border-green-500 rounded px-2.5 py-1 animate-pulse">
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      className="h-3.5 w-3.5 text-green-400"
-                      viewBox="0 0 20 20"
-                      fill="currentColor"
-                    >
-                      <path
-                        fillRule="evenodd"
-                        d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
-                        clipRule="evenodd"
-                      />
-                    </svg>
-                    <span className="text-green-400 font-bold text-sm">
-                      {t("scoreboard.quyen.scoring_open")}
-                    </span>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-1.5 bg-gray-500/20 border border-gray-500 rounded px-2.5 py-1">
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      className="h-3.5 w-3.5 text-gray-400"
-                      viewBox="0 0 20 20"
-                      fill="currentColor"
-                    >
-                      <path
-                        fillRule="evenodd"
-                        d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z"
-                        clipRule="evenodd"
-                      />
-                    </svg>
-                    <span className="text-gray-400 font-bold text-sm">
-                      {t("scoreboard.quyen.scoring_closed")}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              {/* Divider */}
-              <div className="h-6 w-px bg-gray-600"></div>
-
-              <span className="text-gray-400">
-                {t("scoreboard.quyen.statistics_total")}:{" "}
-                <span className="text-white font-bold text-sm">
-                  {configSystem.so_giam_dinh || 3}
-                </span>
-              </span>
-              <span className="text-gray-400">
-                {t("scoreboard.quyen.statistics_ready")}:{" "}
-                <span className="text-green-400 font-bold text-sm">
-                  {referrerDevices.filter((s) => s.ready).length}
-                </span>
-              </span>
-              <span className="text-gray-400">
-                {t("scoreboard.quyen.statistics_connected")}:{" "}
-                <span className="text-yellow-400 font-bold text-sm">
-                  {
-                    referrerDevices.filter((s) => s.connected && !s.ready)
-                      .length
-                  }
-                </span>
-              </span>
-              {/* <span className="text-gray-400">
-                {t("scoreboard.quyen.statistics_disconnected")}:{" "}
-                <span className="text-red-400 font-bold text-sm">
-                  {referrerDevices.filter((s) => !s.connected).length}
-                </span>
-              </span> */}
-            </div>
-
-            {/* Center: Individual GĐ Indicators */}
-            <div className="flex items-center gap-2">
-              {Array.from(
-                { length: configSystem.so_giam_dinh || 3 },
-                (_, index) => {
-                  const gdNumber = index + 1;
-                  const device = referrerDevices.find(
-                    (d) => Number(d.referrer) === gdNumber,
-                  );
-                  const isReady = device?.ready || false;
-                  const bgColor = isReady ? "bg-green-500" : "bg-red-500";
-                  const textColor = "text-white";
-
-                  return (
-                    <div
-                      key={gdNumber}
-                      className={`${bgColor} ${textColor} font-bold px-3 py-1.5 rounded text-sm min-w-[50px] text-center shadow-lg`}
-                      title={
-                        isReady
-                          ? `${t('scoreboard.doikhang.referrer_name')}${gdNumber}: ${t("scoreboard.quyen.referee_ready")}`
-                          : `${t('scoreboard.doikhang.referrer_name')}Đ${gdNumber}: ${t("scoreboard.quyen.referee_not_ready")}`
-                      }
-                    >
-                      {t('scoreboard.doikhang.referrer_name')}{gdNumber}
-                    </div>
-                  );
-                },
-              )}
-            </div>
-
-            {/* Right: Ready Indicator + Control Bar Toggle */}
-            <div className="flex items-center gap-4">
-              {/* Ready Indicator */}
-              {referrerDevices.filter((s) => s.ready).length ===
-                (configSystem.so_giam_dinh || 3) ? (
-                <div className="flex items-center gap-2 bg-green-500/20 border border-green-500 rounded px-4 py-2">
-                  <span className="text-green-400 font-bold text-sm">
-                    {t("scoreboard.quyen.all_ready")}
-                  </span>
-                </div>
-              ) : (
-                <div className="flex items-center gap-2 bg-yellow-500/20 border border-yellow-500 rounded px-4 py-2 animate-pulse">
-                  <span className="text-yellow-400 font-bold text-sm">
-                    {t("scoreboard.quyen.waiting_referees")}
-                  </span>
-                </div>
-              )}
-
-              {/* Control Bar Toggle Switch */}
-              <div className="flex items-center gap-2 bg-gray-800/50  px-3 py-2">
-                <span className="text-gray-300 text-sm font-medium">
-                  {showActionButtons ? t("scoreboard.quyen.hide_control_bar") : t("scoreboard.quyen.show_control_bar")}
-                </span>
-                <button
-                  onClick={() => setShowActionButtons(!showActionButtons)}
-                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-gray-900 ${showActionButtons ? "bg-blue-600" : "bg-gray-600"
-                    }`}
-                  title={
-                    showActionButtons ? t("scoreboard.quyen.hide_control_bar") : t("scoreboard.quyen.show_control_bar")
-                  }
-                >
-                  <span
-                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${showActionButtons ? "translate-x-6" : "translate-x-1"
-                      }`}
-                  />
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Modal Nhập điểm tay */}
+      {/* Hộp thoại Nhập điểm tay */}
       {openModal && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 transition-opacity">
-          <div className="bg-white dark:bg-gray-900 rounded shadow-2xl w-[800px] max-h-[90vh] overflow-hidden flex flex-col border border-gray-200 dark:border-gray-700">
-            <div className="bg-gradient-to-r from-blue-600 to-indigo-600 dark:from-blue-700 dark:to-indigo-700 px-6 py-4 flex justify-between items-center relative flex-shrink-0 shadow-md z-10">
-              <h2 className="text-xl font-bold text-white flex items-center gap-3 m-0">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                </svg>
-                {t("scoreboard.quyen.modal_manual_input_title")}
-              </h2>
-              <button
-                onClick={() => setOpenModal(false)}
-                className="text-white/80 hover:text-white transition-colors focus:outline-none p-1.5 rounded-full hover:bg-white/20"
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto p-6 bg-gray-50/50 dark:bg-gray-900/50">
-              <RenderContentModal
-                matchData={matchDataRef.current}
-                setScores={setScores}
-                scoresRef={scoresRef}
-              />
-            </div>
-          </div>
-        </div>
+        <ManualScoreForm
+          mode="quyen"
+          soGiamDinh={configSystem.so_giam_dinh}
+          scores={matchData.scores ?? scoresRef.current}
+          scoresRef={scoresRef}
+          matchData={matchDataRef.current}
+          onAgree={(data) => {
+            setScores(data);
+            setOpenModal(false);
+          }}
+          onGoBack={() => setOpenModal(false)}
+        />
       )}
 
       {/* Modal thông báo chung */}
       <ConfirmModal {...modalProps} />
 
-      {/* Match List Modal - Hiển thị danh sách trận đấu (F7) */}
+      {/* Danh sách lượt thi (F6 / F7) */}
       <MatchListModal
         isOpen={showMatchListModal}
         onClose={() => setShowMatchListModal(false)}
@@ -1509,23 +1202,6 @@ export default function BangDiemQuyen() {
         currentMatchId={matchDataRef.current?.match_id}
         isTeamMatch={true}
       />
-
-      {/* CSS Animation */}
-      <style>{`
-        @keyframes fadeIn {
-          from {
-            opacity: 0;
-            transform: translateY(-10px);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0);
-          }
-        }
-        .animate-fadeIn {
-          animation: fadeIn 0.3s ease-in-out;
-        }
-      `}</style>
-    </div>
+    </ScoreboardFrame>
   );
 }

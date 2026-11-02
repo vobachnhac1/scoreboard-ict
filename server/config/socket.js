@@ -32,6 +32,10 @@ const safeSocketHandler = (handlerName, handler) => {
     };
 };
 
+// Danh sách điện thoại giám định đang kết nối (chờ duyệt/đã duyệt) – dùng cho giới hạn số điện thoại & heartbeat
+let connectedPhonesGetter = null;
+const getConnectedPhones = () => (connectedPhonesGetter ? connectedPhonesGetter() : null);
+
 InitSocket = async (io) => {
 /// ---------------------- SOCKET IO ---------------------- ///
     // permission: 1: cho phép gửi tin nhắn, 9: admin | 8: view client
@@ -95,6 +99,10 @@ InitSocket = async (io) => {
     let MapConn ={};
     let MapConnAll = {}
     let connAdmin = {}
+    connectedPhonesGetter = () => Object.values(MapConn)
+        .filter((c) => c && c.device_id && c.register_status_code !== 'ADMIN' &&
+            [STATE_REG_CONN.PROCESSING.CODE, STATE_REG_CONN.CONNECTED.CODE].includes(c.register_status_code))
+        .map((c) => ({ device_id: c.device_id, device_name: c.device_name, register_status_code: c.register_status_code }));
     // thực hiện gọi API lấy cấu hình admin 
     const fetchAdminConfig = async () => {
         try {
@@ -1414,5 +1422,6 @@ InitSocket = async (io) => {
 }
 
 module.exports = {
+    getConnectedPhones,
     InitSocket
 };

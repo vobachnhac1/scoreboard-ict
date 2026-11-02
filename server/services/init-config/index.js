@@ -47,6 +47,15 @@ class InitConfigService {
                     expired_date TEXT
                 )
             `);
+            // Bổ sung thông tin điện thoại giám định (mobile gửi kèm check-active) để báo lên heartbeat
+            this.ensureColumns('license_child', {
+                device_name: 'TEXT',
+                device_model: 'TEXT',
+                platform: 'TEXT',
+                app_version: 'TEXT',
+                first_seen_at: 'TEXT',
+                last_seen_at: 'TEXT',
+            });
 
             // table logos - Quản lý danh sách logo/hình ảnh
             this.db.run(`
@@ -168,6 +177,20 @@ class InitConfigService {
         this.backup()
 
     }
+    /** Thêm cột còn thiếu (ALTER TABLE an toàn, chạy nhiều lần không lỗi) */
+    ensureColumns(table, columns) {
+        try {
+            const existing = new Set(this.db.all(`PRAGMA table_info(${table})`).map((c) => c.name));
+            for (const [name, type] of Object.entries(columns)) {
+                if (!existing.has(name)) {
+                    this.db.run(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+                }
+            }
+        } catch (error) {
+            console.error(`[init-config] ensureColumns(${table}) error:`, error.message);
+        }
+    }
+
     // Backup JSON 
     backup() {
         this.db.serialize(() => {
@@ -435,9 +458,14 @@ class InitConfigService {
     // thêm mới 
     insertLicenseChild(data) {
         const { key_license, uuid_desktop, device_id, expired_date } = data
+        const now = new Date().toISOString();
         return new Promise((resolve, reject) => {
-            this.db.run(`INSERT INTO license_child (key_license, uuid_desktop, device_id, expired_date) VALUES (?, ?, ?, ?)`,
-                [key_license, uuid_desktop, device_id, expired_date],
+            this.db.run(`INSERT INTO license_child (key_license, uuid_desktop, device_id, expired_date,
+                            device_name, device_model, platform, app_version, first_seen_at, last_seen_at)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                [key_license, uuid_desktop, device_id, expired_date,
+                    data.device_name ?? null, data.device_model ?? null, data.platform ?? null, data.app_version ?? null,
+                    data.first_seen_at || now, data.last_seen_at || now],
                 function (err) {
                     if (err) {
                         reject(err);
@@ -452,14 +480,23 @@ class InitConfigService {
     updateLicenseChild(id, data) {
         return new Promise((resolve, reject) => {
             const { key_license, uuid_desktop, device_id, expired_date } = data
+            // Thông tin thiết bị: chỉ ghi đè khi mobile có gửi (COALESCE giữ giá trị cũ)
             this.db.run(`   UPDATE license_child SET 
                                 key_license = ?,
                                 uuid_desktop = ?,
                                 device_id = ?,
-                                expired_date = ?
+                                expired_date = ?,
+                                device_name = COALESCE(?, device_name),
+                                device_model = COALESCE(?, device_model),
+                                platform = COALESCE(?, platform),
+                                app_version = COALESCE(?, app_version),
+                                first_seen_at = COALESCE(first_seen_at, ?),
+                                last_seen_at = COALESCE(?, last_seen_at)
                             WHERE id = ?
                         `,
-                [key_license, uuid_desktop, device_id, expired_date, id],
+                [key_license, uuid_desktop, device_id, expired_date,
+                    data.device_name ?? null, data.device_model ?? null, data.platform ?? null, data.app_version ?? null,
+                    new Date().toISOString(), data.last_seen_at ?? null, id],
                 function (err) {
                     if (err) {
                         reject(err);

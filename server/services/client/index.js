@@ -7,65 +7,92 @@ const init_config_db = require('../init-config')
 const allow = ['thoi_gian_tinh_diem', 'he_diem','cau_hinh_hinh_thuc_quyen', 'cau_hinh_hinh_thuc_doikhang', 'ten_giai_dau', 'mo_ta_giai_dau'];
 
 class Client {
+    /**
+     * Mobile kiểm tra với desktop (hợp đồng D): trả trạng thái license THẬT của desktop
+     * + giới hạn số điện thoại giám định dùng chung (maxPhones).
+     */
     verify_active = async ( body )=>{
+        const licenseService = require('../license/license.service');
+        const cloudStore = require('../cloud/session.store');
+        const cloudOffline = require('../cloud/offline');
+        const phones = require('../cloud/phones');
+        const deviceId = body?.device_id ? String(body.device_id) : null;
         try {
-            const param = {
-                device_id: body?.device_id,
-                key_license: body?.key_license,
-                uuid_desktop: body?.uuid_desktop,
-            }
-            // TRẠNG THÁI OFFLINE ( KHÔNG KÍCH HOẠT THIẾT BỊ CLIENT)
-            // GỌI API KIỂM TRA EXPIRE
-            let result = {
-                status:  200,
-                data: {
-                    active: true,
-                }
-            }
-            // insert table license_child - id/key_license/uuid_desktop/device_id/expired_date
-            if(result.status == 200){ 
-                // kiểm tra trong hệ thống
-                const uuid_desktop = await getUUID();
-                const license_info = await init_config_db.getConfigByUUID(uuid_desktop);
-                const license_child  = await init_config_db.getLicenseChildByConndition(param);
-                if(!license_child && license_info){
-                    // Thêm mới vinsert_license_child
-                    const insert_license_child = await init_config_db.insertLicenseChild({
-                        ...param, 
-                        expired_date: license_info.expired_date
-                    });
-                }else if(license_child && license_info){ 
-                    // cập nhật update_license_child
-                    const update_license_child = await init_config_db.updateLicenseChild(license_child.id,{
-                        ...param, 
-                        expired_date: license_info.expired_date
-                    });
-                }
-                console.log('body?.key_license: ', license_info);
+            const uuid_desktop = await getUUID();
+            const row = await licenseService.getCurrentLicenseFromDB();
 
-                return {
-                    active: result.data.active,
-                    expired_date: license_info.expired_date,
-                    license_key: license_info?.key_license,
-                    active_status_code: STATE_ACTIVE.ACT.code,
-                    active_status_name: STATE_ACTIVE.ACT.name,
-                }
+            // 1. Trạng thái license của desktop
+            let active = false;
+            let state = STATE_ACTIVE.NOT_ACT;
+            let message = null;
+            if (row) {
+                const daysRemaining = Math.ceil((new Date(row.expiration_date) - new Date()) / 86400000);
+                const licenseOk = row.status === 'active' && daysRemaining > 0;
+                const offlineState = cloudOffline.evaluate();
+                const needReactivation = !!cloudStore.get('needReactivation');
+                active = licenseOk && !offlineState.requireOnline && !needReactivation;
+                if (active) state = STATE_ACTIVE.ACT;
+                else if (!licenseOk) state = STATE_ACTIVE.EXP;
+                if (offlineState.requireOnline && licenseOk) message = offlineState.message;
+                if (needReactivation) message = 'Máy chủ chấm điểm cần kích hoạt lại bản quyền.';
+            } else {
+                message = 'Máy chủ chấm điểm chưa kích hoạt bản quyền.';
             }
+
+            // 2. Giới hạn số điện thoại (không có thông tin maxPhones → không giới hạn)
+            const rawMax = cloudStore.get('maxPhones');
+            const maxPhones = rawMax !== null && rawMax !== undefined && rawMax !== '' && Number.isFinite(Number(rawMax)) ? Number(rawMax) : null;
+            const inUse = await phones.getPhonesInUse(deviceId);
+            const seatGranted = active && (maxPhones === null || inUse.length < maxPhones);
+            if (active && !seatGranted) {
+                message = `Đã đủ số điện thoại giám định được phép (${inUse.length}/${maxPhones}).`;
+            }
+
+            // 3. Ghi nhận điện thoại (chỉ khi được cấp chỗ, để không chiếm chỗ khi bị từ chối)
+            if (seatGranted && deviceId) {
+                const data = {
+                    key_license: body?.key_license || row.license_key,
+                    uuid_desktop: body?.uuid_desktop || uuid_desktop,
+                    device_id: deviceId,
+                    expired_date: row.expiration_date,
+                    device_name: body?.device_name || null,
+                    device_model: body?.device_model || null,
+                    platform: body?.platform || null,
+                    app_version: body?.app_version || null,
+                    last_seen_at: new Date().toISOString(),
+                };
+                const all = (await init_config_db.getAllLicenseChild()) || [];
+                const existing = all.filter((r) => r.device_id === deviceId).sort((a, b) => b.id - a.id)[0];
+                if (existing) await init_config_db.updateLicenseChild(existing.id, data);
+                else await init_config_db.insertLicenseChild(data);
+            }
+
             return {
-                active: false,
-                expired_date: '',
-                license_key: body?.license_key,
-                active_status_code: STATE_ACTIVE.EXP.code,
-                active_status_name: STATE_ACTIVE.EXP.name,
+                active,
+                expired_date: row?.expiration_date || '',
+                license_key: row?.license_key || body?.key_license || '',
+                license_name: row?.package_name || null,
+                active_status_code: state.code,
+                active_status_name: state.name,
+                shared: true,
+                max_phones: maxPhones,
+                phones_in_use: inUse.length,
+                seat_granted: seatGranted,
+                message,
             }
         } catch (error) {
-            console.log('[connect_register_device] error: ', error);
+            console.log('[verify_active] error: ', error);
             return {
                 active: false,
                 expired_date: '',
-                license_key: body?.license_key,
+                license_key: body?.key_license || '',
+                license_name: null,
                 active_status_code: STATE_ACTIVE.NOT_ACT.code,
                 active_status_name: STATE_ACTIVE.NOT_ACT.name,
+                shared: true,
+                max_phones: null,
+                phones_in_use: 0,
+                seat_granted: false,
             }
         }
     }

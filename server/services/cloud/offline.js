@@ -29,7 +29,8 @@ function markOnline({ serverTime } = {}) {
 }
 
 function getGraceDays() {
-    const v = Number(store.get('offlineGraceDays'));
+    const raw = store.get('offlineGraceDays');
+    const v = raw === null || raw === undefined || raw === '' ? NaN : Number(raw);
     return Number.isFinite(v) && v >= 0 ? v : DEFAULT_OFFLINE_GRACE_DAYS;
 }
 

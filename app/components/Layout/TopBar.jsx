@@ -2,9 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useDispatch, useSelector } from 'react-redux';
-import { SunIcon, MoonIcon } from '@heroicons/react/24/outline';
+import { SunIcon, MoonIcon, UserCircleIcon } from '@heroicons/react/24/outline';
+import { message } from 'antd';
 import { useTheme } from '../../contexts/ThemeContext';
 import { Pill } from '../ui';
+import CloudNotifier from './CloudNotifier';
+import { openCustomerPortal } from '../../common/cloudApi';
 
 const fmtDate = (d) => {
   try {
@@ -21,8 +24,20 @@ const TopBar = ({ title }) => {
   const { isDark, toggleTheme } = useTheme();
   const { language } = useSelector((s) => s.language);
   const connected = useSelector((s) => s.socket?.connected);
-  const { valid, revoked, packageName, expirationDate, daysRemaining } = useSelector((s) => s.license);
+  const { valid, revoked, packageName, expirationDate, daysRemaining, requireOnline } = useSelector((s) => s.license);
   const activated = valid && !revoked;
+  const [portalBusy, setPortalBusy] = useState(false);
+
+  const handlePortal = async () => {
+    setPortalBusy(true);
+    try {
+      await openCustomerPortal();
+    } catch (e) {
+      message.error(e.message);
+    } finally {
+      setPortalBusy(false);
+    }
+  };
 
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -43,6 +58,12 @@ const TopBar = ({ title }) => {
             {expirationDate ? ` · ${t('ui.topbar.expires', 'hết hạn')} ${fmtDate(expirationDate)}` : ''}
           </Pill>
         </Link>
+      ) : requireOnline ? (
+        <Link to="/license-activation" title={t('ui.cloud.require_online', 'Cần kết nối internet để xác thực bản quyền')}>
+          <Pill tone="amber" dot>
+            {t('ui.topbar.need_online', 'Cần internet để xác thực')}
+          </Pill>
+        </Link>
       ) : (
         <Link to="/license-activation">
           <Pill tone="red" dot>
@@ -50,6 +71,20 @@ const TopBar = ({ title }) => {
           </Pill>
         </Link>
       )}
+
+      {activated && (
+        <button
+          type="button"
+          onClick={handlePortal}
+          disabled={portalBusy}
+          aria-label={t('ui.cloud.portal', 'Cổng khách hàng')}
+          title={t('ui.cloud.portal', 'Cổng khách hàng')}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700"
+        >
+          <UserCircleIcon className={portalBusy ? 'h-4 w-4 animate-pulse' : 'h-4 w-4'} />
+        </button>
+      )}
+      <CloudNotifier />
 
       <Pill tone={connected ? 'green' : 'red'} dot>
         {connected ? t('ui.topbar.server_online', 'Máy chủ trực tuyến') : t('ui.topbar.server_offline', 'Mất kết nối máy chủ')}

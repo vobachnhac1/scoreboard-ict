@@ -5,8 +5,11 @@ import { useTranslation } from "react-i18next";
 import {
   ArrowPathIcon,
   CheckCircleIcon,
+  ArrowTopRightOnSquareIcon,
   CheckIcon,
+  CloudIcon,
   ExclamationTriangleIcon,
+  WifiIcon,
   KeyIcon,
   MinusIcon,
   ShieldExclamationIcon,
@@ -25,6 +28,7 @@ import { SUPPORT_PHONE, SUPPORT_PHONE_TEL, WEBSITE_URL } from "../../common/cont
 import LicenseActivationForm, { Notice } from "./LicenseActivationForm";
 import ConfirmDialog from "./ConfirmDialog";
 import { PLAN_TIERS, fmtDate, getPlanFeatures, maskKey, remainingPercent, tierLabel } from "./licenseUtils";
+import { cloudApi, fmtDateTime, openCustomerPortal } from "../../common/cloudApi";
 
 export default function LicenseActivation() {
   const dispatch = useDispatch();
@@ -42,6 +46,8 @@ export default function LicenseActivation() {
     licenseKey: currentLicenseKey,
     activationDate,
     online,
+    requireOnline,
+    deviceRemoved,
   } = useSelector((state) => state.license);
 
   const isActivated = valid && !revoked;
@@ -51,6 +57,42 @@ export default function LicenseActivation() {
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [revokeMsg, setRevokeMsg] = useState(null); // { success, text }
   const timers = useRef([]);
+
+  // Thông tin đám mây: khách hàng, lần xác thực online cuối, điện thoại giám định dùng chung
+  const [cloud, setCloud] = useState(null);
+  const [portalLoading, setPortalLoading] = useState(false);
+  const [portalError, setPortalError] = useState(null);
+  const [rechecking, setRechecking] = useState(false);
+  const loadCloud = useCallback(() => {
+    cloudApi.status().then(setCloud).catch(() => setCloud(null));
+  }, []);
+  useEffect(() => {
+    loadCloud();
+  }, [loadCloud, valid]);
+
+  const handleOpenPortal = async () => {
+    setPortalLoading(true);
+    setPortalError(null);
+    try {
+      await openCustomerPortal();
+    } catch (e) {
+      setPortalError(e.message);
+    } finally {
+      setPortalLoading(false);
+    }
+  };
+
+  // Kiểm tra lại online (heartbeat + kiểm tra bản quyền)
+  const handleRecheckOnline = async () => {
+    setRechecking(true);
+    try {
+      await cloudApi.heartbeat().catch(() => null);
+      await dispatch(checkLicenseStatus());
+      loadCloud();
+    } finally {
+      setRechecking(false);
+    }
+  };
 
   // Listen to license status from Electron (+ kiểm tra lại khi đã có license – trước đây do LicenseStatus làm)
   useEffect(() => {
@@ -116,6 +158,28 @@ export default function LicenseActivation() {
       {revokeMsg && (
         <Notice tone={revokeMsg.success ? "success" : "danger"} icon={revokeMsg.success ? CheckCircleIcon : XCircleIcon}>
           {String(revokeMsg.text)}
+        </Notice>
+      )}
+      {requireOnline && (
+        <Notice
+          tone="warning"
+          icon={WifiIcon}
+          title={t("ui.cloud.require_online", "Cần kết nối internet để xác thực bản quyền")}
+        >
+          <p>
+            {t(
+              "ui.cloud.require_online_desc",
+              "Máy đã dùng ngoại tuyến quá lâu hoặc đồng hồ máy bị chỉnh lùi. Hãy kết nối internet rồi bấm Kiểm tra lại."
+            )}
+          </p>
+          <Btn size="sm" className="mt-2" icon={ArrowPathIcon} onClick={handleRecheckOnline} loading={rechecking}>
+            {t("ui.cloud.recheck", "Kiểm tra lại")}
+          </Btn>
+        </Notice>
+      )}
+      {deviceRemoved && (
+        <Notice tone="danger" icon={ShieldExclamationIcon} title={t("ui.cloud.device_removed_title", "Máy này đã bị gỡ khỏi bản quyền")}>
+          {t("ui.cloud.device_removed_desc", "Bản quyền trên máy chủ không còn gắn với máy này. Dữ liệu giải đấu vẫn được giữ nguyên – vui lòng nhập lại mã để kích hoạt.")}
         </Notice>
       )}
       {showSuccess && (
@@ -185,6 +249,67 @@ export default function LicenseActivation() {
               {loading ? t("license_status.checking") : t("license_status.refresh")}
             </Btn>
           </div>
+        </Card>
+      )}
+
+      {/* Tài khoản khách hàng & kết nối đám mây */}
+      {cloud?.license && (
+        <Card padded={false} aria-labelledby="lic-cloud" className="p-5">
+          <SectionTitle
+            title={
+              <span id="lic-cloud" className="inline-flex items-center gap-2">
+                <CloudIcon className="h-5 w-5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                {t("ui.cloud.account_title", "Tài khoản khách hàng")}
+              </span>
+            }
+            description={t("ui.cloud.account_desc", "Quản lý máy, điện thoại giám định và bản sao lưu trên cổng khách hàng.")}
+            actions={
+              <Btn
+                variant="primary"
+                icon={ArrowTopRightOnSquareIcon}
+                onClick={handleOpenPortal}
+                loading={portalLoading}
+                disabled={!cloud.connected}
+                title={!cloud.connected ? t("ui.cloud.portal_need_online", "Cần internet và bản quyền đã kích hoạt") : undefined}
+              >
+                {t("ui.cloud.portal", "Cổng khách hàng")}
+              </Btn>
+            }
+            className="mb-4"
+          />
+          {portalError && (
+            <Notice tone="danger" icon={XCircleIcon} className="mb-3">
+              {portalError}
+            </Notice>
+          )}
+          <dl className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[auto,1fr,auto,1fr]">
+            <dt className={ui.muted}>{t("ui.cloud.customer", "Khách hàng")}</dt>
+            <dd className={cx("font-semibold", ui.text)}>{cloud.customer?.name || "—"}</dd>
+            <dt className={ui.muted}>{t("ui.cloud.last_online", "Xác thực online lần cuối")}</dt>
+            <dd className={ui.text}>
+              {fmtDateTime(cloud.lastOnlineAt)}
+              {cloud.offline && !cloud.offline.requireOnline && cloud.offline.daysLeft != null && (
+                <span className={cx("ml-1", ui.muted)}>
+                  ({t("ui.cloud.offline_days_left", "còn dùng ngoại tuyến {{days}} ngày", { days: cloud.offline.daysLeft })})
+                </span>
+              )}
+            </dd>
+            <dt className={ui.muted}>{t("ui.cloud.phones", "Điện thoại giám định")}</dt>
+            <dd className={ui.text}>
+              {t("ui.cloud.phones_value", "{{connected}} đang kết nối · tối đa {{max}} máy dùng chung", {
+                connected: (cloud.phones || []).filter((p) => p.connected).length,
+                max: cloud.maxPhones ?? "—",
+              })}
+            </dd>
+            <dt className={ui.muted}>{t("ui.cloud.server_link", "Kết nối máy chủ")}</dt>
+            <dd>
+              {cloud.connected ? (
+                <Pill tone="green" dot>{t("ui.cloud.connected", "Đã kết nối")}</Pill>
+              ) : (
+                <Pill tone="amber" dot>{t("ui.cloud.not_connected_short", "Chưa kết nối máy chủ")}</Pill>
+              )}
+            </dd>
+          </dl>
         </Card>
       )}
 

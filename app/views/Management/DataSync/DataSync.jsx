@@ -1,5 +1,6 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
 import {
   ArrowDownTrayIcon,
   ArrowPathIcon,
@@ -14,7 +15,9 @@ import RecordsView from "./components/RecordsView";
 import StagingSection from "./components/StagingSection";
 import DatabaseCleanupModal from "./components/DatabaseCleanupModal";
 import RecordDetailModal from "./components/RecordDetailModal";
-import BackupSection from "./components/BackupSection";
+import CloudBackupSection from "./components/CloudBackupSection";
+import { useCloudBackup } from "./hooks/useCloudBackup";
+import { fmtBytes, fmtDateTime } from "../../../common/cloudApi";
 import ProcessingControlModal from "./components/ProcessingControlModal";
 import StagingDetailModal from "./components/StagingDetailModal";
 import PanelModal from "./components/PanelModal";
@@ -85,106 +88,28 @@ const DataSync = () => {
     modalProps, showAlert, showConfirm, showError, showSuccess
   } = useDataSync();
 
-  const [activeTab, setActiveTab] = React.useState("local"); // local | receive | ftp
+  const navigate = useNavigate();
+  // Sao lưu đám mây (qua máy chủ DigiSports) là mặc định. SFTP/Google Drive dùng chung tài khoản đã ẩn khỏi giao diện.
+  const [activeTab, setActiveTab] = React.useState("cloud"); // cloud | local | receive
   const [showConnectDialog, setShowConnectDialog] = React.useState(false);
   const [isExporting, setIsExporting] = React.useState(false);
   const restoreInputRef = React.useRef(null);
+  const cloud = useCloudBackup();
+  const cloudEnabled = cloud.status?.backupEnabled !== false;
 
-  // FTP State
-  const [ftpBackups, setFtpBackups] = React.useState([]);
-  const [isLoadingFtp, setIsLoadingFtp] = React.useState(false);
-  const [ftpReachable, setFtpReachable] = React.useState(null); // null = chưa kiểm tra, true/false
-
-  // ----- FTP -----
-  const refreshFtpBackups = async () => {
-    setIsLoadingFtp(true);
-    try {
-      const res = await fetch(`${API_BASE}/ftp/backups`);
-      const data = await res.json();
-      if (data.success) {
-        setFtpBackups(data.data);
-        setFtpReachable(true);
-      } else {
-        setFtpReachable(false);
-      }
-    } catch (err) {
-      console.error(err);
-      setFtpReachable(false);
-    } finally {
-      setIsLoadingFtp(false);
-    }
-  };
-
-  const handleFtpBackup = async () => {
-    const confirm = await showConfirm(t("data_sync.confirm_backup_ftp", "Bạn có muốn sao lưu dữ liệu hiện tại lên máy chủ FTP?"));
-    if (!confirm) return;
-    setIsLoadingFtp(true);
-    try {
-      const res = await fetch(`${API_BASE}/ftp/backup`, { method: "POST" });
-      const data = await res.json();
-      if (data.success) {
-        showSuccess(t("data_sync.backup_success", "Sao lưu thành công!"));
-        refreshFtpBackups();
-      } else {
-        showError(t("common.error", "Lỗi") + ": " + data.message);
-      }
-    } catch (err) {
-      showError(t("common.error", "Lỗi") + " " + t("common.connection", "kết nối") + " FTP: " + err.message);
-    } finally {
-      setIsLoadingFtp(false);
-    }
-  };
-
-  const handleFtpRestore = async (filePath) => {
-    const confirm = await showConfirm(t("data_sync.confirm_restore_ftp", "CẢNH BÁO: Thao tác này sẽ GHI ĐÈ dữ liệu hiện tại từ bản sao lưu FTP và KHỞI ĐỘNG LẠI phần mềm. Tiếp tục?"));
-    if (!confirm) return;
-    setIsLoadingFtp(true);
-    try {
-      const res = await fetch(`${API_BASE}/ftp/restore`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filePath })
-      });
-      const data = await res.json();
-      if (data.success) {
-        showSuccess(t("data_sync.restore_success", "Khôi phục thành công! Ứng dụng sẽ reload."));
-      } else {
-        showError(t("common.error", "Lỗi") + ": " + data.message);
-      }
-    } catch (err) {
-      showError(t("common.error", "Lỗi") + ": " + err.message);
-    } finally {
-      setIsLoadingFtp(false);
-    }
-  };
-
-  const handleTestFtpConnection = async () => {
-    setIsLoadingFtp(true);
-    try {
-      // Máy chủ khai báo GET /api/sync/ftp/test
-      const res = await fetch(`${API_BASE}/ftp/test`);
-      const data = await res.json();
-      if (data.success) {
-        setFtpReachable(true);
-        showSuccess(t("data_sync.ftp_test_success") + " \n\n" + data.message);
-      } else {
-        setFtpReachable(false);
-        showError(t("data_sync.ftp_test_failed") + " \n\n" + data.message);
-      }
-    } catch (err) {
-      showError(t("data_sync.connection_test_error") + ": " + err.message);
-    } finally {
-      setIsLoadingFtp(false);
-    }
-  };
-
+  // Máy chủ chưa bật sao lưu đám mây → ẩn tab đám mây
   React.useEffect(() => {
-    refreshFtpBackups();
-  }, []);
+    if (!cloudEnabled && activeTab === "cloud") setActiveTab("local");
+  }, [cloudEnabled, activeTab]);
 
-  React.useEffect(() => {
-    if (activeTab === "ftp") refreshFtpBackups();
-  }, [activeTab]);
+  const handleCloudBackupNow = async () => {
+    try {
+      await cloud.backupNow();
+      showSuccess(t("ui.cloud.backup_done", { defaultValue: "Đã sao lưu dữ liệu lên đám mây." }));
+    } catch (err) {
+      showError(t("ui.cloud.backup_failed", { defaultValue: "Sao lưu thất bại" }) + ": " + err.message);
+    }
+  };
 
   // ----- Sao lưu trên máy -----
   const handleLocalBackup = () => {
@@ -256,10 +181,8 @@ const DataSync = () => {
 
   const waitingSessions = stagingSessions.filter((s) => s.pending_count == null || s.pending_count > 0);
   const targetName = manualServerInfo?.ip || "";
-  const latestFtp = ftpBackups.reduce(
-    (latest, f) => (!latest || new Date(f.createdTime) > new Date(latest.createdTime) ? f : latest),
-    null
-  );
+  const cloudQuota = cloud.quota || cloud.status?.quota;
+  const cloudLastAt = cloud.latest?.createdAt || cloud.status?.lastBackupAt;
 
   const openReceive = () => {
     setActiveTab("receive");
@@ -372,51 +295,58 @@ const DataSync = () => {
           }
         />
 
-        <StatusCard
-          id="sync-card-ftp"
-          title={t("ui.sync.ftp_title", { defaultValue: "Máy chủ FTP" })}
-          status={
-            ftpReachable === null ? (
-              <><Dot tone="slate" />{t("ui.sync.ftp_checking", { defaultValue: "Đang kiểm tra…" })}</>
-            ) : ftpReachable ? (
-              <><Dot tone="green" />{t("ui.sync.ftp_ok", { defaultValue: "Kết nối được" })}</>
-            ) : (
-              <><Dot tone="red" />{t("ui.sync.ftp_fail", { defaultValue: "Chưa kết nối được" })}</>
-            )
-          }
-          detail={
-            ftpReachable
-              ? latestFtp
-                ? t("ui.sync.ftp_detail", {
-                    count: ftpBackups.length,
-                    date: new Date(latestFtp.createdTime).toLocaleString(),
-                    defaultValue: "{{count}} bản sao lưu · mới nhất {{date}}",
+        {cloudEnabled && (
+          <StatusCard
+            id="sync-card-cloud"
+            title={t("ui.cloud.title", { defaultValue: "Sao lưu đám mây" })}
+            status={
+              !cloud.status ? (
+                <><Dot tone="slate" />{t("ui.cloud.checking", { defaultValue: "Đang kiểm tra…" })}</>
+              ) : cloud.status.connected ? (
+                <><Dot tone="green" />{cloud.status.customer?.name || t("ui.cloud.connected", { defaultValue: "Đã kết nối" })}</>
+              ) : (
+                <><Dot tone="red" />{t("ui.cloud.not_connected_short", { defaultValue: "Chưa kết nối máy chủ" })}</>
+              )
+            }
+            detail={
+              cloudQuota
+                ? t("ui.cloud.card_detail", {
+                    used: fmtBytes(cloudQuota.usedBytes),
+                    quota: fmtBytes(cloudQuota.quotaBytes),
+                    date: fmtDateTime(cloudLastAt),
+                    defaultValue: "{{used}} / {{quota}} · lần cuối {{date}}",
                   })
-                : t("data_sync.no_backups_found")
-              : ftpReachable === false
-                ? t("ui.sync.ftp_fail_hint", { defaultValue: "Kiểm tra cấu hình FTP hoặc kết nối mạng" })
                 : null
-          }
-          actions={
-            <>
-              <Btn size="sm" icon={CloudArrowUpIcon} onClick={handleFtpBackup} disabled={isLoadingFtp}>
-                {t("ui.sync.ftp_backup", { defaultValue: "Sao lưu lên FTP" })}
-              </Btn>
-              <Btn size="sm" onClick={() => setActiveTab("ftp")}>
-                {t("ui.sync.ftp_view", { defaultValue: "Xem bản sao lưu" })}
-              </Btn>
-            </>
-          }
-        />
+            }
+            actions={
+              <>
+                <Btn
+                  size="sm"
+                  icon={CloudArrowUpIcon}
+                  onClick={handleCloudBackupNow}
+                  loading={cloud.busy === "backup"}
+                  disabled={!cloud.status?.connected || !!cloud.busy}
+                >
+                  {t("ui.cloud.backup_now", { defaultValue: "Sao lưu ngay" })}
+                </Btn>
+                <Btn size="sm" onClick={() => setActiveTab("cloud")}>
+                  {t("ui.cloud.view_backups", { defaultValue: "Xem bản sao lưu" })}
+                </Btn>
+              </>
+            }
+          />
+        )}
       </div>
 
       <Tabs
         value={activeTab}
         onChange={setActiveTab}
         items={[
+          ...(cloudEnabled
+            ? [{ key: "cloud", label: t("ui.cloud.title", { defaultValue: "Sao lưu đám mây" }), count: cloud.backups.length || null }]
+            : []),
           { key: "local", label: t("ui.sync.tab_local", { defaultValue: "Dữ liệu trên máy này" }) },
           { key: "receive", label: t("ui.sync.tab_receive", { defaultValue: "Dữ liệu nhận" }), count: stagingSessions.length },
-          { key: "ftp", label: t("ui.sync.tab_ftp", { defaultValue: "Bản sao lưu FTP" }), count: ftpBackups.length },
         ]}
       />
 
@@ -590,16 +520,16 @@ const DataSync = () => {
         />
       )}
 
-      {/* ===== BẢN SAO LƯU FTP ===== */}
-      {activeTab === "ftp" && (
-        <BackupSection
+      {/* ===== SAO LƯU ĐÁM MÂY ===== */}
+      {activeTab === "cloud" && cloudEnabled && (
+        <CloudBackupSection
           t={t}
-          ftpBackups={ftpBackups}
-          isLoadingFtp={isLoadingFtp}
-          handleFtpBackup={handleFtpBackup}
-          handleFtpRestore={handleFtpRestore}
-          handleTestFtpConnection={handleTestFtpConnection}
-          refreshFtpBackups={refreshFtpBackups}
+          cloud={cloud}
+          showConfirm={showConfirm}
+          showAlert={showAlert}
+          showSuccess={showSuccess}
+          showError={showError}
+          onOpenLicense={() => navigate("/license-activation")}
         />
       )}
 

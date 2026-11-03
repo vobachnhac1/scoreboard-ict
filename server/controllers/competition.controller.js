@@ -1,4 +1,6 @@
 const dbCompetitionDKService = require('../services/common/db_competition_dk');
+// Nội dung Giải trực tuyến: giữ tên/đơn vị hiện tại của trận (đã thay win.N) cho kết quả lên cổng – không chặn phản hồi
+const onlineEvents = require('../services/online/online.service');
 
 class CompetitionController {
 
@@ -122,6 +124,7 @@ class CompetitionController {
                 data,
                 referrers
             });
+            onlineEvents.syncLater(id);
 
             res.json({
                 success: true,
@@ -187,6 +190,7 @@ class CompetitionController {
                 data: currentData,
                 referrers: competition.referrers
             });
+            onlineEvents.syncLater(id);
 
             res.json({
                 success: true,

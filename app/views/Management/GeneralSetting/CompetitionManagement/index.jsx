@@ -2,17 +2,19 @@ import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
-import { ArrowUpTrayIcon, RectangleGroupIcon, UserGroupIcon } from "@heroicons/react/24/outline";
+import { ArrowUpTrayIcon, CloudArrowDownIcon, RectangleGroupIcon, UserGroupIcon } from "@heroicons/react/24/outline";
 import useConfirmModal from "../../../../hooks/useConfirmModal";
 import ConfirmModal from "../../../../components/ConfirmModal";
 import { Btn, PageHeader } from "../../../../components/ui";
 import BracketMergeTab from "./components/BracketMergeTab";
 import { generateKnockoutMatches } from "../../../../utils/bracketGenerator";
+import { dkMatchesFromRows, teamsFromRows } from "../../../../utils/importSheets";
 
 import DataManagementPanel from "./components/DataManagementPanel";
 import RefereeManagementPanel from "./components/RefereeManagementPanel";
 import RefereeFormModal from "./components/RefereeFormModal";
 import ExcelImportPanel from "./components/ExcelImportPanel";
+import OnlineEventsPanel from "./components/OnlineEventsPanel";
 import { detectImportCode, getEventDetailPath } from "./components/eventKind";
 
 const EMPTY_REF = {
@@ -38,7 +40,7 @@ export default function CompetitionManagement() {
   const navigate = useNavigate();
   const { t } = useTranslation();
 
-  // Khu đang xem: "list" | "referees" | "bracket" | "import"
+  // Khu đang xem: "list" | "referees" | "bracket" | "import" | "online"
   const [view, setView] = useState("list");
 
   // State quản lý dữ liệu
@@ -158,22 +160,8 @@ export default function CompetitionManagement() {
       if (response.data.success) {
         const competitionDkId = response.data.data.id;
 
-        // Bước 2: Tạo match_id cho từng row (bỏ qua header - row đầu tiên)
-        const dataRows = rows.slice(1); // Bỏ header
-        console.log("dataRows: ", dataRows);
-
-        // Tạo danh sách matches để insert
-        const matchesToCreate = dataRows.map((row, index) => ({
-          competition_dk_id: competitionDkId,
-          row_index: index,
-          match_no: row[0] || `Match ${index + 1}`, // Cột đầu tiên là số trận
-          red_name: row[3] || "", // Tên Giáp Đỏ
-          red_team: row[4] || "",
-          blue_name: row[6] || "", // Tên Giáp Xanh
-          blue_team: row[7] || "",
-          match_status: "WAI", // Mặc định là chờ
-          config_system: {}, // Config mặc định
-        }));
+        // Bước 2: Tạo match cho từng row (bỏ header) – logic dùng chung với server (server/shared/import-sheets.js)
+        const matchesToCreate = dkMatchesFromRows(rows, competitionDkId);
 
         // Bước 3: Bulk insert matches
         if (matchesToCreate.length > 0) {
@@ -189,10 +177,14 @@ export default function CompetitionManagement() {
     }
   };
 
-  // Lưu dữ liệu DOL (Đối luyện) vào database
-  // Format Excel: [DOL, Mã số, Họ tên, Đơn vị, Nội dung thi]
-  // 1 row = 1 VĐV = 1 match
-  const handleSaveDOLToDatabase = async (sheetName, rows, fileName = "") => {
+  /**
+   * Lưu sheet Quyền/Võ nhạc vào database (logic tách đội dùng chung với server – server/shared/import-sheets.js):
+   * - DOL (Đơn luyện): [DOL, Mã số, Họ tên, Đơn vị, Nội dung thi] – 1 dòng = 1 VĐV
+   * - SOL (Song luyện) / TUV (Tự vệ): 2 dòng liên tục = 1 đội
+   * - DAL (Đa luyện): 4 dòng liên tục = 1 đội
+   * - VON (Võ nhạc): [VON, Mã, Đơn vị, Họ tên, Nội dung thi, Số lượng] – số dòng theo "Số lượng"
+   */
+  const makeTeamSheetSaver = (code) => async (sheetName, rows, fileName = "") => {
     try {
       const response = await axios.post(
         "http://localhost:6789/api/competition-dk",
@@ -205,22 +197,7 @@ export default function CompetitionManagement() {
 
       if (response.data.success) {
         const competitionDkId = response.data.data.id;
-        const dataRows = rows.slice(1); // Bỏ header
-        console.log("📋 Parsing SOL/TUV/DAL/DOL data...");
-
-        // Format Excel: [DOL, Mã số, Họ tên, Đơn vị, Nội dung thi]
-        // Mapping: row[0]=DOL, row[1]=Mã số, row[2]=Họ tên, row[3]=Đơn vị, row[4]=Nội dung thi
-        const teamsToCreate = dataRows.map((row, index) => ({
-          competition_dk_id: competitionDkId,
-          row_index: index,
-          match_no: row[0] || `${index + 1}`,
-          match_name: row[4] || "",
-          team_name: row[3] || "",
-          match_type: row[1] || "DOL",
-          match_status: "WAI",
-          config_system: {},
-          athletes: [{ name: row[2] || "", unit: row[3] || "" }],
-        }));
+        const teamsToCreate = teamsFromRows(code, rows, competitionDkId);
         if (teamsToCreate.length > 0) {
           await axios.post(
             "http://localhost:6789/api/competition-match-team/bulk",
@@ -232,270 +209,15 @@ export default function CompetitionManagement() {
         return { count: teamsToCreate.length };
       }
     } catch (error) {
-      console.error("Error saving DOL to database:", error);
+      console.error(`Error saving ${code} to database:`, error);
       throw error;
     }
   };
-
-  // Lưu dữ liệu SOL (Song luyện) vào database
-  // Format Excel: [SOL, Mã số, Họ tên, Đơn vị, Nội dung thi]
-  // 2 rows liên tục = 1 team
-  const handleSaveSOLToDatabase = async (sheetName, rows, fileName = "") => {
-    console.log("rows: ", rows);
-    try {
-      const response = await axios.post(
-        "http://localhost:6789/api/competition-dk",
-        {
-          sheet_name: sheetName,
-          file_name: fileName,
-          data: rows,
-        },
-      );
-
-      if (response.data.success) {
-        const competitionDkId = response.data.data.id;
-        const dataRows = rows.slice(1); // Bỏ header
-
-        const teamsToCreate = [];
-        console.log("📋 Parsing SOL/TUV/DAL/DOL data...");
-
-        // Group 2 rows liên tục
-        for (let i = 0; i < dataRows.length; i += 2) {
-          const row1 = dataRows[i];
-          const row2 = dataRows[i + 1];
-
-          if (!row1) continue;
-
-          const athletes = [{ name: row1[2] || "", unit: row1[3] || "" }];
-
-          if (row2) {
-            athletes.push({ name: row2[2] || "", unit: row2[3] || "" });
-          }
-          teamsToCreate.push({
-            competition_dk_id: competitionDkId,
-            row_index: i,
-            match_no: row1[0] || `${teamsToCreate.length + 1}`,
-            match_name: row1[4] ?? "",
-            team_name: row1[3] || "",
-            match_type: row1[1] || "SOL",
-            match_status: "WAI",
-            config_system: {},
-            athletes: athletes,
-          });
-        }
-
-        console.log(" Total teams:", teamsToCreate.length);
-
-        if (teamsToCreate.length > 0) {
-          await axios.post(
-            "http://localhost:6789/api/competition-match-team/bulk",
-            {
-              teams: teamsToCreate,
-            },
-          );
-        }
-        return { count: teamsToCreate.length };
-      }
-    } catch (error) {
-      console.error("Error saving to database:", error);
-      throw error;
-    }
-  };
-
-  // Lưu dữ liệu TUV (Tự vệ) vào database
-  // Format Excel: [TUV, Mã số, Họ tên, Đơn vị, Nội dung thi]
-  // 2 rows liên tục = 1 team (giống SOL)
-  const handleSaveTUVToDatabase = async (sheetName, rows, fileName = "") => {
-    try {
-      const response = await axios.post(
-        "http://localhost:6789/api/competition-dk",
-        {
-          sheet_name: sheetName,
-          file_name: fileName,
-          data: rows,
-        },
-      );
-
-      if (response.data.success) {
-        const competitionDkId = response.data.data.id;
-        const dataRows = rows.slice(1); // Bỏ header
-
-        const teamsToCreate = [];
-        // Group 2 rows liên tục
-        for (let i = 0; i < dataRows.length; i += 2) {
-          const row1 = dataRows[i];
-          const row2 = dataRows[i + 1];
-
-          if (!row1) continue;
-
-          const athletes = [{ name: row1[2] || "", unit: row1[3] || "" }];
-
-          if (row2) {
-            athletes.push({ name: row2[2] || "", unit: row2[3] || "" });
-          }
-          teamsToCreate.push({
-            competition_dk_id: competitionDkId,
-            row_index: i,
-            match_no: row1[0] || `${teamsToCreate.length + 1}`,
-            match_name: row1[4] ?? "",
-            team_name: row1[3] || "",
-            match_type: row1[1] || "TUV",
-            match_status: "WAI",
-            config_system: {},
-            athletes: athletes,
-          });
-        }
-
-        if (teamsToCreate.length > 0) {
-          await axios.post(
-            "http://localhost:6789/api/competition-match-team/bulk",
-            {
-              teams: teamsToCreate,
-            },
-          );
-        }
-        return { count: teamsToCreate.length };
-      }
-    } catch (error) {
-      console.error("Error saving TUV to database:", error);
-      throw error;
-    }
-  };
-
-  // Lưu dữ liệu DAL (Đa luyện) vào database
-  // Format Excel: [DAL, Mã số, Họ tên, Đơn vị, Nội dung thi]
-  // 4 rows liên tục = 1 team
-  const handleSaveDALToDatabase = async (sheetName, rows, fileName = "") => {
-    try {
-      const response = await axios.post(
-        "http://localhost:6789/api/competition-dk",
-        {
-          sheet_name: sheetName,
-          file_name: fileName,
-          data: rows,
-        },
-      );
-
-      if (response.data.success) {
-        const competitionDkId = response.data.data.id;
-        const dataRows = rows.slice(1); // Bỏ header
-
-        const teamsToCreate = [];
-
-        // Group 4 rows liên tục
-        for (let i = 0; i < dataRows.length; i += 4) {
-          const row1 = dataRows[i];
-          const row2 = dataRows[i + 1];
-          const row3 = dataRows[i + 2];
-          const row4 = dataRows[i + 3];
-
-          if (!row1) continue;
-
-          const athletes = [{ name: row1[2] || "", unit: row1[3] || "" }];
-
-          if (row2) athletes.push({ name: row2[2] || "", unit: row2[3] || "" });
-          if (row3) athletes.push({ name: row3[2] || "", unit: row3[3] || "" });
-          if (row4) athletes.push({ name: row4[2] || "", unit: row4[3] || "" });
-
-          const athleteNames = athletes
-            .map((a) => a.name)
-            .filter((n) => n)
-            .join(", ");
-
-          teamsToCreate.push({
-            competition_dk_id: competitionDkId,
-            row_index: i,
-            match_no: row1[0] || `${teamsToCreate.length + 1}`,
-            match_name: row1[4] ?? "",
-            team_name: row1[3] || "",
-            match_type: row1[1] || "DAL",
-            match_status: "WAI",
-            config_system: {},
-            athletes: athletes,
-          });
-        }
-
-        if (teamsToCreate.length > 0) {
-          await axios.post(
-            "http://localhost:6789/api/competition-match-team/bulk",
-            {
-              teams: teamsToCreate,
-            },
-          );
-        }
-        return { count: teamsToCreate.length };
-      }
-    } catch (error) {
-      console.error("Error saving DAL to database:", error);
-      throw error;
-    }
-  };
-
-  // Lưu dữ liệu VON(Võ Nhạc) vào database
-  // Format Excel: [VON, Mã, Đơn vị,	Nội dung thi, Số Lượng]
-  const handleSaveVONToDatabase = async (sheetName, rows, fileName = "") => {
-    try {
-      const response = await axios.post(
-        "http://localhost:6789/api/competition-dk",
-        {
-          sheet_name: sheetName,
-          file_name: fileName,
-          data: rows,
-        },
-      );
-      if (response.data.success) {
-        const competitionDkId = response.data.data.id;
-        const dataRows = rows.slice(1); // Bỏ header
-        const teamsToCreate = [];
-        // 1. Lấy dòng 1 kiểm tra cột số lượng cột số 5
-        let count = 1;
-        for (let i = 0; i < dataRows.length; i += count) {
-          const rowMain = dataRows[i];
-          const athletes = [];
-          if (rowMain.length > 0) {
-            if (rowMain[5] != undefined && rowMain[5] != null) {
-              count = rowMain[5] > 1 ? rowMain[5] : 1;
-              console.log("count: ", count);
-              for (let row = 0; row < count; row++) {
-                // push vào mảng
-                const item = dataRows[i + row] ?? {};
-                console.log("item: ", item);
-                athletes.push({ name: item[3] || "", unit: rowMain[2] || "" });
-              }
-            }
-            console.log("athletes: ", athletes);
-
-            // thực hiện push vào danh sách
-            teamsToCreate.push({
-              competition_dk_id: competitionDkId,
-              row_index: i,
-              match_no: rowMain[0] || `${teamsToCreate.length + 1}`,
-              match_name: rowMain[4] ?? "",
-              team_name: rowMain[2] || "",
-              match_type: rowMain[1] || "DAL",
-              match_status: "WAI",
-              config_system: {},
-              athletes: athletes,
-            });
-          }
-        }
-
-        // 2. cập nhật lại thông tin.
-        if (teamsToCreate.length > 0) {
-          await axios.post(
-            "http://localhost:6789/api/competition-match-team/bulk",
-            {
-              teams: teamsToCreate,
-            },
-          );
-        }
-        return { count: teamsToCreate.length };
-      }
-    } catch (error) {
-      console.error("Error saving VON to database:", error);
-      throw error;
-    }
-  };
+  const handleSaveDOLToDatabase = makeTeamSheetSaver("DOL");
+  const handleSaveSOLToDatabase = makeTeamSheetSaver("SOL");
+  const handleSaveTUVToDatabase = makeTeamSheetSaver("TUV");
+  const handleSaveDALToDatabase = makeTeamSheetSaver("DAL");
+  const handleSaveVONToDatabase = makeTeamSheetSaver("VON");
 
   // Lưu dữ liệu REF (Trọng tài) vào database
   const handleSaveREFToDatabase = async (sheetName, rows, fileName = "") => {
@@ -782,6 +504,10 @@ export default function CompetitionManagement() {
       label: t("ui.competition.import_title", "Nhập danh sách từ Excel"),
       subtitle: t("ui.competition.import_subtitle", "Kiểm tra dữ liệu trước khi ghi – chỉ ghi khi bạn xác nhận."),
     },
+    online: {
+      label: t("ui.online.title", "Giải trực tuyến"),
+      subtitle: t("ui.online.subtitle", "Nạp danh sách đã đăng ký trên cổng về máy chấm – xem trước thay đổi, không ghi đè trận đã thi."),
+    },
   };
   const current = subViews[view];
 
@@ -795,6 +521,9 @@ export default function CompetitionManagement() {
             <>
               <Btn icon={UserGroupIcon} onClick={() => setView("referees")}>
                 {t("ui.competition.referees", "Trọng tài")}
+              </Btn>
+              <Btn icon={CloudArrowDownIcon} onClick={() => setView("online")}>
+                {t("ui.online.title", "Giải trực tuyến")}
               </Btn>
               <Btn icon={RectangleGroupIcon} onClick={() => setView("bracket")}>
                 {t("ui.competition.auto_bracket", "Tạo sơ đồ tự động")}
@@ -845,6 +574,10 @@ export default function CompetitionManagement() {
           showError={showError}
           showSuccess={showSuccess}
         />
+      )}
+
+      {view === "online" && (
+        <OnlineEventsPanel onImported={fetchSavedData} showError={showError} showSuccess={showSuccess} />
       )}
 
       {view === "bracket" && (

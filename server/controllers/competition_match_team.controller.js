@@ -1,4 +1,6 @@
 const dbCompetitionMatchTeamService = require('../services/common/db_competition_match_team');
+// Bài của nội dung Giải trực tuyến chuyển FIN → hẹn sao lưu kết quả lên cổng (không chặn phản hồi)
+const onlineResults = require('../services/online/result-backup');
 
 class CompetitionMatchTeamController {
 
@@ -143,6 +145,7 @@ class CompetitionMatchTeamController {
             }
 
             const result = await dbCompetitionMatchTeamService.updateTeamStatus(id, status);
+            if (status === 'FIN' && result?.changes) onlineResults.notifyFinished('team', id);
 
             res.json({
                 success: true,
@@ -288,6 +291,7 @@ class CompetitionMatchTeamController {
             if (!result) {
                 return res.status(404).json({ success: false, message: "Không tìm thấy đội/bài thi để lưu kết quả." });
             }
+            onlineResults.notifyFinished('team', match_id);
             res.json({
                 success: true,
                 message: "Lưu kết quả thành công.",

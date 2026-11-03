@@ -1,6 +1,18 @@
 const { BetterSQLiteWrapper } = require('./db_better_sqlite3');
 const { DB_SCHEME } = require('./constant_sql');
 
+/**
+ * Ghi 1 nội dung (competition_dk) – đồng bộ, trên kết nối better-sqlite3 `rawDb` bất kỳ
+ * (để chạy được trong transaction của nơi gọi, vd nạp gói Giải trực tuyến).
+ */
+function insertCompetitionDKSync(rawDb, body) {
+    const { sheet_name, file_name, data, referrers } = body;
+    const info = rawDb
+        .prepare(`INSERT INTO competition_dk (sheet_name, file_name, data, referrers) VALUES (?, ?, ?, ?)`)
+        .run(sheet_name, file_name, JSON.stringify(data), JSON.stringify(referrers || []));
+    return { id: Number(info.lastInsertRowid), sheet_name, file_name, data, referrers: referrers || [] };
+}
+
 class DBCompetitionDKService {
     constructor() {
         this.db = new BetterSQLiteWrapper(DB_SCHEME);
@@ -77,19 +89,12 @@ class DBCompetitionDKService {
 
     // Thêm mới
     insertCompetitionDK(body) {
-        const { sheet_name, file_name, data, referrers } = body;
         return new Promise((resolve, reject) => {
-            const query = `
-                INSERT INTO competition_dk (sheet_name, file_name, data, referrers)
-                VALUES (?, ?, ?, ?)
-            `;
-            this.db.run(query, [sheet_name, file_name, JSON.stringify(data), JSON.stringify(referrers || [])], function (err) {
-                if (err) {
-                    reject(err);
-                } else {
-                    resolve({ id: this.lastID, sheet_name, file_name, data, referrers: referrers || [] });
-                }
-            });
+            try {
+                resolve(insertCompetitionDKSync(this.db.getRawDB(), body));
+            } catch (err) {
+                reject(err);
+            }
         });
     }
 
@@ -176,5 +181,6 @@ class DBCompetitionDKService {
 }
 
 const instance = new DBCompetitionDKService();
+instance.insertCompetitionDKSync = insertCompetitionDKSync;
 module.exports = instance;
 

@@ -2,6 +2,45 @@ const { BetterSQLiteWrapper } = require('./db_better_sqlite3');
 const { DB_SCHEME } = require('./constant_sql');
 
 /**
+ * Ghi 1 đội/bài (competition_match_team) kèm VĐV – đồng bộ, trên kết nối better-sqlite3 `rawDb` bất kỳ
+ * (chạy được trong transaction của nơi gọi). Trả về id đội.
+ */
+function insertTeamSync(rawDb, body) {
+    const { competition_dk_id, match_no, row_index, match_name, team_name, match_type, config_system, athletes, referrers } = body;
+    const info = rawDb
+        .prepare(`
+            INSERT INTO competition_match_team (competition_dk_id, match_no, row_index, match_name, team_name, match_type, config_system, referrers)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `)
+        .run(
+            competition_dk_id,
+            match_no,
+            row_index,
+            match_name,
+            team_name,
+            match_type,
+            JSON.stringify(config_system || {}),
+            JSON.stringify(referrers || [])
+        );
+    const teamId = Number(info.lastInsertRowid);
+    if (athletes && athletes.length > 0) {
+        insertTeamAthletesSync(rawDb, teamId, athletes);
+    }
+    return teamId;
+}
+
+/** Ghi danh sách VĐV của 1 đội (thứ tự = athlete_order 1..n) */
+function insertTeamAthletesSync(rawDb, teamId, athletes) {
+    const stmt = rawDb.prepare(`
+        INSERT INTO competition_match_team_athlete (team_id, athlete_name, athlete_unit, athlete_order)
+        VALUES (?, ?, ?, ?)
+    `);
+    athletes.forEach((athlete, index) => {
+        stmt.run(teamId, athlete.name || '', athlete.unit || '', index + 1);
+    });
+}
+
+/**
  * Service quản lý team matches (SOL/TUV/DAL/DOL/ORTHER)
  * - Lưu thông tin team
  * - Lưu thông tin VĐV trong team
@@ -82,59 +121,12 @@ class DBCompetitionMatchTeamService {
     // Tạo team với athletes
     createTeam(body) {
         return new Promise((resolve, reject) => {
-            const { competition_dk_id, match_no, row_index, match_name, team_name, match_type, config_system, athletes, referrers } = body;
-            const db = this.db; // Lưu reference
-            const query = `
-                INSERT INTO competition_match_team (competition_dk_id, match_no, row_index, match_name, team_name, match_type, config_system, referrers)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            `;
-
-            db.run(query, [
-                competition_dk_id,
-                match_no,
-                row_index,
-                match_name,
-                team_name,
-                match_type,
-                JSON.stringify(config_system || {}),
-                JSON.stringify(referrers || [])
-            ], function (err) {
-                if (err) {
-                    console.error('Error creating team:', err);
-                    return reject(err);
-                }
-
-                const teamId = this.lastID;
-
-                // Thêm athletes nếu có
-                if (athletes && athletes.length > 0) {
-                    const athleteQuery = `
-                        INSERT INTO competition_match_team_athlete (team_id, athlete_name, athlete_unit, athlete_order)
-                        VALUES (?, ?, ?, ?)
-                    `;
-
-                    try {
-                        const stmt = db.prepare(athleteQuery);
-
-                        athletes.forEach((athlete, index) => {
-                            stmt.run(
-                                teamId,
-                                athlete.name || '',
-                                athlete.unit || '',
-                                index + 1
-                            );
-                        });
-
-                        stmt.finalize();
-                        resolve(teamId);
-                    } catch (err) {
-                        console.error('Error inserting athletes:', err);
-                        return reject(err);
-                    }
-                } else {
-                    resolve(teamId);
-                }
-            });
+            try {
+                resolve(insertTeamSync(this.db.getRawDB(), body));
+            } catch (err) {
+                console.error('Error creating team:', err);
+                reject(err);
+            }
         });
     }
 
@@ -360,4 +352,6 @@ class DBCompetitionMatchTeamService {
 }
 
 const instance = new DBCompetitionMatchTeamService();
+instance.insertTeamSync = insertTeamSync;
+instance.insertTeamAthletesSync = insertTeamAthletesSync;
 module.exports = instance;

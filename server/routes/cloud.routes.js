@@ -9,10 +9,12 @@
  * POST   /portal-link            - lấy link đăng nhập tự động cổng khách hàng (renderer tự mở trình duyệt)
  * GET    /messages               - thông báo từ quản trị (?unread=1)
  * POST   /messages/:id/read      - đánh dấu đã đọc
+ *        /events/*               - Giải trực tuyến (xem online-event.routes.js)
  */
 const express = require('express');
 const router = express.Router();
 const cloud = require('../services/cloud');
+const onlineEventRoutes = require('./online-event.routes');
 
 const fail = (res, error, fallbackStatus = 500) => {
     const status = error?.code === 'NO_TOKEN' ? 409 : error?.status === 401 ? 401 : error?.status === 413 ? 413 : error?.status ? 502 : fallbackStatus;
@@ -92,5 +94,8 @@ router.post('/messages/:id/read', (req, res) => {
         fail(res, e);
     }
 });
+
+// Giải trực tuyến: liệt kê / xem trước / nạp gói về máy
+router.use('/events', onlineEventRoutes);
 
 module.exports = router;

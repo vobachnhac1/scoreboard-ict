@@ -25,6 +25,7 @@ async function request(method, path, body) {
     err.status = res.status;
     err.code = json?.code;
     err.needReactivation = json?.needReactivation;
+    err.detail = json?.detail;
     throw err;
   }
   return json.data;
@@ -39,6 +40,13 @@ export const cloudApi = {
   portalLink: () => request('POST', '/portal-link'),
   messages: (unread = true) => request('GET', `/messages${unread ? '?unread=1' : ''}`),
   markRead: (id) => request('POST', `/messages/${encodeURIComponent(id)}/read`),
+  // Giải trực tuyến
+  onlineEvents: () => request('GET', '/events'),
+  onlineLocal: () => request('GET', '/events/local'),
+  onlinePreview: (id, court) => request('GET', `/events/${encodeURIComponent(id)}/preview${court ? `?court=${court}` : ''}`),
+  onlineImport: (id, courtNo, divisionIds) => request('POST', `/events/${encodeURIComponent(id)}/import`, { courtNo, divisionIds }),
+  onlinePreviewFile: (text) => request('POST', '/events/preview-file', { text }),
+  onlineImportFile: (text, divisionIds) => request('POST', '/events/import-file', { text, divisionIds }),
 };
 
 /** Mở cổng khách hàng: lấy link đăng nhập một lần rồi mở bằng trình duyệt mặc định */

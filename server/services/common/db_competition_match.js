@@ -10,6 +10,43 @@ const { DB_SCHEME } = require('./constant_sql');
 // Số trận lưu ở cột TEXT: better-sqlite3 ghi số JS dạng số thực ("1.0") → luôn ghi chuỗi số nguyên
 const normalizeMatchNo = (v) => String(parseInt(v, 10) || 0);
 
+const MATCH_INSERT_COLS = `competition_dk_id, match_no, row_index, red_name, blue_name, match_name, team_name, match_type, config_system, referrers`;
+const matchInsertValues = (match) => [
+    match.competition_dk_id,
+    normalizeMatchNo(match.match_no),
+    match.row_index,
+    match.red_name || null,
+    match.blue_name || null,
+    match.match_name || null,
+    match.team_name || null,
+    match.match_type || 'DK',
+    JSON.stringify(match.config_system || {}),
+    JSON.stringify(match.referrers || [])
+];
+
+/**
+ * Ghi nhiều trận (competition_match) – đồng bộ, trên kết nối better-sqlite3 `rawDb` bất kỳ
+ * (chạy được trong transaction của nơi gọi). Chia lô để không vượt giới hạn tham số của SQLite.
+ */
+function bulkInsertMatchesSync(rawDb, matches) {
+    const CHUNK = 500;
+    let count = 0;
+    let lastID = 0;
+    // Tất cả hoặc không (lồng được trong transaction của nơi gọi – better-sqlite3 dùng savepoint)
+    rawDb.transaction(() => {
+        for (let i = 0; i < matches.length; i += CHUNK) {
+            const part = matches.slice(i, i + CHUNK);
+            const placeholders = part.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
+            const values = [];
+            part.forEach((match) => values.push(...matchInsertValues(match)));
+            const info = rawDb.prepare(`INSERT INTO competition_match (${MATCH_INSERT_COLS}) VALUES ${placeholders}`).run(...values);
+            count += info.changes;
+            lastID = Number(info.lastInsertRowid);
+        }
+    })();
+    return { count, lastID };
+}
+
 class DBCompetitionMatchService {
     constructor() {
         this.db = new BetterSQLiteWrapper(DB_SCHEME);
@@ -152,46 +189,11 @@ class DBCompetitionMatchService {
     // Bulk create matches
     bulkCreateMatches(matches) {
         return new Promise((resolve, reject) => {
-            const placeholders = matches.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
-            const query = `
-                INSERT INTO competition_match (
-                    competition_dk_id,
-                    match_no,
-                    row_index,
-                    red_name,
-                    blue_name,
-                    match_name,
-                    team_name,
-                    match_type,
-                    config_system,
-                    referrers
-                )
-                VALUES ${placeholders}
-            `;
-
-            const values = [];
-            matches.forEach(match => {
-                values.push(
-                    match.competition_dk_id,
-                    normalizeMatchNo(match.match_no),
-                    match.row_index,
-                    match.red_name || null,
-                    match.blue_name || null,
-                    match.match_name || null,
-                    match.team_name || null,
-                    match.match_type || 'DK',
-                    JSON.stringify(match.config_system || {}),
-                    JSON.stringify(match.referrers || [])
-                );
-            });
-
-            this.db.run(query, values, function (err) {
-                if (err) return reject(err);
-                resolve({
-                    count: this.changes,
-                    lastID: this.lastID
-                });
-            });
+            try {
+                resolve(bulkInsertMatchesSync(this.db.getRawDB(), matches));
+            } catch (err) {
+                reject(err);
+            }
         });
     }
 
@@ -433,5 +435,7 @@ class DBCompetitionMatchService {
 }
 
 const instance = new DBCompetitionMatchService();
+instance.bulkInsertMatchesSync = bulkInsertMatchesSync;
+instance.normalizeMatchNo = normalizeMatchNo;
 module.exports = instance;
 

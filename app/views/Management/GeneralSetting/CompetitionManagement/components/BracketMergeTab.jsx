@@ -2,7 +2,16 @@ import React, { useState } from "react";
 import { DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
 import { Bracket } from "react-brackets";
 import { useTranslation } from "react-i18next";
-import { generateKnockoutMatches } from "../../../../../utils/bracketGenerator";
+import {
+    generateKnockoutMatches,
+    athletesFromHCRows,
+    sheetWeight,
+    reindexComplexMatches,
+    mergeSheetMatches,
+    bracketTableData,
+    bracketMatchRows,
+    DEFAULT_BYE_POSITION,
+} from "../../../../../utils/bracketGenerator";
 import { readSheetNames } from "read-excel-file";
 import readXlsxFile from "read-excel-file";
 import axios from "axios";
@@ -35,7 +44,7 @@ export default function BracketMergeTab({ onMergeComplete }) {
     // States for Generated Data
     const [generatedData, setGeneratedData] = useState({});
     const [mergedMatches, setMergedMatches] = useState([]);
-    const [byePosition, setByePosition] = useState("top");
+    const [byePosition, setByePosition] = useState(DEFAULT_BYE_POSITION);
     const [customSheetSuffix, setCustomSheetSuffix] = useState("");
     const [saving, setSaving] = useState(false);
 
@@ -104,19 +113,12 @@ export default function BracketMergeTab({ onMergeComplete }) {
         for (let sheetName of selectedSheets) {
             const sheetIndex = sheetNames.indexOf(sheetName) + 1;
             const rows = await readXlsxFile(file, { sheet: sheetIndex });
-            const dataRows = rows.slice(1);
-            const athletes = dataRows.map((row) => ({
-                name: row[3] || "",
-                weight: row[1] || sheetName.replace("HC", "").trim(),
-                unit: row[4] || "",
-                country: "Việt Nam",
-                seed: row[6] ? parseInt(row[6]) : null,
-            }));
+            const athletes = athletesFromHCRows(sheetName, rows);
             const matches = generateKnockoutMatches(athletes, byePosition);
             tempGen[sheetName] = {
                 athletes,
                 matches,
-                weight: athletes[0]?.weight || sheetName.replace("HC", "").trim(),
+                weight: sheetWeight(sheetName, athletes),
             };
         }
         setGeneratedData(tempGen);
@@ -124,75 +126,14 @@ export default function BracketMergeTab({ onMergeComplete }) {
     };
 
     // --- STEP 3: Combine logic & Navigate to Merge ---
-    const reindexComplexMatches = (matchesArr) => {
-        const cloned = JSON.parse(JSON.stringify(matchesArr));
-        const mapping = {};
-
-        // Khởi tạo map ID gốc -> STT hiển thị mới
-        cloned.forEach((m, index) => {
-            const newIndex = index + 1;
-            mapping[m.original_win_id] = `win.${newIndex}`;
-            m.matchNo = newIndex;
-        });
-
-        // Xoay vòng cập nhật lại dependency bằng original_name map sang index hiển thị
-        cloned.forEach((m) => {
-            if (m.original_red_name && mapping[m.original_red_name]) {
-                m.red_name = mapping[m.original_red_name];
-            } else {
-                m.red_name = m.original_red_name;
-            }
-
-            if (m.original_blue_name && mapping[m.original_blue_name]) {
-                m.blue_name = mapping[m.original_blue_name];
-            } else {
-                m.blue_name = m.original_blue_name;
-            }
-        });
-
-        return cloned;
-    };
-
+    // Gộp + đánh số lại (logic dùng chung với server: server/shared/bracket.js)
     const prepareMerge = () => {
-        let combined = [];
-
-        for (const sheetName of selectedSheets) {
-            const { matches, weight } = generatedData[sheetName];
-            const realMatches = matches.filter((m) => !m.isVirtual);
-
-            let mapped = realMatches.map((m) => {
-                const red_name =
-                    m.red_name && m.red_name.startsWith("win.")
-                        ? m.red_name.replace("win.", `win.${sheetName}_`)
-                        : m.red_name;
-                const blue_name =
-                    m.blue_name && m.blue_name.startsWith("win.")
-                        ? m.blue_name.replace("win.", `win.${sheetName}_`)
-                        : m.blue_name;
-
-                return {
-                    ...m,
-                    db_id: `temp_${sheetName}_${m.matchNo}`,
-                    original_win_id: `win.${sheetName}_${m.matchNo}`,
-                    original_red_name: red_name,
-                    original_blue_name: blue_name,
-                    weight: weight,
-                    red_name: red_name,
-                    blue_name: blue_name,
-                };
-            });
-
-            combined = [...combined, ...mapped];
-        }
-
-        // Auto sort by roundWeight (Dồn Vòng loại về trước, sau đó TK -> BK -> CK)
-        combined.sort((a, b) => {
-            if (a.roundWeight !== b.roundWeight) return a.roundWeight - b.roundWeight;
-            if (a.weight !== b.weight) return a.weight.localeCompare(b.weight);
-            return 0; // retain mapped original order within same round/weight
-        });
-
-        setMergedMatches(reindexComplexMatches(combined));
+        const sheets = selectedSheets.map((sheetName) => ({
+            sheetName,
+            matches: generatedData[sheetName].matches,
+            weight: generatedData[sheetName].weight,
+        }));
+        setMergedMatches(mergeSheetMatches(sheets));
         setStep(4);
     };
 
@@ -213,32 +154,7 @@ export default function BracketMergeTab({ onMergeComplete }) {
         setSaving(true);
         try {
             // Format data theo chuẩn để có thể view detail trong trang Match Detail
-            const tableData = [
-                [
-                    "STT",
-                    "Vòng đấu",
-                    "Hạng Cân",
-                    "Họ tên đỏ",
-                    "Đơn vị đỏ",
-                    "Quốc kỳ",
-                    "Họ tên xanh",
-                    "Đơn vị xanh",
-                    "Quốc kỳ",
-                ],
-            ];
-            mergedMatches.forEach((m) => {
-                tableData.push([
-                    m.matchNo,
-                    m.roundName,
-                    m.weight,
-                    m.red_name,
-                    m.red_unit,
-                    "Việt Nam",
-                    m.blue_name,
-                    m.blue_unit,
-                    "Việt Nam",
-                ]);
-            });
+            const tableData = bracketTableData(mergedMatches);
 
             const finalSheetSuffix =
                 customSheetSuffix.trim() !== ""
@@ -258,18 +174,7 @@ export default function BracketMergeTab({ onMergeComplete }) {
             if (response.data.success) {
                 const competitionDkId = response.data.data.id;
 
-                const matchesToCreate = mergedMatches.map((match, index) => ({
-                    competition_dk_id: competitionDkId,
-                    row_index: index,
-                    match_no: match.matchNo.toString(),
-                    match_type: "DK",
-                    red_name: match.red_name,
-                    red_team: match.red_unit,
-                    blue_name: match.blue_name,
-                    blue_team: match.blue_unit,
-                    match_status: "WAI",
-                    config_system: {},
-                }));
+                const matchesToCreate = bracketMatchRows(mergedMatches, competitionDkId);
 
                 await axios.post("http://localhost:6789/api/competition-match/bulk", {
                     matches: matchesToCreate,
@@ -289,32 +194,7 @@ export default function BracketMergeTab({ onMergeComplete }) {
     };
 
     const handleExportExcel = () => {
-        const tableData = [
-            [
-                "STT",
-                "Vòng đấu",
-                "Hạng Cân",
-                "Họ tên đỏ",
-                "Đơn vị đỏ",
-                "Quốc kỳ",
-                "Họ tên xanh",
-                "Đơn vị xanh",
-                "Quốc kỳ",
-            ],
-        ];
-        mergedMatches.forEach((m) => {
-            tableData.push([
-                m.matchNo,
-                m.roundName,
-                m.weight,
-                m.red_name,
-                m.red_unit,
-                "Việt Nam",
-                m.blue_name,
-                m.blue_unit,
-                "Việt Nam",
-            ]);
-        });
+        const tableData = bracketTableData(mergedMatches);
         const ws = XLSX.utils.aoa_to_sheet(tableData);
         // Tự động scale độ rộng cột
         const colWidths = tableData[0].map((_, colIndex) => {

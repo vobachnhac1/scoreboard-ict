@@ -28,6 +28,8 @@ const refereeRoutes = require('./server/routes/referee.routes');
 const cloudRoutes = require('./server/routes/cloud.routes');
 
 
+// Gói Giải trực tuyến (nhập từ file USB) có thể lớn hơn giới hạn mặc định 100 KB
+app.use('/api/cloud/events', bodyParser.json({ limit: '50mb' }));
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: false }));
 app.use(express.static(path.join(__dirname, 'public')));

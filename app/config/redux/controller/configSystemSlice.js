@@ -6,9 +6,14 @@ export const fetchConfigSystem = createAsyncThunk('configSystem/fetchAll', async
   return response.data;
 });
 
-export const updateConfigSystem = createAsyncThunk('configSystem/update', async (formData) => {
-  const response = await updateConfigSystemOther(formData);
-  return response.data;
+export const updateConfigSystem = createAsyncThunk('configSystem/update', async (formData, { rejectWithValue }) => {
+  try {
+    const response = await updateConfigSystemOther(formData);
+    return response.data;
+  } catch (err) {
+    // Server trả 400 kèm lý do (vd. thời gian tính điểm ngoài khoảng cho phép)
+    return rejectWithValue(err?.response?.data?.message || err?.message || null);
+  }
 });
 
 const configSystemSlice = createSlice({

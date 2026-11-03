@@ -35,6 +35,9 @@ const safeSocketHandler = (handlerName, handler) => {
 // Danh sách điện thoại giám định đang kết nối (chờ duyệt/đã duyệt) – dùng cho giới hạn số điện thoại & heartbeat
 let connectedPhonesGetter = null;
 const getConnectedPhones = () => (connectedPhonesGetter ? connectedPhonesGetter() : null);
+// Nạp lại cấu hình chấm điểm (gọi sau khi lưu Cấu hình hệ thống để áp dụng ngay)
+let scoringConfigReloader = null;
+const reloadScoringConfig = () => (scoringConfigReloader ? scoringConfigReloader() : Promise.resolve(null));
 
 InitSocket = async (io) => {
 /// ---------------------- SOCKET IO ---------------------- ///
@@ -118,10 +121,35 @@ InitSocket = async (io) => {
         }
     }
     // gán vào cấu hình 
-    fetchAdminConfig().then((res) => {
-        config = {cau_hinh_lay_diem_thap : true, ...res};
-        console.log('fetchAdminConfig config: ', config);
-    })
+    // Giá trị cấu hình lưu dạng chuỗi ('0'/'1'/'true'/'false')
+    const toBool = (v, def) => {
+        if (v === undefined || v === null || v === '') return def;
+        return !['0', 'false', 'off', 'no'].includes(String(v).trim().toLowerCase());
+    };
+    const toPositiveInt = (v, def) => {
+        const n = Number(v);
+        return Number.isInteger(n) && n > 0 ? n : def;
+    };
+    // Nạp cấu hình hệ thống và chuẩn hoá các khoá server dùng để tính điểm.
+    // Màn Cấu hình lưu "lấy điểm thấp" ở khoá cau_hinh_doi_khang_diem_thap.
+    const reloadConfig = async () => {
+        const res = await fetchAdminConfig();
+        config = {
+            ...config,
+            ...res,
+            cau_hinh_lay_diem_thap: toBool(res.cau_hinh_doi_khang_diem_thap ?? res.cau_hinh_lay_diem_thap, true),
+            so_giam_dinh: toPositiveInt(res.so_giam_dinh, 3),
+            thoi_gian_tinh_diem: toPositiveInt(res.thoi_gian_tinh_diem, 1000),
+        };
+        console.log('[socket] cấu hình chấm điểm: ', {
+            so_giam_dinh: config.so_giam_dinh,
+            thoi_gian_tinh_diem: config.thoi_gian_tinh_diem,
+            cau_hinh_lay_diem_thap: config.cau_hinh_lay_diem_thap,
+        });
+        return config;
+    };
+    scoringConfigReloader = reloadConfig;
+    reloadConfig();
 
     // Danh sách kết nối gửi cho giao diện: KHÔNG kèm token của giám định (chỉ server cần token)
     const publicConn = () => Object.fromEntries(
@@ -232,6 +260,8 @@ InitSocket = async (io) => {
                 socket.join(input?.room_id);
                 socket.join(ADMIN_ROOM);
                 console.log(`${socket.id}(Admin) đã tham gia phòng ${input?.room_id}`);
+                // Mở bảng điểm → nạp lại cấu hình (số giám định, lấy điểm thấp... có thể vừa đổi)
+                reloadConfig();
                 // cập nhật dữ liệu (gán ADMIN ngay – các lệnh quản trị gửi liền sau không bị từ chối)
                 const admin = MapConn[`${socket.id}`];
                 MapConn[`${socket.id}`] = { ...admin, register_status_code: 'ADMIN', register_status_name: 'ADMIN', room_id: input?.room_id };
@@ -290,11 +320,12 @@ InitSocket = async (io) => {
             }
             const upt_client = {
                 ...client,  
-                client_ip: input.ip,
+                client_ip: input.ip ?? client?.client_ip,
                 room_id: input.room_id,
                 referrer: input.referrer,
-                device_id: input.device_id,
-                device_name: input.device_name,
+                // App mobile không gửi device_name khi REGISTER → giữ tên đã nhận qua GET_INFO_DEVICE
+                device_id: input.device_id ?? client?.device_id,
+                device_name: input.device_name ?? client?.device_name,
                 socket_id: socket.id,
                 permission: 1,
                 connect_status_code: getConnectStatusCode('active'), 
@@ -849,8 +880,16 @@ InitSocket = async (io) => {
                 console.log(' Client chưa được xác thực');
                 return;
             }
-            const { score } = input; // score: 1, 2, hoặc 3
-            const referrer = client.referrer; // 1-5
+            const referrer = Number(client.referrer); // 1-5
+            if (client.register_status_code === 'ADMIN' || !Number.isInteger(referrer) || referrer < 1) {
+                console.log(` [SCORE_RED] ${socket.id} chưa được phân công vị trí giám định`);
+                return;
+            }
+            const score = Number(input?.score); // score: 1, 2, hoặc 3
+            if (![1, 2, 3].includes(score)) {
+                console.log(` [SCORE_RED] Điểm không hợp lệ từ GĐ${referrer}:`, input?.score);
+                return;
+            }
             const room_id = client.room_id ?? connAdmin?.room_id;
             console.log(`📥 RF${referrer} cho ĐỎ ${score} điểm`);
             // Emit ngay để hiển thị hiệu ứng nháy
@@ -936,8 +975,16 @@ InitSocket = async (io) => {
                 return;
             }
 
-            const { score } = input; // score: 1, 2, hoặc 3
-            const referrer = client.referrer; // 1-5
+            const referrer = Number(client.referrer); // 1-5
+            if (client.register_status_code === 'ADMIN' || !Number.isInteger(referrer) || referrer < 1) {
+                console.log(` [SCORE_BLUE] ${socket.id} chưa được phân công vị trí giám định`);
+                return;
+            }
+            const score = Number(input?.score); // score: 1, 2, hoặc 3
+            if (![1, 2, 3].includes(score)) {
+                console.log(` [SCORE_BLUE] Điểm không hợp lệ từ GĐ${referrer}:`, input?.score);
+                return;
+            }
             const room_id = client.room_id ?? connAdmin?.room_id;
 
             console.log(`📥 RF${referrer} cho XANH ${score} điểm`);
@@ -1028,7 +1075,7 @@ InitSocket = async (io) => {
                 return;
             }
             const score = Number(input?.score);
-            if (!Number.isFinite(score)) {
+            if (!Number.isFinite(score) || score < 0) {
                 console.log(` [${eventName}] Điểm không hợp lệ từ GĐ${referrer}:`, input?.score);
                 return;
             }
@@ -1118,10 +1165,7 @@ InitSocket = async (io) => {
         // 15. SET_PERMISSION_REF: cấp quyền chấm điểm, và phân luôn giám định
         socket.on(CONSTANT.SET_PERMISSION_REF, safeSocketHandler('SET_PERMISSION_REF', (input) => {
             if (!requireAdmin(CONSTANT.SET_PERMISSION_REF)) return;
-            fetchAdminConfig().then((res) => {
-                config = {cau_hinh_lay_diem_thap : true, ...res};
-                console.log('fetchAdminConfig config: ', config);
-            })
+            reloadConfig();
             console.log('SET_PERMISSION_REF: ', input);
             const {room_id, socket_id, referrer, accepted, status} = input;
             const client = MapConn[`${input.socket_id}`];
@@ -1198,10 +1242,7 @@ InitSocket = async (io) => {
 
         // 16. lấy thông tin cấu hình: gửi all client
         socket.on(CONSTANT.GET_CONFIG, safeSocketHandler('GET_CONFIG', (input) => {
-            fetchAdminConfig().then((res) => {
-                config = {cau_hinh_lay_diem_thap : true, ...res};
-                console.log('fetchAdminConfig config: ', config);
-            })
+            reloadConfig();
             const cfgRoom = connAdmin?.room_id;
             if (cfgRoom) socket.join(cfgRoom);
             (cfgRoom ? io.to(cfgRoom) : socket).emit(CONSTANT.GET_CONFIG, {
@@ -1473,5 +1514,6 @@ InitSocket = async (io) => {
 
 module.exports = {
     getConnectedPhones,
+    reloadScoringConfig,
     InitSocket
 };

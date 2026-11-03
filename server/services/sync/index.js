@@ -1320,7 +1320,7 @@ class SyncService {
                                 `;
                                     const values = list.slice(1).map((row, index) => [
                                         competition_dk_id,
-                                        row[0] != null ? row[0] : '',
+                                        row[0] != null ? String(parseInt(row[0], 10) || 0) : '',
                                         index,
                                         row[3] != null ? row[3] : '',
                                         row[4] != null ? row[4] : '',
@@ -1367,7 +1367,7 @@ class SyncService {
 
                                     const values = list.slice(1).map((row, index) => [
                                         mapping_to_id,
-                                        row[0] != null ? row[0] : '',
+                                        row[0] != null ? String(parseInt(row[0], 10) || 0) : '',
                                         index,
                                         row[3] != null ? row[3] : '',
                                         row[4] != null ? row[4] : '',

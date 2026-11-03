@@ -144,7 +144,8 @@ class LicenseService {
                     message = 'Phiên làm việc hết hạn hoặc không có quyền truy cập.';
                     break;
                 case 403:
-                    message = 'Truy cập bị từ chối. Bản quyền có thể đã bị thu hồi hoặc không hợp lệ.';
+                    // Ưu tiên lý do từ máy chủ (vd. "Thiết bị đã bị gỡ bỏ... liên hệ Admin")
+                    message = serverMsg || 'Truy cập bị từ chối. Bản quyền có thể đã bị thu hồi hoặc không hợp lệ.';
                     break;
                 case 404:
                     message = 'Không tìm thấy thông tin yêu cầu trên hệ thống.';
@@ -348,25 +349,42 @@ class LicenseService {
                     (error.response.data.message.toLowerCase().includes('revoked') ||
                         error.response.data.message.toLowerCase().includes('thu hồi')))) {
 
-                console.log('  License revoked or Access Forbidden. Clearing local database...');
+                // Chỉ xoá license tại máy khi CHÍNH key đang dùng bị thu hồi/cấm.
+                // Nhập nhầm một key khác đã bị thu hồi không được làm mất license hợp lệ hiện tại.
+                let current = null;
                 try {
-                    await this.deleteAllLicenses();
+                    current = await this.getCurrentLicenseFromDB();
                 } catch (e) {
-                    console.error('  Failed to clear database:', e.message);
+                    console.error('  Không đọc được license hiện tại:', e.message);
+                }
+                const isCurrentKey = !current || current.license_key === license_key;
+                if (isCurrentKey) {
+                    console.log('  License revoked or Access Forbidden. Clearing local database...');
+                    try {
+                        await this.deleteAllLicenses();
+                    } catch (e) {
+                        console.error('  Failed to clear database:', e.message);
+                    }
+                } else {
+                    console.log('  Key vừa nhập bị từ chối – giữ nguyên license đang dùng.');
                 }
 
                 return {
                     success: false,
                     error: friendlyError,
                     code: status,
-                    revoked: true
+                    httpStatus: status,
+                    revoked: isCurrentKey
                 };
             }
 
+            // Không kết nối được máy chủ bản quyền → 503 (không phải lỗi hệ thống 500)
+            const networkError = !error.response && !!error.request;
             return {
                 success: false,
                 error: friendlyError,
-                code: status === 500 ? 'INTERNAL_ERROR' : status
+                code: networkError ? 'NETWORK_ERROR' : (status === 500 ? 'INTERNAL_ERROR' : status),
+                httpStatus: networkError ? 503 : status
             };
         }
     }
@@ -446,8 +464,10 @@ class LicenseService {
      * @returns {Promise<boolean>}
      */
     async checkInternetConnection() {
+        // Kiểm tra tới CHÍNH máy chủ bản quyền (không dùng google.com: mạng sân thi đấu có thể chặn/chậm
+        // Google trong khi máy chủ bản quyền vẫn truy cập được). Có phản hồi HTTP bất kỳ = kết nối được.
         try {
-            await axios.get('https://www.google.com', { timeout: 3000 });
+            await axios.get(cloudConfig.getApiBase(), { timeout: 5000, validateStatus: () => true });
             return true;
         } catch (error) {
             return false;

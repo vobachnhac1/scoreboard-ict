@@ -285,6 +285,9 @@ class CompetitionMatchTeamController {
                 });
             }
             const result = await dbCompetitionMatchTeamService.saveResultTeam(match_id, scores, config_system, referrers);
+            if (!result) {
+                return res.status(404).json({ success: false, message: "Không tìm thấy đội/bài thi để lưu kết quả." });
+            }
             res.json({
                 success: true,
                 message: "Lưu kết quả thành công.",

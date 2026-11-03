@@ -60,6 +60,12 @@ class CompetitionController {
                     message: "Thiếu thông tin bắt buộc (sheet_name, data)."
                 });
             }
+            if (!Array.isArray(data) || !data.every((row) => Array.isArray(row))) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Dữ liệu nội dung không hợp lệ: data phải là danh sách các dòng (mảng 2 chiều)."
+                });
+            }
 
             // Kiểm tra sheet_name đã tồn tại chưa
             const exists = await dbCompetitionDKService.checkSheetNameExists(sheet_name);
@@ -201,6 +207,10 @@ class CompetitionController {
     async deleteCompetitionDK(req, res) {
         try {
             const { id } = req.params;
+            const existing = await dbCompetitionDKService.getCompetitionDKById(id);
+            if (!existing) {
+                return res.status(404).json({ success: false, message: "Không tìm thấy nội dung thi đấu." });
+            }
 
             // Xóa tất cả matches liên quan trước
             const dbCompetitionMatchService = require('../services/common/db_competition_match');

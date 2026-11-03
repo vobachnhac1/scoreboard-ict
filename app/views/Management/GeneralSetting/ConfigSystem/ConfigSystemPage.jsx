@@ -240,7 +240,9 @@ export default function ConfigSystem() {
       })
       .catch((error) => {
         console.error(t('config_system.error_save'), error);
-        setSubmitError(t('ui.config.save_failed', 'Lưu cấu hình thất bại. Vui lòng thử lại.'));
+        setSubmitError(
+          typeof error === 'string' && error ? error : t('ui.config.save_failed', 'Lưu cấu hình thất bại. Vui lòng thử lại.')
+        );
       });
   };
 

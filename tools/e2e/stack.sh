@@ -127,7 +127,7 @@ start_admin() {
   if port_busy "$ADMIN_PORT"; then c_warn "Cổng $ADMIN_PORT đã có tiến trình khác (có thể Vite đang chạy sẵn) – dùng luôn"; return; fi
   ( cd "$ADMIN_REPO"
     [ -d node_modules ] || { c_info "Cài thư viện trang quản trị…"; npm ci --no-audit --no-fund >/dev/null; }
-    VITE_API_URL="$BE_URL" VITE_SOCKET_URL="http://127.0.0.1:$BE_PORT" nohup npx vite --host 127.0.0.1 --port "$ADMIN_PORT" --strictPort > "$RUN/admin.log" 2>&1 & echo $! > "$RUN/admin.pid" )
+    VITE_API_URL="$BE_URL" VITE_SOCKET_URL="http://127.0.0.1:$BE_PORT" VITE_CUSTOMER_LOGIN_URL="http://127.0.0.1:$WEB_PORT/khach-hang/dang-nhap" nohup npx vite --host 127.0.0.1 --port "$ADMIN_PORT" --strictPort > "$RUN/admin.log" 2>&1 & echo $! > "$RUN/admin.pid" )
   wait_http "http://127.0.0.1:$ADMIN_PORT" 60 || { c_err "Vite không lên – xem $RUN/admin.log"; exit 1; }
   c_ok "Trang quản trị: http://127.0.0.1:$ADMIN_PORT/admin"
 }

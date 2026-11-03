@@ -766,13 +766,12 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
     await d.page.evaluate(() => { window.__e2eMark = 2; });
     await d.page.locator('section[aria-labelledby="sync-card-local"] input[type=file]').setInputFiles(f);
     await dialogText(d.page, /CẢNH BÁO/);
+    // Chờ thông báo (sống 5 giây) song song với cú bấm: dialogClick có thể đợi tới 10 giây
+    // khi app còn hộp thoại khác đang mở (vd. thông báo quản trị gửi từ suite trước) → bắt trễ thì toast đã biến mất.
+    const toastP = toastText(d.page, /Lỗi|không hợp lệ/i, 30000);
+    toastP.catch(() => {});
     await dialogClick(d.page, 'OK');
-    // Chập chờn khi chạy toàn bộ: thỉnh thoảng hộp cảnh báo vẫn còn sau cú bấm đầu → bấm lại 1 lần và ghi chú
-    if (/CẢNH BÁO/.test(await dialog(d.page).innerText().catch(() => ''))) {
-      c.note('Hộp cảnh báo vẫn mở sau lần bấm OK đầu – bấm lại');
-      await dialogClick(d.page, 'OK');
-    }
-    const msg = await toastText(d.page, /Lỗi|không hợp lệ/i, 30000);
+    const msg = await toastP;
     c.check(/không hợp lệ|không phải/i.test(msg), 'Thông báo: ' + msg);
     await sleep(5000);
     c.eq(d.app.process().exitCode, null, 'Tiến trình app đã thoát');

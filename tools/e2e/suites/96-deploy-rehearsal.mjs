@@ -485,10 +485,18 @@ export default defineSuite({ id: 'deploy-rehearsal', area: '95-deploy', title: '
       await p.fill('#login_password', 'Admin@12345');
       await p.click('button[type=submit]');
       await p.waitForURL(/\/admin\/dashboard/, { timeout: 15000 });
+      // Danh sách khách 10 dòng/trang, mới nhất trước – dữ liệu kiểm thử tích luỹ nên tìm theo tên thay vì trông vào trang 1
+      const findCustomer = async () => {
+        const q = p.locator('input[placeholder^="Tìm theo tên"]');
+        await q.waitFor({ timeout: 15000 });
+        await q.fill(S.C.org);
+        await q.press('Enter');
+        await p.waitForSelector(`text=${S.C.org}`, { timeout: 15000 });
+      };
       await p.goto(origin + '/admin/customers');
-      await p.waitForSelector(`text=${S.C.org}`, { timeout: 15000 });
+      await findCustomer();
       await p.reload();
-      await p.waitForSelector(`text=${S.C.org}`, { timeout: 15000 });
+      await findCustomer();
       c.check(new URL(p.url()).pathname === '/admin/customers', 'F5 /admin/customers bị chuyển trang: ' + p.url());
       // Cổng khách hàng trên cùng tên miền
       const w = await ctx.newPage();

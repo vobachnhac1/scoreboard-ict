@@ -17,7 +17,8 @@ DESKTOP_REPO="$(cd "$E2E_DIR/../.." && pwd)"
 DOCS="$(cd "$DESKTOP_REPO/.." && pwd)"
 BE_REPO="${BE_REPO:-$DOCS/2026-quanly-banquyen-be}"
 ADMIN_REPO="${ADMIN_REPO:-$DOCS/2026-quanly-banquyen-admin}"
-WEB_REPO="${WEB_REPO:-$DOCS/2026-digisports-web}"
+# Web khách hàng / trang chủ: repo 2026-quanly-khachhang (tên cũ: 2026-digisports-web)
+if [ -z "${WEB_REPO:-}" ]; then WEB_REPO="$DOCS/2026-quanly-khachhang"; [ -d "$WEB_REPO" ] || WEB_REPO="$DOCS/2026-digisports-web"; fi
 RUN="$E2E_DIR/.run"; mkdir -p "$RUN"
 
 PG_NAME="${PG_NAME:-sb-e2e-pg}";       PG_PORT="${PG_PORT:-5441}"; PG_DB="${PG_DB:-license_e2e}"

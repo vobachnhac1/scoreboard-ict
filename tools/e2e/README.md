@@ -6,7 +6,7 @@ Mọi thứ chạy trên máy bạn (Docker + Node), **không đụng máy chủ
 
 ## Cần có
 - Docker, Node 20+.
-- Các repo đặt cạnh nhau: `scoreboard-ict`, `2026-quanly-banquyen-be`, `2026-quanly-banquyen-admin`, `2026-digisports-web`. Nếu để chỗ khác thì đặt `BE_REPO` / `ADMIN_REPO` / `WEB_REPO`.
+- Các repo đặt cạnh nhau: `scoreboard-ict`, `2026-quanly-banquyen-be`, `2026-quanly-banquyen-admin`, `2026-quanly-khachhang` (web khách hàng, tên cũ `2026-digisports-web`). Nếu để chỗ khác thì đặt `BE_REPO` / `ADMIN_REPO` / `WEB_REPO`.
 - `scoreboard-ict` đã `npm install` và better-sqlite3 đã build cho Electron.
 
 ## Dùng nhanh
@@ -43,7 +43,7 @@ Các suite có trong `suites/`:
 - `smoke`: môi trường.
 - `backend`: bản quyền, khách hàng, sao lưu MinIO, cổng khách hàng, phân quyền.
 - `web`: giao diện trang quản trị (và cổng cũ còn trong app quản trị), trình duyệt headless.
-- `web-customer`: trang chủ + cổng khách hàng ở web riêng (`2026-digisports-web`), trình duyệt headless.
+- `web-customer`: trang chủ + cổng khách hàng ở web riêng (`2026-quanly-khachhang`), trình duyệt headless.
 - Các suite desktop: chuẩn bị giải, chấm điểm qua giả lập giám định, license desktop, sao lưu/khôi phục, đồng bộ LAN, điện thoại dùng chung.
 
 ## Cách hoạt động

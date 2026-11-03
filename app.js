@@ -30,6 +30,8 @@ const cloudRoutes = require('./server/routes/cloud.routes');
 
 // Gói Giải trực tuyến (nhập từ file USB) có thể lớn hơn giới hạn mặc định 100 KB
 app.use('/api/cloud/events', bodyParser.json({ limit: '50mb' }));
+// Đồng bộ LAN: mỗi phần gửi tối đa 100 bản ghi "Danh sách tổng" (cả sheet Excel) → vượt xa 100 KB mặc định (HTTP 413)
+app.use('/api/sync', bodyParser.json({ limit: '50mb' }));
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: false }));
 app.use(express.static(path.join(__dirname, 'public')));

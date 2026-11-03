@@ -442,7 +442,12 @@ class SyncService {
             }
 
             try {
-                const data = this.db.prepare(`SELECT * FROM ${table}`).all();
+                // Đội Quyền/Võ nhạc: kèm tên sheet/file của nội dung để máy nhận tìm đúng nội dung của CHÍNH NÓ
+                // (competition_dk_id là id trên máy gửi, khác id trên máy nhận).
+                const data = table === 'competition_match_team'
+                    ? this.db.prepare(`SELECT t.*, d.sheet_name AS _dk_sheet_name, d.file_name AS _dk_file_name
+                        FROM competition_match_team t LEFT JOIN competition_dk d ON d.id = t.competition_dk_id`).all()
+                    : this.db.prepare(`SELECT * FROM ${table}`).all();
                 exportData[table] = data;
             } catch (error) {
                 console.error(`Error exporting ${table}:`, error);
@@ -1649,6 +1654,36 @@ class SyncService {
                                     }
                                 }
                                 results.updated++;
+                            } else if (table_name === 'competition_match_team') {
+                                // === Đội/bài Quyền – Võ nhạc: chỉ cập nhật KẾT QUẢ cho đội đã có trên máy này.
+                                // Danh sách đội được dựng khi áp dụng "Danh sách tổng" (competition_dk); chèn thẳng bản ghi
+                                // với competition_dk_id của máy gửi sẽ lỗi khoá ngoại hoặc gắn nhầm nội dung / nhân đôi đội.
+                                if (action === 'skip') { results.skipped++; }
+                                else {
+                                    const sheet = record_data._dk_sheet_name;
+                                    const dkLocal = sheet != null
+                                        ? this.db.prepare('SELECT id FROM competition_dk WHERE sheet_name = ? AND file_name IS ? ORDER BY id DESC LIMIT 1').get(sheet, record_data._dk_file_name ?? null)
+                                        : null;
+                                    if (!dkLocal) {
+                                        throw new Error(`Chưa có nội dung "${sheet ?? record_data.competition_dk_id}" trên máy này – hãy gửi/áp dụng "Danh sách tổng" trước`);
+                                    }
+                                    // match_no có thể lưu "1" hoặc "1.0" tuỳ đường tạo → so khớp theo giá trị
+                                    const normNo = (v) => { const x = String(v ?? '').trim(); return /^-?\d+(\.\d+)?$/.test(x) ? String(Number(x)) : x; };
+                                    const local = action === 'update' && mapping_to_id
+                                        ? { id: mapping_to_id }
+                                        : this.db.prepare('SELECT id, match_no FROM competition_match_team WHERE competition_dk_id = ? ORDER BY id').all(dkLocal.id)
+                                            .find((x) => normNo(x.match_no) === normNo(record_data.match_no));
+                                    if (!local) {
+                                        throw new Error(`Không thấy đội/VĐV số ${record_data.match_no} của nội dung "${sheet}" trên máy này`);
+                                    }
+                                    const cols = ['match_status', 'scores', 'config_system', 'referrers', 'team_name', 'match_name']
+                                        .filter((c) => dbColumns.includes(c) && c in record_data);
+                                    if (cols.length) {
+                                        this.db.prepare(`UPDATE competition_match_team SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`)
+                                            .run(...cols.map((c) => record_data[c]), local.id);
+                                    }
+                                    results.updated++;
+                                }
                             } else {
                                 // === TH3: Khác (xử lý sau)
                                 const allColumns = Object.keys(record_data);

@@ -31,7 +31,8 @@ export default function HistoryView({ row, exportToExcelRef, showError }) {
       const blueUnit = row.data[7] || "";
       const redScore = latestHistoryItem?.red_score || 0;
       const blueScore = latestHistoryItem?.blue_score || 0;
-      const winner = matchInfo?.winner || row.winner;
+      // Người thắng lưu chữ thường ("red"/"blue") → so sánh không phân biệt hoa thường
+      const winner = String(matchInfo?.winner || row.winner || "").toUpperCase();
 
       const wb = XLSX.utils.book_new();
 
@@ -100,16 +101,22 @@ export default function HistoryView({ row, exportToExcelRef, showError }) {
             t("competition_detail.modals.action_type"),
             t("competition_detail.round_history.team"),
             t("competition_detail.result_form.score_label"),
+            t("competition_detail.round_history.description"),
           ],
         ];
         allLogs.forEach((log, index) => {
+          // Nhật ký do bảng điểm ghi: { time, round, actionType, team: 'red'|'blue', description, redScore, blueScore }
+          // (bản cũ: action / side) – đọc cả hai để không lỗi khi xuất.
+          const type = String(log.actionType || log.action || "");
+          const side = String(log.team || log.side || "").toUpperCase();
           logData.push([
             index + 1,
-            log.timestamp || "",
+            log.time || log.timestamp || "",
             log.round || "",
-            getActionTypeLabel(log.action?.toLowerCase(), t) || log.action,
-            log.side === "RED" ? t("competition_detail.round_history.red") : log.side === "BLUE" ? t("competition_detail.round_history.blue") : "",
+            type ? getActionTypeLabel(type.toLowerCase(), t) : "",
+            side === "RED" ? t("competition_detail.round_history.red") : side === "BLUE" ? t("competition_detail.round_history.blue") : "",
             `${log.redScore || 0} - ${log.blueScore || 0}`,
+            log.description || "",
           ]);
         });
         XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(logData), "Lịch sử chi tiết");

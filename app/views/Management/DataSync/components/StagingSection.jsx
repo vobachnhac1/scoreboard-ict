@@ -262,6 +262,13 @@ const StagingSection = ({
                               </div>
                             ) : matchedLocal ? (
                               <div>
+                                <p role="alert" className="mb-2 flex items-start gap-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-xs font-semibold text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                                  <ExclamationTriangleIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                  {t("ui.sync.update_overwrite_warning", {
+                                    id: matchedLocal.id,
+                                    defaultValue: "Bản ghi ID {{id}} trên máy này sẽ bị THAY bằng dữ liệu nhận (kể cả danh sách trận/đội). Thay đổi chưa gửi đi của máy này sẽ mất.",
+                                  })}
+                                </p>
                                 <dl className="space-y-1.5">
                                   {keys.map((k) => {
                                     const isDiff = String(matchedLocal[k] ?? "") !== String(incomingData[k] ?? "");

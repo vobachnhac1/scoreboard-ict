@@ -277,6 +277,41 @@ class DBCompetitionMatchTeamService {
         });
     }
 
+    /**
+     * Xoá 1 đội/VĐV KÈM các dòng của nó trong sheet (competition_dk.data) và dồn row_index của các đội phía sau
+     * – trong 1 transaction. Số dòng của đội = từ row_index của nó tới row_index của đội kế tiếp (hoặc hết sheet),
+     * đúng với mọi định dạng (DOL 1 dòng, SOL/TUV 2, DAL/VON theo số người).
+     * Trả { changes, removedRows } (changes = 0 nếu không có đội).
+     */
+    deleteTeamWithSheetRows(id) {
+        const raw = this.db.getRawDB();
+        const run = raw.transaction(() => {
+            const team = raw.prepare('SELECT id, competition_dk_id, row_index FROM competition_match_team WHERE id = ?').get(id);
+            if (!team) return { changes: 0, removedRows: 0 };
+            let removedRows = 0;
+            const start = Number(team.row_index);
+            const dk = raw.prepare('SELECT id, data FROM competition_dk WHERE id = ?').get(team.competition_dk_id);
+            if (dk && Number.isInteger(start) && start >= 0) {
+                let rows = [];
+                try { rows = typeof dk.data === 'string' ? JSON.parse(dk.data) : dk.data; } catch { rows = []; }
+                if (Array.isArray(rows) && rows.length > 1 + start) {
+                    const next = raw.prepare('SELECT MIN(row_index) AS n FROM competition_match_team WHERE competition_dk_id = ? AND row_index > ? AND id <> ?')
+                        .get(team.competition_dk_id, start, team.id)?.n;
+                    const end = next != null ? Number(next) : rows.length - 1;
+                    removedRows = Math.max(1, end - start);
+                    rows.splice(1 + start, removedRows);
+                    raw.prepare('UPDATE competition_dk SET data = ? WHERE id = ?').run(JSON.stringify(rows), dk.id);
+                    raw.prepare('UPDATE competition_match_team SET row_index = row_index - ? WHERE competition_dk_id = ? AND row_index > ? AND id <> ?')
+                        .run(removedRows, team.competition_dk_id, start, team.id);
+                }
+            }
+            raw.prepare('DELETE FROM competition_match_team_athlete WHERE team_id = ?').run(team.id);
+            const info = raw.prepare('DELETE FROM competition_match_team WHERE id = ?').run(team.id);
+            return { changes: info.changes, removedRows };
+        });
+        return run();
+    }
+
     // Xóa tất cả teams theo competition_dk_id
     deleteTeamsByCompetitionDKId(competition_dk_id) {
         return new Promise((resolve, reject) => {

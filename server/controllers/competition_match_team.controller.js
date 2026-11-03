@@ -257,6 +257,20 @@ class CompetitionMatchTeamController {
         }
     }
 
+    // DELETE /api/competition-match-team/:id/with-rows - Xoá đội + các dòng của đội trong sheet, dồn row_index đội sau
+    async deleteTeamWithRows(req, res) {
+        try {
+            const result = dbCompetitionMatchTeamService.deleteTeamWithSheetRows(req.params.id);
+            if (!result.changes) {
+                return res.status(404).json({ success: false, message: "Không tìm thấy đội/VĐV cần xoá." });
+            }
+            res.json({ success: true, message: "Xóa thành công.", data: result });
+        } catch (error) {
+            console.error('Error deleteTeamWithRows:', error);
+            res.status(500).json({ success: false, message: "Hệ thống xử lý lỗi.", error: error.message });
+        }
+    }
+
     // DELETE /api/competition-match-team/by-dk/:competition_dk_id - Xóa tất cả teams
     async deleteTeamsByCompetitionDKId(req, res) {
         try {

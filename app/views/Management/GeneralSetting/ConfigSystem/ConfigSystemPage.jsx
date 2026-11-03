@@ -7,6 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import axios from 'axios';
+import { message } from 'antd';
 import { ArrowPathIcon, MagnifyingGlassIcon } from '@heroicons/react/24/outline';
 import { useAppDispatch, useAppSelector } from '../../../../config/redux/store';
 import { fetchConfigSystem, updateConfigSystem } from '../../../../config/redux/controller/configSystemSlice';
@@ -38,6 +39,21 @@ const parseStoreConfig = (value) => {
   if (Array.isArray(value)) return value;
   if (typeof value === 'string') return value.split(',').map((s) => s.trim()).filter(Boolean);
   return [];
+};
+
+// Khoảng hợp lệ của các ô số – GIỐNG ràng buộc server (server/controllers/admin.controller.js CONFIG_RULES)
+// để báo lỗi ngay dưới ô thay vì gửi lên rồi mới bị từ chối.
+const NUMBER_RULES = {
+  thoi_gian_tinh_diem: { int: true, min: 100, max: 10000 },
+  thoi_gian_thi_dau: { min: 0 },
+  thoi_gian_nghi: { min: 0 },
+  thoi_gian_hiep_phu: { min: 0 },
+  thoi_gian_y_te: { min: 0 },
+  khoang_diem_tuyet_toi: { min: 0 },
+  diem_don_chan: {},
+  diem_nga: {},
+  diem_bien_tru: {},
+  diem_bien_cong: {},
 };
 
 // So sánh giá trị "lỏng" (input trả về chuỗi, server trả về số)
@@ -86,9 +102,20 @@ export default function ConfigSystem() {
   }, [dispatch]);
 
   const initialPresetApplied = useRef(false);
+  const lastResetData = useRef(null);
 
   useEffect(() => {
-    if (data) {
+    if (!data) return;
+    // Chỉ nạp lại form khi DỮ LIỆU cấu hình đổi (mở màn / lưu / tải lại). Trạng thái license được làm mới
+    // định kỳ (features là object mới) KHÔNG được xoá những gì người dùng đang nhập dở.
+    if (lastResetData.current === data) {
+      if (features?.forced_keyboard_mode && getValues('keyboard_mode') !== features.forced_keyboard_mode) {
+        setValue('keyboard_mode', features.forced_keyboard_mode);
+      }
+      return;
+    }
+    lastResetData.current = data;
+    {
       // Nếu server không có keyboard_mode → mặc định
       const mergedData = { keyboard_mode: 'default', ...data };
       // Online Server ép cứng keyboard_mode
@@ -236,6 +263,7 @@ export default function ConfigSystem() {
     dispatch(updateConfigSystem(formData))
       .unwrap()
       .then(() => {
+        message.success(t('ui.config.saved', 'Đã lưu cấu hình.'));
         dispatch(fetchConfigSystem());
       })
       .catch((error) => {
@@ -249,9 +277,13 @@ export default function ConfigSystem() {
   // Trường bắt buộc bị trống → báo & cuộn tới ô lỗi đầu tiên
   const onInvalid = (errs) => {
     const first = Object.keys(errs || {})[0];
-    setSubmitError(
-      t('ui.config.invalid', { defaultValue: 'Còn {{count}} ô bắt buộc chưa nhập.', count: Object.keys(errs || {}).length })
-    );
+    const list = Object.values(errs || {});
+    const missing = list.filter((e) => e?.type === 'required').length;
+    const invalid = list.length - missing;
+    const parts = [];
+    if (missing) parts.push(t('ui.config.invalid', { defaultValue: 'Còn {{count}} ô bắt buộc chưa nhập.', count: missing }));
+    if (invalid) parts.push(t('ui.config.invalid_values', { defaultValue: '{{count}} ô có giá trị không hợp lệ.', count: invalid }));
+    setSubmitError(parts.join(' '));
     if (first) {
       setQuery('');
       setTimeout(() => {
@@ -313,7 +345,27 @@ export default function ConfigSystem() {
   };
 
   /* ---------------- Render helpers ---------------- */
-  const requiredRule = (label) => ({ required: `${label} ${t('config_system.required')}` });
+  const requiredRule = (label, name) => {
+    const rule = { required: `${label} ${t('config_system.required')}` };
+    const num = NUMBER_RULES[name];
+    if (num) {
+      rule.validate = (raw) => {
+        if (raw === '' || raw == null) return true; // để "required" báo
+        const n = Number(raw);
+        const bad = !Number.isFinite(n) || (num.int && !Number.isInteger(n))
+          || (num.min !== undefined && n < num.min) || (num.max !== undefined && n > num.max);
+        if (!bad) return true;
+        const range = num.min !== undefined && num.max !== undefined ? `${num.min}–${num.max}`
+          : num.min !== undefined ? `≥ ${num.min}` : '';
+        return t('ui.config.invalid_number', {
+          defaultValue: '{{label}} không hợp lệ{{range}}',
+          label,
+          range: range ? ` (${range})` : '',
+        });
+      };
+    }
+    return rule;
+  };
 
   const renderUnitInput = (sectionId, f, type = 'number') => {
     const locked = disabledFields.includes(f.name);
@@ -330,7 +382,7 @@ export default function ConfigSystem() {
         lockText={lockText}
         error={errors[f.name]?.message}
         hidden={itemHidden(sectionId, f.label)}
-        inputProps={register(f.name, requiredRule(f.label))}
+        inputProps={register(f.name, requiredRule(f.label, f.name))}
       />
     );
   };

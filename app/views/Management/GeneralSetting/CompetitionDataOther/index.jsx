@@ -276,50 +276,12 @@ export default function CompetitionDataOther() {
     }
   };
 
-  // Xử lý xóa - Format DOL/SOL/TUV/DAL
+  // Xử lý xóa 1 đội/VĐV (mọi định dạng DOL/SOL/TUV/DAL/VON): server xoá đội + các dòng của đội trong sheet
+  // và dồn row_index các đội phía sau trong 1 giao dịch (trước đây lọc sheet theo row_index cũ → xoá lần 2 lệch dòng).
   const handleDelete = async () => {
     try {
       const teamToDelete = openActions.row;
-      const match_type = teamToDelete.match_type;
-      const match_id = teamToDelete.match_id;
-      const row_index = Number(teamToDelete.row_index) + 1;
-      if (match_type == "SOL" || match_type == "TUV") {
-        // xoá dữ liệu 2 rows liên tục
-        const updated = sheetData?.data.filter((row, index) => index !== row_index && index !== row_index + 1);
-        await axios.put(`http://localhost:6789/api/competition-dk/${id}`, {
-          sheet_name: sheetData.sheet_name,
-          file_name: sheetData.file_name,
-          data: updated,
-        });
-      } else if (match_type == "DOL") {
-        // xoá dữ liệu 1 rows
-        const updated = sheetData?.data.filter((row, index) => index !== row_index);
-        await axios.put(`http://localhost:6789/api/competition-dk/${id}`, {
-          sheet_name: sheetData.sheet_name,
-          file_name: sheetData.file_name,
-          data: updated,
-        });
-      } else if (match_type == "DAL") {
-        // xoá dữ liệu 4 rows liên tục
-        const updated = sheetData?.data.filter(
-          (row, index) =>
-            index !== row_index && index !== row_index + 1 && index !== row_index + 2 && index !== row_index + 3
-        );
-        await axios.put(`http://localhost:6789/api/competition-dk/${id}`, {
-          sheet_name: sheetData.sheet_name,
-          file_name: sheetData.file_name,
-          data: updated,
-        });
-      } else if (match_type == "VON") {
-        // xoá dữ liệu
-      }
-
-      // gọi lại dữ liệu
-      await fetchData();
-
-      // xoá competition-match-team theo id
-      await axios.delete(`http://localhost:6789/api/competition-match-team/${match_id}`);
-
+      await axios.delete(`http://localhost:6789/api/competition-match-team/${teamToDelete.match_id}/with-rows`);
       await fetchData();
       setOpenActions({ ...openActions, isOpen: false });
       showSuccess(t("competition_data_other.delete_success"));

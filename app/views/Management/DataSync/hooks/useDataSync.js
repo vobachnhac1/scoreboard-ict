@@ -366,9 +366,16 @@ export const useDataSync = () => {
 
   // ========== NETWORK ==========
 
+  // Nhận "IP", "IP:cổng" (máy chạy cổng khác 6789 – DESKTOP_PORT) hoặc mã băm IP
   const resolveIP = (input) => {
     const trimmed = input.trim();
     const ipPattern = /^(\d{1,3}\.){3}\d{1,3}$/;
+    const withPort = trimmed.match(/^((?:\d{1,3}\.){3}\d{1,3}):(\d{1,5})$/);
+    if (withPort) {
+      const port = Number(withPort[2]);
+      if (port < 1 || port > 65535) return { ip: null, wasEncoded: false };
+      return { ip: withPort[1], port, wasEncoded: false };
+    }
     if (ipPattern.test(trimmed)) return { ip: trimmed, wasEncoded: false };
     const decoded = IpMasker.decodeIP(trimmed);
     if (decoded) return { ip: decoded, wasEncoded: true };
@@ -382,22 +389,22 @@ export const useDataSync = () => {
     }
     try {
       setLoading(true);
-      const { ip: resolvedIP, wasEncoded } = resolveIP(manualServerIP);
+      const { ip: resolvedIP, port: resolvedPort, wasEncoded } = resolveIP(manualServerIP);
       if (!resolvedIP) {
         showAlert(t("data_sync.invalid_address_alert"), { title: t("data_sync.invalid_address") });
         return;
       }
-      const targetURL = `http://${resolvedIP}:6789`;
+      const targetURL = `http://${resolvedIP}:${resolvedPort || 6789}`;
       const res = await axios.get(`${targetURL}/api/sync/local-ip`, { timeout: 5000 });
       if (res.data.success) {
         setIsManualConnected(true);
         setManualServerInfo({
-          ip: resolvedIP,
+          ip: resolvedPort ? `${resolvedIP}:${resolvedPort}` : resolvedIP,
           url: targetURL,
           encodedIP: IpMasker.encodeIP(resolvedIP),
           remoteIP: res.data.data.ip,
         });
-        const label = wasEncoded ? t("data_sync.hash_code_label", { hash: manualServerIP.trim().substring(0, 16) }) : `IP: ${resolvedIP}`;
+        const label = wasEncoded ? t("data_sync.hash_code_label", { hash: manualServerIP.trim().substring(0, 16) }) : `IP: ${resolvedPort ? `${resolvedIP}:${resolvedPort}` : resolvedIP}`;
         showSuccess(t("data_sync.connect_success_msg", { label }), { title: t("data_sync.connect_success") });
       }
     } catch (error) {
@@ -457,6 +464,8 @@ export const useDataSync = () => {
       const res = await axios.get(`${API}/export?tables=${allTableNames.join(",")}`);
       if (!res.data.success) throw new Error("Export failed");
       const exportData = res.data.data;
+      // MỘT phiên cho cả lần gửi: máy nhận áp dụng theo thứ tự bảng (Danh sách tổng trước, đội Quyền sau)
+      const sessionId = `sync_full_${Date.now()}_${IpMasker.mask(localIP, "hash", 999, "sync")?.display}`;
 
       for (const table of allTableNames) {
         let tableData = exportData[table];
@@ -467,7 +476,6 @@ export const useDataSync = () => {
         for (let i = 0; i < tableData.length; i += chunkSize) chunks.push(tableData.slice(i, i + chunkSize));
 
         for (let i = 0; i < chunks.length; i++) {
-          const sessionId = `sync_full_${Date.now()}_${IpMasker.mask(localIP, "hash", 999, "sync")?.display}`;
           await axios.post(`${manualServerInfo.url}/api/sync/import-staging`, {
             table,
             data: chunks[i],
@@ -504,6 +512,7 @@ export const useDataSync = () => {
       const res = await axios.get(`${API}/export?tables=${selectedTables.join(",")}`);
       if (!res.data.success) throw new Error("Export failed");
       const exportData = res.data.data;
+      const sessionId = `sync_${Date.now()}_${IpMasker.mask(localIP, "hash", 999, "sync")?.display}`;
 
       for (const table of selectedTables) {
         let tableData = exportData[table];
@@ -515,7 +524,6 @@ export const useDataSync = () => {
         const chunks = [];
         for (let i = 0; i < tableData.length; i += chunkSize) chunks.push(tableData.slice(i, i + chunkSize));
         for (let i = 0; i < chunks.length; i++) {
-          const sessionId = `sync_${Date.now()}_${IpMasker.mask(localIP, "hash", 999, "sync")?.display}`;
           await axios.post(`${manualServerInfo.url}/api/sync/import-staging`, { table, data: chunks[i], session_id: sessionId, source_ip: localIP }, { timeout: 30000 });
           setSyncProgress((prev) => ({ ...prev, [table]: { current: i + 1, total: chunks.length, percentage: Math.round(((i + 1) / chunks.length) * 100) } }));
           await new Promise((r) => setTimeout(r, 100));
@@ -831,7 +839,10 @@ export const useDataSync = () => {
       }
       const res = await axios.post(`${API}/staging/${activeSession.session_id}/apply`);
       if (res.data.success) {
-        showSuccess(t("data_sync.apply_success_msg", { count: res.data.data?.applied || 0 }), { title: t("data_sync.apply_success") });
+        // Server trả { inserted, updated, skipped, errors } (không có "applied")
+        const r = res.data.data || {};
+        const count = r.applied ?? (Number(r.inserted) || 0) + (Number(r.updated) || 0);
+        showSuccess(t("data_sync.apply_success_msg", { count }), { title: t("data_sync.apply_success") });
         await loadStagingSessions();
         handleCloseReview();
       }

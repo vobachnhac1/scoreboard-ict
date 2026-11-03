@@ -790,82 +790,38 @@ InitSocket = async (io) => {
             const size1 = scoreSets[1].size; // điểm hệ 1
             const size2 = scoreSets[2].size; // điểm hệ 2
             const size3 = scoreSets[3].size; // điểm hệ 3
-            const totalReferees = size1 + size2 + size3;
+            // Đa số: 2/3 giám định hoặc 3/5 giám định
+            const majority = soGiamDinh == 3 ? 2 : soGiamDinh == 5 ? 3 : null;
 
-            console.log(` Tính điểm: size1=${size1}, size2=${size2}, size3=${size3}, soGiamDinh=${soGiamDinh}, totalReferees=${totalReferees}`);
+            console.log(` Tính điểm: size1=${size1}, size2=${size2}, size3=${size3}, soGiamDinh=${soGiamDinh}`);
+            if (!majority) {
+                console.log(` Số giám định ${soGiamDinh} không hỗ trợ tính điểm Đối kháng (chỉ 3 hoặc 5)`);
+                return { point: 0, rowIndex: -1 };
+            }
 
-            if (soGiamDinh == 3) {
-                // Logic cơ bản: >= 2 giám định đồng ý
-                if (size1 >= 2) {
-                    finalScore = 1;
-                    finalRowIndex = 0; // vàng
-                    console.log(` Đạt đa số: +1 điểm (row vàng)`);
-                } else if (size2 >= 2) {
-                    finalScore = 2;
-                    finalRowIndex = 1; // xanh lá
-                    console.log(` Đạt đa số: +2 điểm (row xanh lá)`);
-                } else if (size3 >= 2) {
-                    finalScore = 3;
-                    finalRowIndex = 2; // đỏ
-                    console.log(` Đạt đa số: +3 điểm (row đỏ)`);
+            // 1. Đa số cùng một mức điểm
+            for (const level of [1, 2, 3]) {
+                if (scoreSets[level].size >= majority) {
+                    finalScore = level;
+                    finalRowIndex = level - 1;
+                    console.log(` Đạt đa số: +${level} điểm`);
+                    break;
                 }
-                // Logic điểm thấp: Chỉ áp dụng khi size1 = 1 VÀ size2 = 1
-                if (cauHinhLayDiemThap && finalScore === 0) {
-                    // 1 GĐ cho điểm hệ 1 + 1 GĐ cho điểm hệ 2 → lấy điểm hệ 1 (điểm thấp)
-                    if (size1 == 1 && size2 == 1) {
-                        //  KIỂM TRA: scoreSets[1] và scoreSets[2] phải có socket_id KHÁC NHAU
-                        const socket1 = Array.from(scoreSets[1])[0]; // socket_id của điểm hệ 1
-                        const socket2 = Array.from(scoreSets[2])[0]; // socket_id của điểm hệ 2
+            }
 
-                        if (socket1 !== socket2) {
-                            // 2 socket_id khác nhau → OK, tính điểm thấp
-                            finalScore = 1;
-                            finalRowIndex = 0; // vàng
-                            console.log(` Điểm thấp: +1 điểm (row vàng) - size1=1, size2=1, socket khác nhau`);
-                        } else {
-                            // Cùng socket_id → KHÔNG tính điểm
-                            console.log(` Điểm thấp: Không tính - scoreSets[1] và scoreSets[2] có cùng socket_id`);
-                        }
-                    }
-                }
-            } else if (soGiamDinh == 5) {
-                // Logic cơ bản: >= 3 giám định đồng ý
-                if (size1 >= 3) {
-                    finalScore = 1;
-                    finalRowIndex = 0; // vàng
-                    console.log(` Đạt đa số: +1 điểm (row vàng)`);
-                } else if (size2 >= 3) {
-                    finalScore = 2;
-                    finalRowIndex = 1; // xanh lá
-                    console.log(` Đạt đa số: +2 điểm (row xanh lá)`);
-                } else if (size3 >= 3) {
-                    finalScore = 3;
-                    finalRowIndex = 2; // đỏ
-                    console.log(` Đạt đa số: +3 điểm (row đỏ)`);
-                }
-                // Logic điểm thấp: Chỉ áp dụng khi size1 = 1 VÀ size2 = 1 VÀ totalReferees >= 3
-                if (cauHinhLayDiemThap && finalScore === 0) {
-                    //  KIỂM TRA: Với 5 GĐ, cần ít nhất 3 GĐ gửi điểm
-                    if (totalReferees < 3) {
-                        console.log(` Điểm thấp (5 GĐ): Không đủ giám định - totalReferees=${totalReferees} < 3`);
-                    } else if (size1 >= 1 && size2 >= 1) {
-                        //  KIỂM TRA: Loại bỏ socket trùng lặp giữa scoreSets[1] và scoreSets[2]
-                        const socket1 = Array.from(scoreSets[1]); // array socket_id của điểm hệ 1
-                        const socket2 = Array.from(scoreSets[2]); // array socket_id của điểm hệ 2
-
-                        // Loại bỏ các socket trong socket2 nếu đã tồn tại trong socket1
-                        const socket2Filtered = socket2.filter(s => !socket1.includes(s));
-                        // Tính tổng số socket sau khi loại bỏ trùng lặp
-                        const totalUniqueReferees = socket1.length + socket2Filtered.length;
-                        console.log(`🔍 Kiểm tra socket: socket1=${socket1.length}, socket2=${socket2.length}, socket2_filtered=${socket2Filtered.length}, total_unique=${totalUniqueReferees}`);
-                        // Nếu tổng số socket unique >= 3 → tính điểm thấp
-                        if (totalUniqueReferees >= 3) {
-                            finalScore = 1;
-                            finalRowIndex = 0; // vàng
-                            console.log(` Điểm thấp (5 GĐ): +1 điểm - socket1=${socket1.length}, socket2_filtered=${socket2Filtered.length}, total_unique=${totalUniqueReferees} >= 3`);
-                        } else {
-                            console.log(` Điểm thấp (5 GĐ): Không đủ socket unique - total_unique=${totalUniqueReferees} < 3`);
-                        }
+            // 2. Lấy điểm thấp: giám định chấm mức cao được coi là đồng ý cả các mức thấp hơn.
+            //    Lấy mức cao nhất mà số giám định (khác nhau) chấm từ mức đó trở lên đạt đa số.
+            //    3 GĐ: (1,2)→1, (2,3)→2, (1,3)→1 · 5 GĐ: (1,2,3)→1, (1,1,2)→1, (2,2,3)→2
+            //    Mỗi giám định chỉ đếm 1 lần (1 GĐ bấm 1 rồi 2 không thành 2 giám định).
+            if (cauHinhLayDiemThap && finalScore === 0) {
+                for (const level of [3, 2, 1]) {
+                    const judges = new Set();
+                    for (let lv = level; lv <= 3; lv++) scoreSets[lv].forEach((id) => judges.add(id));
+                    if (judges.size >= majority) {
+                        finalScore = level;
+                        finalRowIndex = level - 1;
+                        console.log(` Điểm thấp: +${level} điểm (${judges.size} GĐ chấm từ mức ${level} trở lên)`);
+                        break;
                     }
                 }
             }

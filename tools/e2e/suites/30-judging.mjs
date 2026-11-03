@@ -384,6 +384,15 @@ export default defineSuite({ id: 'judging', area: '30-connect', title: 'Kết n�
   });
 
   t.test({
+    id: 'DK-08B', area: '40-dk', title: 'Lấy điểm thấp (3 GĐ): 1 GĐ cho 1, 1 GĐ khác cho 3 → +1', kind: 'happy', priority: 'P2',
+    steps: ['cau_hinh_doi_khang_diem_thap=1', 'GĐ1 SCORE_RED 1, GĐ3 SCORE_RED 3'],
+    expected: 'SCORE_RESULT {team:"red", point:1} – quy tắc: GĐ chấm mức cao cũng công nhận các mức thấp hơn, lấy mức cao nhất mà đa số cùng đạt',
+  }, async (c) => {
+    const rs = await results(() => press([[J[1], R, 1], [J[3], R, 3]]));
+    c.eq(fmt(rs), fmt([{ team: 'red', point: 1 }]), 'SCORE_RESULT');
+  });
+
+  t.test({
     id: 'DK-09', area: '40-dk', title: 'Tắt "lấy điểm thấp" trong cấu hình → 1 GĐ cho 1 + 1 GĐ cho 2 không được điểm', kind: 'error', priority: 'P1',
     steps: ['Cấu hình hệ thống: cau_hinh_doi_khang_diem_thap=0, giám định gửi GET_CONFIG để server nạp lại', 'GĐ1 SCORE_RED 1, GĐ2 SCORE_RED 2'],
     expected: 'Không có SCORE_RESULT',

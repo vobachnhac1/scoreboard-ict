@@ -3676,4 +3676,29 @@ const BangDiemDoiKhang = () => {
   );
 };
 
-export default BangDiemDoiKhang;
+/**
+ * Bảng điểm chỉ mở được khi đi từ một trận (location.state.matchData). Mở thẳng URL / tải lại trang
+ * → báo chưa chọn trận và cho quay lại, thay vì lỗi trắng màn hình.
+ */
+function BangDiemDoiKhangGuard(props) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { t } = useTranslation();
+  if (!location.state?.matchData?.config_system) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-gray-900 text-white p-6 text-center">
+        <p className="text-lg" data-testid="scoreboard-no-match">{t("scoreboard.doikhang.no_match_selected")}</p>
+        <button
+          type="button"
+          className="px-4 py-2 rounded bg-blue-600 hover:bg-blue-700"
+          onClick={() => navigate(location.state?.returnUrl || "/management/competition-data")}
+        >
+          {t("common.back")}
+        </button>
+      </div>
+    );
+  }
+  return <BangDiemDoiKhang {...props} />;
+}
+
+export default BangDiemDoiKhangGuard;

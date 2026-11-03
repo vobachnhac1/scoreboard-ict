@@ -49,6 +49,44 @@ function getStandardByePriority(numPairs, position) {
     return seq;
 }
 
+const isExplicitSeed = (a) => a.seed !== null && a.seed !== undefined && !isNaN(a.seed);
+
+/**
+ * Bố cục vòng 1 cho n VĐV (đã sắp: nSeeded VĐV có hạt giống đứng đầu theo thứ tự hạt giống).
+ * Trả về mảng cặp theo thứ tự trên sơ đồ: [i] = VĐV i được BYE, [i, j] = VĐV i gặp VĐV j (i, j là chỉ số trong danh sách đã sắp).
+ *  - Cặp nhận BYE chọn theo getStandardByePriority (như trước).
+ *  - Hạt giống r đặt tại vị trí của r trong generateBracketOrder(S) (BYE dồn cho hạt giống 1..số BYE; 1 và 2 khác nhánh).
+ *  - VĐV không hạt giống lấp các ô còn trống theo thứ tự → khi không có hạt giống, kết quả y như cách xếp tuần tự cũ.
+ * Backend (src/modules/events/bracket.ts) có bản sao y hệt – sửa thì sửa cả hai.
+ */
+function firstRoundLayout(n, byePosition = "bottom", nSeeded = 0) {
+    if (n <= 1) return [];
+    let S = 1;
+    while (S < n) S *= 2;
+    const numPairs = S / 2;
+    const byePairs = new Set(getStandardByePriority(numPairs, byePosition).slice(0, S - n));
+    const pairs = [];
+    for (let p = 0; p < numPairs; p++) pairs.push(byePairs.has(p) ? [null] : [null, null]);
+    const order = generateBracketOrder(S);
+    const k = Math.min(Math.max(0, nSeeded), n);
+    for (let r = 1; r <= k; r++) {
+        const pos = order.indexOf(r);
+        let p = Math.floor(pos / 2);
+        const side = pos % 2;
+        if (byePosition === "bottom") p = numPairs - 1 - p;
+        if (side < pairs[p].length && pairs[p][side] === null) {
+            pairs[p][side] = r - 1;
+        } else {
+            // Không xảy ra với bố cục chuẩn – phòng hờ: đặt vào ô trống đầu tiên
+            const fp = pairs.find((x) => x.includes(null));
+            fp[fp.indexOf(null)] = r - 1;
+        }
+    }
+    let idx = k;
+    for (const pr of pairs) for (let s = 0; s < pr.length; s++) if (pr[s] === null) pr[s] = idx++;
+    return pairs;
+}
+
 /**
  * Hàm tạo các trận đấu theo thể thức loại trực tiếp (Knockout) với tính năng xếp Bye.
  * @param {Array} athletes - Danh sách vận động viên. Mỗi vđv là 1 object có thuộc tính { name, weight, unit, country, ... }
@@ -60,9 +98,7 @@ function generateKnockoutMatches(athletes, byePosition = "bottom") {
     let sortedAthletes = [...athletes];
     const srcIndex = (node) => (node.type === "athlete" ? athletes.indexOf(node.data) : null);
 
-    const hasExplicitSeeds = sortedAthletes.some(
-        (a) => a.seed !== null && a.seed !== undefined && !isNaN(a.seed),
-    );
+    const hasExplicitSeeds = sortedAthletes.some(isExplicitSeed);
 
     // Nếu có dữ liệu seed (Thứ tự ưu tiên), tiến hành sắp xếp
     if (hasExplicitSeeds) {
@@ -82,36 +118,13 @@ function generateKnockoutMatches(athletes, byePosition = "bottom") {
     }
     const bracketRounds = Math.log2(S);
 
-    const N_athletes = sortedAthletes.length;
-    const numPairs = S / 2;
-    const numByes = S - N_athletes;
-
-    // Chọn ra các cặp (Pair) sẽ nhận được Bye theo nguyên lý Bracket Seed
-    const prioritySeq = getStandardByePriority(numPairs, byePosition);
-    const byePairs = new Set(prioritySeq.slice(0, numByes));
-
+    // Bố cục vòng 1: VĐV có hạt giống đứng đúng vị trí hạt giống (luôn được BYE trước, hạt giống 1–2 ở hai nhánh),
+    // VĐV còn lại xếp tuần tự theo thứ tự đầu vào (số bốc thăm) vào các ô trống.
+    const nSeeded = sortedAthletes.filter(isExplicitSeed).length;
     let currentRoundNodes = [];
-    let athleteIdx = 0;
-
-    for (let p = 0; p < numPairs; p++) {
-        if (byePairs.has(p)) {
-            // Pair này có 1 Bye. Xếp Athlete trước, Bye sau
-            currentRoundNodes.push({
-                type: "athlete",
-                data: sortedAthletes[athleteIdx++],
-            });
-            currentRoundNodes.push({ type: "bye" });
-        } else {
-            // Pair này không có Bye (đấu thật Round 1)
-            currentRoundNodes.push({
-                type: "athlete",
-                data: sortedAthletes[athleteIdx++],
-            });
-            currentRoundNodes.push({
-                type: "athlete",
-                data: sortedAthletes[athleteIdx++],
-            });
-        }
+    for (const pair of firstRoundLayout(sortedAthletes.length, byePosition, nSeeded)) {
+        currentRoundNodes.push({ type: "athlete", data: sortedAthletes[pair[0]] });
+        currentRoundNodes.push(pair.length === 2 ? { type: "athlete", data: sortedAthletes[pair[1]] } : { type: "bye" });
     }
 
     const matches = [];
@@ -446,6 +459,7 @@ function bracketMatchRows(mergedMatches, competitionDkId) {
 module.exports = {
     generateBracketOrder,
     getStandardByePriority,
+    firstRoundLayout,
     generateKnockoutMatches,
     reindexMatches,
     DEFAULT_BYE_POSITION,

@@ -238,20 +238,21 @@ export default function CompetitionDataOther() {
         matchType,
       ]);
 
-      // 2. Cập nhật tất cả rows của team trong Excel
-      for (let i = 0; i < excelRows.length; i++) {
-        const rowIndex = row.row_index + i;
-        await axios.put(`http://localhost:6789/api/competition-dk/${id}/row/${rowIndex}`, {
-          data: excelRows[i],
+      // 2. Cập nhật các dòng của đội trong sheet + danh sách VĐV (số VĐV đổi → máy chủ dồn dòng các đội sau)
+      if (row.match_id) {
+        await axios.put(`http://localhost:6789/api/competition-match-team/${row.match_id}/with-rows`, {
+          rows: excelRows,
+          athletes: athletes.map((a) => ({ name: a.athlete_name || "", unit: a.athlete_unit || "" })),
+          ...(typeof formData.team_name === "string" ? { team_name: formData.team_name } : {}),
         });
-      }
-
-      // Nếu số VĐV giảm, xóa các rows thừa
-      const oldNumRows = row.raw_data?.length || row.athletes?.length || 1;
-      if (excelRows.length < oldNumRows) {
-        for (let i = excelRows.length; i < oldNumRows; i++) {
-          const rowIndex = row.row_index + i;
-          await axios.delete(`http://localhost:6789/api/competition-dk/${id}/row/${rowIndex}`);
+      } else {
+        // Chưa có bản ghi đội: chỉ sửa được đúng các dòng hiện có
+        const oldNumRows = row.raw_data?.length || row.athletes?.length || 1;
+        if (excelRows.length !== oldNumRows) {
+          throw new Error(t("competition_data_other.update_error"));
+        }
+        for (let i = 0; i < excelRows.length; i++) {
+          await axios.put(`http://localhost:6789/api/competition-dk/${id}/row/${row.row_index + i}`, { data: excelRows[i] });
         }
       }
 

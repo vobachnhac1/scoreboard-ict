@@ -221,7 +221,8 @@ export default defineSuite({ id: 'web-manual', area: '80-admin', title: 'Trang q
     const em = visibleModal(p, 'Sửa thông tin License Key');
     await em.waitFor({ timeout: 10000 });
     const sel = em.locator('.ant-form-item:has(label[for="customerId"]) .ant-select');
-    c.check((await sel.innerText()).includes(S.C1.name), 'ô Khách hàng không hiện khách đang gắn');
+    const shown = await sel.filter({ hasText: S.C1.name }).waitFor({ timeout: 5000 }).then(() => true, () => false);
+    c.check(shown, `ô Khách hàng không hiện khách đang gắn (đang hiện: ${await sel.innerText().catch(() => '?')})`);
     await sel.hover();
     await sel.locator('.ant-select-clear').click();
     await em.locator('button[type=submit]').click();

@@ -401,7 +401,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
   ui({
     id: 'SET-M-06', title: 'Bốc thăm/ghép cặp (tab HC) và đánh lại số trận', kind: 'happy', priority: 'P1',
     steps: ['Tạo sơ đồ tự động → chọn file có 2 sheet HC: 45kg (5 VĐV, ưu tiên 1 và 2), 50kg (9 VĐV) + 1 sheet DK', 'Chọn hạng cân → Xác nhận & xem trước → Tiếp tục → Tiếp tục → đặt tên → Tiến hành lưu', 'Mở danh sách trận của nội dung vừa tạo'],
-    expected: 'Bước chọn chỉ có 2 sheet HC; xem trước đúng số VĐV/số trận; lưu báo thành công; nội dung HC_AUTO_<tên> có 12 trận đánh số liên tục 1..12, đúng thuật toán sơ đồ (server/shared/bracket.js), win.N chỉ trỏ trận trước, hạt giống ưu tiên 1 được miễn đấu vòng 1; danh sách trận ≥10 trận sắp đúng thứ tự 1..12',
+    expected: 'Bước chọn chỉ có 2 sheet HC; xem trước đúng số VĐV/số trận; lưu báo thành công; nội dung HC_AUTO_<tên> có 12 trận đánh số liên tục 1..12, đúng thuật toán sơ đồ (server/shared/bracket.js), win.N chỉ trỏ trận trước, hạt giống ưu tiên 1 và 2 được miễn đấu vòng 1 và ở hai nhánh; danh sách trận ≥10 trận sắp đúng thứ tự 1..12',
   }, async (c, a) => {
     const p = a.page;
     const HC_HEAD = ['STT', 'HẠNG CÂN', 'NHÓM THI', 'HỌ TÊN', 'ĐƠN VỊ', 'NĂM SINH', 'THỨ TỰ ƯU TIÊN'];
@@ -444,7 +444,13 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     const firstOf = (name) => ms.find((m) => m.red_name === name || m.blue_name === name);
     const f1 = firstOf('A Một');
     c.check(f1 && /^win\./.test(f1.red_name === 'A Một' ? f1.blue_name : f1.red_name), 'Hạt giống ưu tiên 1 không được miễn đấu vòng 1');
-    c.note(`Trận đầu của hạt giống 2 (B Hai): ${JSON.stringify([firstOf('B Hai')?.red_name, firstOf('B Hai')?.blue_name])}`);
+    // 5 VĐV → 3 BYE: hạt giống 1 và 2 đều được miễn đấu vòng 1 (vòng 1 chỉ có 1 trận, giữa 2 VĐV không ưu tiên)
+    const r1_45 = bracket.generateKnockoutMatches(bracket.athletesFromHCRows('HC-45kg', hc45), bracket.DEFAULT_BYE_POSITION)
+      .filter((m) => !m.isVirtual && m.roundIndex === 1);
+    c.eq(r1_45.length, 1, '45kg: số trận vòng 1');
+    c.check(r1_45.every((m) => ![m.red_name, m.blue_name].some((n) => n === 'A Một' || n === 'B Hai')), `Hạt giống 1/2 phải được miễn đấu vòng 1: ${JSON.stringify(r1_45.map((m) => [m.red_name, m.blue_name]))}`);
+    const f2 = firstOf('B Hai');
+    c.check(f2 && Number(f2.match_no) > 1 && f2.red_name !== 'A Một' && f2.blue_name !== 'A Một', `Hạt giống 2 không gặp hạt giống 1 trước chung kết: ${JSON.stringify(f2)}`);
     // Danh sách trận trên giao diện: ≥10 trận vẫn đúng thứ tự
     await go(p, '/management/competition-data/' + saved.id);
     await p.getByText('Hiển thị 1–12 / 12').waitFor({ timeout: 15000 });

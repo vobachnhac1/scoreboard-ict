@@ -327,6 +327,7 @@
       "rest_period": "Thời gian nghỉ"
     },
     "doikhang": {
+      "no_match_selected": "Chưa chọn trận đấu. Hãy mở bảng điểm từ danh sách trận.",
       "referrer_name": "GĐ",
       "title": "Bảng điểm Đối kháng",
       "red_athlete": "VĐV đỏ",

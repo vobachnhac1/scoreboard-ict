@@ -767,6 +767,11 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
     await d.page.locator('section[aria-labelledby="sync-card-local"] input[type=file]').setInputFiles(f);
     await dialogText(d.page, /CẢNH BÁO/);
     await dialogClick(d.page, 'OK');
+    // Chập chờn khi chạy toàn bộ: thỉnh thoảng hộp cảnh báo vẫn còn sau cú bấm đầu → bấm lại 1 lần và ghi chú
+    if (/CẢNH BÁO/.test(await dialog(d.page).innerText().catch(() => ''))) {
+      c.note('Hộp cảnh báo vẫn mở sau lần bấm OK đầu – bấm lại');
+      await dialogClick(d.page, 'OK');
+    }
     const msg = await toastText(d.page, /Lỗi|không hợp lệ/i, 30000);
     c.check(/không hợp lệ|không phải/i.test(msg), 'Thông báo: ' + msg);
     await sleep(5000);

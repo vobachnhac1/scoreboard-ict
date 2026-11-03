@@ -165,7 +165,8 @@ cmd_desktop() {
   mkdir -p "$RUN/desktop-ui"
   ( cd "$RUN/desktop-ui" && env -u ELECTRON_RUN_AS_NODE NODE_ENV=development LICENSE_API_BASE="$BE_URL" \
       nohup "$DESKTOP_REPO/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron" "$DESKTOP_REPO" > "$RUN/desktop.log" 2>&1 & echo $! > "$RUN/desktop.pid" )
-  wait_http "http://127.0.0.1:6789/api/cloud/status" 60 && c_ok "App desktop đang chạy – DB riêng: $RUN/desktop-ui/database.sqlite" || c_warn "Chưa thấy server desktop – xem $RUN/desktop.log"
+  # $! là tiến trình bọc (env/nohup) – ghi pid tiến trình Electron đang nghe :6789 để `down` tắt được app
+  wait_http "http://127.0.0.1:6789/api/cloud/status" 60 && { L=$(lsof -tiTCP:6789 -sTCP:LISTEN 2>/dev/null | head -1); [ -n "$L" ] && echo "$L" > "$RUN/desktop.pid"; true; } && c_ok "App desktop đang chạy – DB riêng: $RUN/desktop-ui/database.sqlite" || c_warn "Chưa thấy server desktop – xem $RUN/desktop.log"
   [ -f "$RUN/credentials.txt" ] && grep -E "Key desktop" "$RUN/credentials.txt" || true
 }
 

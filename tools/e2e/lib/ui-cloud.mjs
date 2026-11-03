@@ -156,7 +156,7 @@ export async function launchUiApp(o = {}) {
       ? path.join(DESKTOP_REPO, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
       : path.join(DESKTOP_REPO, 'node_modules/.bin/electron');
     const app = await _electron.launch({
-      executablePath: exe, args: ['-r', path.join(E2E_DIR, 'lib/device-id-preload.cjs'), DESKTOP_REPO], cwd: dataDir, env: childEnv, timeout: 90000,
+      executablePath: exe, args: ['-r', path.join(E2E_DIR, 'lib/device-id-preload.cjs'), `--user-data-dir=${path.join(dataDir, 'userData')}`, DESKTOP_REPO], cwd: dataDir, env: childEnv, timeout: 90000,
     });
     const log = fs.createWriteStream(path.join(dataDir, 'app.log'), { flags: 'a' });
     app.process().stdout?.on('data', (d) => log.write(d));

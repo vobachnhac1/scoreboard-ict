@@ -80,11 +80,16 @@ export async function launchDesktopApp(o = {}) {
     LICENSE_API_BASE: o.licenseApiBase || env.BE_URL,
     E2E_DEVICE_UUID: deviceUuid,
     E2E_DESKTOP_REPO: DESKTOP_REPO,
-    NODE_OPTIONS: `--require ${path.join(E2E_DIR, 'lib/device-id-preload.cjs')}`,
     ...(o.extraEnv || {}),
   });
   const logFile = path.join(dataDir, 'app.log');
-  const app = await _electron.launch({ executablePath: ELECTRON_EXE, args: [DESKTOP_REPO], cwd: dataDir, env: childEnv, timeout: 90000 });
+  // Playwright bỏ NODE_OPTIONS khi mở Electron → nạp preload giả mã phần cứng bằng `-r` (nếu không, mọi app mang mã phần cứng THẬT).
+  // userData Electron (localStorage, backups/pre-restore…) tách theo dataDir – không dùng chung giữa các lần chạy/với app thật.
+  const app = await _electron.launch({
+    executablePath: ELECTRON_EXE,
+    args: ['-r', path.join(E2E_DIR, 'lib/device-id-preload.cjs'), `--user-data-dir=${path.join(dataDir, 'userData')}`, DESKTOP_REPO],
+    cwd: dataDir, env: childEnv, timeout: 90000,
+  });
   const log = fs.createWriteStream(logFile, { flags: 'a' });
   app.process().stdout?.on('data', (d) => log.write(d));
   app.process().stderr?.on('data', (d) => log.write(d));

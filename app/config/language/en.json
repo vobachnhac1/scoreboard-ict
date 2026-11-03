@@ -319,6 +319,7 @@
       "rest_period": "Rest Period"
     },
     "doikhang": {
+      "no_match_selected": "No match selected. Open the scoreboard from the match list.",
       "referrer_name": "RF",
       "title": "Combat Scoreboard",
       "red_athlete": "Red Athlete",

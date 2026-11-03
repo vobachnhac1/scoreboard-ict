@@ -11,6 +11,7 @@ router.put('/competition-match-team/:id/status', competitionMatchTeamController.
 router.put('/competition-match-team/:id/config', competitionMatchTeamController.updateConfigSystem);
 router.post('/competition-match-team/:id/history', competitionMatchTeamController.addHistory);
 router.get('/competition-match-team/:id/history', competitionMatchTeamController.getHistory);
+router.put('/competition-match-team/:id/with-rows', competitionMatchTeamController.replaceTeamWithRows);
 router.delete('/competition-match-team/:id/with-rows', competitionMatchTeamController.deleteTeamWithRows);
 router.delete('/competition-match-team/:id', competitionMatchTeamController.deleteTeam);
 router.delete('/competition-match-team/by-dk/:competition_dk_id', competitionMatchTeamController.deleteTeamsByCompetitionDKId);

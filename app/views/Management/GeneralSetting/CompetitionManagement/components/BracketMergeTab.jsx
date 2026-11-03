@@ -165,7 +165,7 @@ export default function BracketMergeTab({ onMergeComplete }) {
             const response = await axios.post(
                 "http://localhost:6789/api/competition-dk",
                 {
-                    sheet_name: `HC_AUTO_${finalSheetSuffix} `, // Nhãn HC_AUTO_ để dễ parse sau này
+                    sheet_name: `HC_AUTO_${finalSheetSuffix}`, // Nhãn HC_AUTO_ để dễ parse sau này
                     file_name: file.name,
                     data: tableData,
                 },

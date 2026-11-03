@@ -34,13 +34,21 @@ for (const f of suiteFiles) {
   await stopAllDesktops();
 }
 
+// Case thủ công đã có case tự động CÙNG MÃ (trong bất kỳ suite nào) → bỏ khỏi danh sách thủ công
+const suiteDir = path.join(path.dirname(new URL(import.meta.url).pathname), 'suites');
+const automatedIds = new Set(all.map((r) => r.id));
+for (const f of fs.readdirSync(suiteDir).filter((x) => x.endsWith('.mjs'))) {
+  for (const m of fs.readFileSync(path.join(suiteDir, f), 'utf8').matchAll(/\bid:\s*'([A-Z][A-Za-z0-9-]*)'/g)) automatedIds.add(m[1]);
+}
+const manualLeft = manualCases.filter((m) => !automatedIds.has(m.id));
+
 const report = {
   startedAt: startedAt.toISOString(),
   finishedAt: new Date().toISOString(),
   env: { BE_URL: env.BE_URL, PORTAL_URL: env.PORTAL_URL },
   suites: suitesRun,
   results: all,
-  manual: manualCases,
+  manual: manualLeft,
 };
 fs.mkdirSync(env.REPORT_DIR, { recursive: true });
 fs.writeFileSync(path.join(env.REPORT_DIR, 'latest.json'), JSON.stringify(report, null, 2));
@@ -51,6 +59,6 @@ const stamp = startedAt.toISOString().replace(/[:.]/g, '-').slice(0, 19);
 fs.writeFileSync(path.join(env.REPORT_DIR, `checklist-${stamp}.html`), html);
 
 const count = (s) => all.filter((r) => r.status === s).length;
-console.log(`\nTự động: ${count('pass')} đạt · ${count('fail')} lỗi · ${count('skip')} bỏ qua · ${manualCases.length} case thủ công`);
+console.log(`\nTự động: ${count('pass')} đạt · ${count('fail')} lỗi · ${count('skip')} bỏ qua · ${manualLeft.length} case thủ công (${manualCases.length - manualLeft.length} case thủ công đã được tự động hoá)`);
 console.log(`Checklist: ${htmlPath}`);
 process.exitCode = count('fail') ? 1 : 0;

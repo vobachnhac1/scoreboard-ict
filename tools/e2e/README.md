@@ -6,13 +6,13 @@ Mọi thứ chạy trên máy bạn (Docker + Node), **không đụng máy chủ
 
 ## Cần có
 - Docker, Node 20+.
-- Các repo đặt cạnh nhau: `scoreboard-ict`, `2026-quanly-banquyen-be`, `2026-quanly-banquyen-admin`. Nếu để chỗ khác thì đặt `BE_REPO` / `ADMIN_REPO`.
+- Các repo đặt cạnh nhau: `scoreboard-ict`, `2026-quanly-banquyen-be`, `2026-quanly-banquyen-admin`, `2026-digisports-web`. Nếu để chỗ khác thì đặt `BE_REPO` / `ADMIN_REPO` / `WEB_REPO`.
 - `scoreboard-ict` đã `npm install` và better-sqlite3 đã build cho Electron.
 
 ## Dùng nhanh
 ```bash
 cd tools/e2e
-./stack.sh up          # Postgres + MinIO + backend :3092 + trang quản trị :5173 + dữ liệu demo (in tài khoản)
+./stack.sh up          # Postgres + MinIO + backend :3092 + trang quản trị :5173 + trang chủ/cổng khách hàng :5174 + dữ liệu demo
 ./stack.sh test        # chạy kiểm thử tự động → reports/checklist.html
 open reports/checklist.html
 ```
@@ -22,7 +22,7 @@ Kiểm thử thủ công với app thật:
 ./stack.sh desktop     # mở app desktop thật trỏ vào backend local (cổng 6789 phải trống)
 ./stack.sh judges 5    # giả lập 5 điện thoại giám định nối vào app (gõ "help" để xem lệnh)
 ./stack.sh status      # xem các thành phần đang chạy
-./stack.sh logs be     # log backend (be | admin | desktop)
+./stack.sh logs be     # log backend (be | admin | web | desktop)
 ./stack.sh down        # dừng (giữ dữ liệu)  ·  ./stack.sh down --purge  xoá sạch
 ```
 Tài khoản và key demo nằm ở `.run/credentials.txt`. Muốn tạo lại thì chạy `./stack.sh seed`.
@@ -42,7 +42,8 @@ node tools/e2e/run.mjs --grep "sao lưu"        # theo mã / tiêu đề case
 Các suite có trong `suites/`:
 - `smoke`: môi trường.
 - `backend`: bản quyền, khách hàng, sao lưu MinIO, cổng khách hàng, phân quyền.
-- `web`: giao diện quản trị và cổng, chạy bằng trình duyệt headless.
+- `web`: giao diện trang quản trị (và cổng cũ còn trong app quản trị), trình duyệt headless.
+- `web-customer`: trang chủ + cổng khách hàng ở web riêng (`2026-digisports-web`), trình duyệt headless.
 - Các suite desktop: chuẩn bị giải, chấm điểm qua giả lập giám định, license desktop, sao lưu/khôi phục, đồng bộ LAN, điện thoại dùng chung.
 
 ## Cách hoạt động
@@ -54,7 +55,7 @@ Các suite có trong `suites/`:
 ## Biến môi trường
 | Biến | Mặc định |
 |---|---|
-| `BE_PORT` / `ADMIN_PORT` | 3092 / 5173 |
+| `BE_PORT` / `ADMIN_PORT` / `WEB_PORT` | 3092 / 5173 / 5174 |
 | `PG_PORT` / `MINIO_PORT` | 5441 / 9010 |
 | `SA_PASSWORD` | `Audit@12345` (superadmin `sysadmin`) |
 | `MINIO_IMAGE` | `minio/minio:latest`, nếu không có thì dùng `bitnamilegacy/minio` |

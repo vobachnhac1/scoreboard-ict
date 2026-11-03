@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Dựng toàn bộ hệ thống chạy LOCAL để kiểm thử (không đụng máy chủ thật):
-#   Postgres + MinIO (docker) → backend bản quyền (NestJS) → trang quản trị/cổng khách hàng (Vite) → dữ liệu demo
+#   Postgres + MinIO (docker) → backend bản quyền (NestJS) → trang quản trị (Vite) → web khách hàng / trang chủ (Vite) → dữ liệu demo
 #   App desktop thật (Electron) trỏ vào backend local: ./stack.sh desktop
 #
 #   ./stack.sh up            dựng/khởi động mọi thứ + tạo dữ liệu demo (in tài khoản ở cuối)
 #   ./stack.sh desktop [--build]   mở app desktop thật (cổng 6789 phải trống) với DB riêng trong .run/desktop-ui
 #   ./stack.sh judges [n]    giả lập n điện thoại giám định nối vào app desktop (mặc định 3)
 #   ./stack.sh test [args]   chạy kiểm thử tự động → reports/checklist.html
-#   ./stack.sh status | logs [be|admin|desktop] | down [--purge]
+#   ./stack.sh status | logs [be|admin|web|desktop] | down [--purge]
 #
-# Đường dẫn repo khác mặc định là thư mục anh em của scoreboard-ict; đổi bằng BE_REPO / ADMIN_REPO.
+# Đường dẫn repo khác mặc định là thư mục anh em của scoreboard-ict; đổi bằng BE_REPO / ADMIN_REPO / WEB_REPO.
 set -euo pipefail
 
 E2E_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -17,12 +17,13 @@ DESKTOP_REPO="$(cd "$E2E_DIR/../.." && pwd)"
 DOCS="$(cd "$DESKTOP_REPO/.." && pwd)"
 BE_REPO="${BE_REPO:-$DOCS/2026-quanly-banquyen-be}"
 ADMIN_REPO="${ADMIN_REPO:-$DOCS/2026-quanly-banquyen-admin}"
+WEB_REPO="${WEB_REPO:-$DOCS/2026-digisports-web}"
 RUN="$E2E_DIR/.run"; mkdir -p "$RUN"
 
 PG_NAME="${PG_NAME:-sb-e2e-pg}";       PG_PORT="${PG_PORT:-5441}"; PG_DB="${PG_DB:-license_e2e}"
 MINIO_NAME="${MINIO_NAME:-sb-e2e-minio}"; MINIO_PORT="${MINIO_PORT:-9010}"
 MINIO_USER="${MINIO_USER:-e2eminio}";  MINIO_PASS="${MINIO_PASS:-e2eminio-secret-123}"
-BE_PORT="${BE_PORT:-3092}";            ADMIN_PORT="${ADMIN_PORT:-5173}"
+BE_PORT="${BE_PORT:-3092}";            ADMIN_PORT="${ADMIN_PORT:-5173}"; WEB_PORT="${WEB_PORT:-5174}"
 SA_PASSWORD="${SA_PASSWORD:-Audit@12345}"
 BE_URL="http://127.0.0.1:$BE_PORT/api/v1"
 ELECTRON="$DESKTOP_REPO/node_modules/.bin/electron"
@@ -54,7 +55,7 @@ MINIO_PORT=$MINIO_PORT
 MINIO_ACCESS_KEY=$MINIO_USER
 MINIO_SECRET_KEY=$MINIO_PASS
 MINIO_BUCKET=scoreboard-backups
-PORTAL_URL=http://127.0.0.1:$ADMIN_PORT
+PORTAL_URL=http://127.0.0.1:$([ -d "$WEB_REPO" ] && echo "$WEB_PORT" || echo "$ADMIN_PORT")
 MAIL_HOST=127.0.0.1
 MAIL_PORT=1025
 LOG_DIR=$RUN/be-logs
@@ -125,7 +126,18 @@ start_admin() {
     [ -d node_modules ] || { c_info "Cài thư viện trang quản trị…"; npm ci --no-audit --no-fund >/dev/null; }
     VITE_API_URL="$BE_URL" VITE_SOCKET_URL="http://127.0.0.1:$BE_PORT" nohup npx vite --host 127.0.0.1 --port "$ADMIN_PORT" --strictPort > "$RUN/admin.log" 2>&1 & echo $! > "$RUN/admin.pid" )
   wait_http "http://127.0.0.1:$ADMIN_PORT" 60 || { c_err "Vite không lên – xem $RUN/admin.log"; exit 1; }
-  c_ok "Trang quản trị + cổng khách hàng: http://127.0.0.1:$ADMIN_PORT/admin"
+  c_ok "Trang quản trị: http://127.0.0.1:$ADMIN_PORT/admin"
+}
+
+start_web() {
+  [ -d "$WEB_REPO" ] || { c_warn "Không thấy repo web khách hàng: $WEB_REPO (bỏ qua)"; return; }
+  if pid_alive "$RUN/web.pid" && wait_http "http://127.0.0.1:$WEB_PORT" 2; then c_ok "Web khách hàng đang chạy (http://127.0.0.1:$WEB_PORT)"; return; fi
+  if port_busy "$WEB_PORT"; then c_warn "Cổng $WEB_PORT đã có tiến trình khác – dùng luôn"; return; fi
+  ( cd "$WEB_REPO"
+    [ -d node_modules ] || { c_info "Cài thư viện web khách hàng…"; npm install --no-audit --no-fund >/dev/null; }
+    VITE_API_URL="$BE_URL" VITE_ADMIN_URL="http://127.0.0.1:$ADMIN_PORT/admin" nohup npx vite --host 127.0.0.1 --port "$WEB_PORT" --strictPort > "$RUN/web.log" 2>&1 & echo $! > "$RUN/web.pid" )
+  wait_http "http://127.0.0.1:$WEB_PORT" 60 || { c_err "Web khách hàng không lên – xem $RUN/web.log"; exit 1; }
+  c_ok "Trang chủ + cổng khách hàng: http://127.0.0.1:$WEB_PORT  (đăng nhập khách: /khach-hang/dang-nhap)"
 }
 
 seed_demo() {
@@ -134,7 +146,7 @@ seed_demo() {
 }
 
 cmd_up() {
-  start_docker; start_be; start_admin
+  start_docker; start_be; start_admin; start_web
   [ -d "$E2E_DIR/node_modules/playwright-core" ] || ( cd "$E2E_DIR" && npm install --no-audit --no-fund >/dev/null 2>&1 ) || true
   [ -f "$RUN/credentials.txt" ] && [ "${RESEED:-0}" != "1" ] && cat "$RUN/credentials.txt" || seed_demo
   echo
@@ -159,15 +171,17 @@ cmd_status() {
   docker ps --format '{{.Names}}' | grep -qx "$MINIO_NAME" && c_ok "MinIO     :$MINIO_PORT" || c_warn "MinIO     tắt"
   curl -s -o /dev/null "http://127.0.0.1:$BE_PORT/api/docs" && c_ok "Backend   $BE_URL" || c_warn "Backend   tắt"
   curl -s -o /dev/null "http://127.0.0.1:$ADMIN_PORT" && c_ok "Quản trị  http://127.0.0.1:$ADMIN_PORT/admin" || c_warn "Quản trị  tắt"
+  curl -s -o /dev/null "http://127.0.0.1:$WEB_PORT" && c_ok "Web khách http://127.0.0.1:$WEB_PORT/khach-hang/dang-nhap" || c_warn "Web khách tắt"
   curl -s -o /dev/null "http://127.0.0.1:6789/api/cloud/status" && c_ok "Desktop   http://127.0.0.1:6789 $(pid_alive "$RUN/desktop.pid" && echo '(do stack.sh mở)' || echo '(app khác)')" || c_warn "Desktop   tắt"
 }
 
 cmd_down() {
-  for n in desktop admin be; do
+  for n in desktop web admin be; do
     if pid_alive "$RUN/$n.pid"; then kill "$(cat "$RUN/$n.pid")" 2>/dev/null || true; c_ok "Tắt $n"; fi
     rm -f "$RUN/$n.pid"
   done
   pkill -f "$ADMIN_REPO/node_modules/.bin/vite" 2>/dev/null || true
+  pkill -f "$WEB_REPO/node_modules/.bin/vite" 2>/dev/null || true
   if [ "${1:-}" = "--purge" ]; then
     docker rm -f "$PG_NAME" "$MINIO_NAME" >/dev/null 2>&1 || true; rm -rf "$RUN"; c_ok "Đã xoá container + dữ liệu .run"
   else
@@ -180,7 +194,7 @@ case "${1:-help}" in
   desktop) shift; cmd_desktop "$@" ;;
   judges) shift; node "$E2E_DIR/sim/judges.mjs" --url http://localhost:6789 --n "${1:-3}" ;;
   test) shift; KEEP=""; command -v caffeinate >/dev/null && KEEP="caffeinate -s -i"  # macOS: không cho máy ngủ giữa lúc test (socket bị ngắt)
-    ( cd "$DESKTOP_REPO" && $KEEP env BE_PORT="$BE_PORT" ADMIN_PORT="$ADMIN_PORT" SA_PASSWORD="$SA_PASSWORD" PG_PORT="$PG_PORT" PG_DB="$PG_DB" PG_NAME="$PG_NAME" MINIO_PORT="$MINIO_PORT" node tools/e2e/run.mjs "$@" ) ;;
+    ( cd "$DESKTOP_REPO" && $KEEP env BE_PORT="$BE_PORT" ADMIN_PORT="$ADMIN_PORT" WEB_PORT="$WEB_PORT" SA_PASSWORD="$SA_PASSWORD" PG_PORT="$PG_PORT" PG_DB="$PG_DB" PG_NAME="$PG_NAME" MINIO_PORT="$MINIO_PORT" node tools/e2e/run.mjs "$@" ) ;;
   seed) RESEED=1 seed_demo ;;
   status) cmd_status ;;
   logs) tail -n 80 -f "$RUN/${2:-be}.log" ;;

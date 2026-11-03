@@ -44,7 +44,8 @@ console.log(`
 Trang quản trị       ${env.PORTAL_URL}/admin
   SUPERADMIN         ${env.SA_USER} / ${env.SA_PASSWORD}
   ADMIN (đại lý)     ${ADMIN_EMAIL} / ${ADMIN_PASS}
-Cổng khách hàng      ${env.PORTAL_URL}/admin  (đăng nhập tài khoản khách → tự vào /portal)
+Trang chủ (công khai) ${env.WEB_URL}
+Cổng khách hàng      ${env.WEB_URL}/khach-hang/dang-nhap
   Khách "${org}"  ${inv.username} / ${CUSTOMER_PASS}
 Key desktop          ${key.licenseKey}   (2 máy, 5 điện thoại, 365 ngày – nhập trong app desktop)
 Key dự phòng         ${spare.licenseKey}   (1 máy, 2 điện thoại, 30 ngày)

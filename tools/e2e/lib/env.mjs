@@ -12,6 +12,7 @@ export const env = {
   MOBILE_REPO: process.env.MOBILE_REPO || path.join(DOCS, 'scoreboard-mobile'),
   BE_PORT: Number(process.env.BE_PORT || 3092),
   ADMIN_PORT: Number(process.env.ADMIN_PORT || 5173),
+  WEB_PORT: Number(process.env.WEB_PORT || 5174),
   PG_PORT: Number(process.env.PG_PORT || 5441),
   PG_DB: process.env.PG_DB || 'license_e2e',
   PG_NAME: process.env.PG_NAME || 'sb-e2e-pg',
@@ -24,3 +25,5 @@ export const env = {
 };
 env.BE_URL = process.env.BE_URL || `http://127.0.0.1:${env.BE_PORT}/api/v1`;
 env.PORTAL_URL = process.env.PORTAL_URL || `http://127.0.0.1:${env.ADMIN_PORT}`;
+// Trang chủ + cổng khách hàng (repo 2026-digisports-web)
+env.WEB_URL = process.env.WEB_URL || `http://127.0.0.1:${env.WEB_PORT}`;

@@ -242,12 +242,12 @@ export default defineSuite({ id: 'desktop-license', area: '10-license', title: '
     id: 'LIC-D-13', title: 'Cổng khách hàng: link đăng nhập một lần dùng được với /auth/portal-sso, dùng lại bị từ chối',
     kind: 'happy', priority: 'P0',
     steps: ['Desktop POST /api/cloud/portal-link', 'Lấy token trong URL → POST /auth/portal-sso', 'GET /portal/overview bằng access_token', 'Dùng lại token lần 2'],
-    expected: `URL bắt đầu ${env.PORTAL_URL}/auto-login?token=, expiresIn=300; SSO trả access_token role USER; overview thấy máy này; lần 2 → 401`,
+    expected: `URL bắt đầu ${env.WEB_URL}/auto-login?token= (web khách hàng; khi không có repo web thì ${env.PORTAL_URL}), expiresIn=300; SSO trả access_token role USER; overview thấy máy này; lần 2 → 401`,
   }, async (c) => {
     const r = await S.m1.api.post('/cloud/portal-link', {});
     c.eq(r.status, 200, 'HTTP portal-link');
     const url = r.body?.data?.url || '';
-    c.check(url.startsWith(`${env.PORTAL_URL}/auto-login?token=`), 'URL: ' + url.slice(0, 80));
+    c.check([env.WEB_URL, env.PORTAL_URL].some((base) => url.startsWith(`${base}/auto-login?token=`)), 'URL: ' + url.slice(0, 80));
     c.eq(r.body.data.expiresIn, 300, 'expiresIn');
     const token = new URL(url).searchParams.get('token');
     const s = await be.post('/auth/portal-sso', { token });

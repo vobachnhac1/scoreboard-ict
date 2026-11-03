@@ -3080,6 +3080,7 @@
       "change_room": "Đổi mã phòng",
       "confirm_disconnect": "Xác nhận ngắt",
       "confirm_reject": "Từ chối thiết bị “{{name}}”?",
+      "confirm_restart_judges": "Khởi động lại kết nối sẽ NGẮT tất cả {{count}} điện thoại giám định đang kết nối.\n\nSau đó mỗi giám định phải mở lại ứng dụng (quét lại mã QR nếu cần), bấm Đăng ký và được duyệt lại vào vị trí.",
       "device_name_ph": "Nhập tên thiết bị",
       "device_name_required": "Tên thiết bị là bắt buộc",
       "dis_deactivate": "Huỷ kích hoạt thiết bị",

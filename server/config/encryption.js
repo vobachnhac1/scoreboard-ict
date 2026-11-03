@@ -95,7 +95,35 @@ class Encryption {
             return decrypted;
         }
     }
+
+    /**
+     * Mã QR kết nối điện thoại giám định (màn Kết nối / get-qr-active).
+     * App mobile (scoreboard-mobile src/utils/encryption.ts) giải mã nội dung QR bằng AES-256-CBC
+     * với khoá/IV cố định dưới đây (base64) – KHÁC khoá mã hoá API, nên không dùng encode().
+     */
+    encodeQR = (input) => {
+        const cipher = crypto.createCipheriv(algorithm, Buffer.from(QR_KEY), Buffer.from(QR_IV));
+        let encrypted = cipher.update(JSON.stringify(input ?? {}), 'utf8', 'base64');
+        encrypted += cipher.final('base64');
+        return encrypted;
+    }
+
+    decodeQR = (encrypted) => {
+        const decipher = crypto.createDecipheriv(algorithm, Buffer.from(QR_KEY), Buffer.from(QR_IV));
+        let decrypted = decipher.update(encrypted, 'base64', 'utf8');
+        decrypted += decipher.final('utf8');
+        return JSON.parse(decrypted);
+    }
+
+    /** Ảnh QR (data URL PNG) chứa nội dung đã mã hoá cho app mobile */
+    generateQR = async (data) => {
+        const QRCode = require('qrcode');
+        return QRCode.toDataURL(this.encodeQR(data));
+    }
 }
+
+const QR_KEY = '0123456789abcdef0123456789abcdef';
+const QR_IV = 'abcdef9876543210';
 
 const instance = new Encryption();
 module.exports = instance;

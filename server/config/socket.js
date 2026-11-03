@@ -157,6 +157,7 @@ InitSocket = async (io) => {
     );
     // Phòng riêng của các socket bảng điểm (desktop) để nhận danh sách kết nối
     const ADMIN_ROOM = '__scoreboard_admins__';
+    const MAX_PERF_SCORE = 100;
     const LOOPBACK_RE = /^(127\.|::1$|::ffff:127\.)/;
 
     io.on('connection', (socket) => {
@@ -509,6 +510,55 @@ InitSocket = async (io) => {
                 message: 'Đã ngắt kết nối',
                 data: upt_client
             });
+        }));
+
+        // 5b. Admin "Kết nối lại" 1 giám định (F1 trên bảng điểm Quyền/Võ nhạc):
+        //     làm mới phiên của điện thoại – gửi lại trạng thái (đã duyệt: APPROVE_CONNECT; chờ duyệt: REGISTER)
+        //     + vị trí (INFO_REF) để app mobile cập nhật lại màn hình. Điện thoại đã rớt thì báo lỗi rõ cho bảng điểm.
+        //     (Trước đây máy chủ không xử lý sự kiện này nhưng bảng điểm vẫn báo "thành công".)
+        socket.on('RECONNECT_CLIENT', safeSocketHandler('RECONNECT_CLIENT', (input) => {
+            if (!requireAdmin('RECONNECT_CLIENT')) return;
+            const socketId = input?.socket_id;
+            const client = socketId ? MapConn[`${socketId}`] : null;
+            const live = socketId ? io.sockets.sockets.get(socketId) : null;
+            const reply = (status, message, extra = {}) => socket.emit('RES_ROOM_ADMIN', {
+                path: 'RECONNECT_CLIENT',
+                status,
+                message,
+                data: { socket_id: socketId ?? null, referrer: client?.referrer ?? input?.referrer ?? null, ...extra, ls_conn: publicConn() },
+            });
+            if (!client || !live || client.register_status_code === 'ADMIN') {
+                return reply(404, 'Giám định đã mất kết nối – mở lại ứng dụng trên điện thoại, đăng ký lại và duyệt lại vị trí');
+            }
+            const roomId = client.room_id ?? input?.room_id ?? MapConn[`${socket.id}`]?.room_id;
+            if (roomId) live.join(roomId);
+            MapConn[`${socketId}`] = {
+                ...client,
+                room_id: roomId,
+                connect_status_code: getConnectStatusCode('active'),
+                connect_status_name: getConnectStatusName('active'),
+            };
+            const upd = MapConn[`${socketId}`];
+            const approved = !!upd.token && upd.register_status_code === STATE_REG_CONN.CONNECTED.CODE;
+            // Đã duyệt → gửi lại quyền chấm; đang chờ duyệt → gửi lại trạng thái "chờ phê duyệt" để app cập nhật màn hình
+            io.to(socketId).emit('RES_MSG', approved ? {
+                status: 200,
+                message: 'Đã làm mới kết nối',
+                type: RES_TYPE.APPROVE_CONNECT,
+                data: upd,
+            } : {
+                status: 200,
+                message: 'Đã làm mới kết nối, chờ phê duyệt',
+                type: RES_TYPE.REGISTER,
+                data: { ...upd, token: null },
+            });
+            io.to(socketId).emit(CONSTANT.INFO_REF, {
+                type: CONSTANT.INFO_REF,
+                status: 200,
+                message: 'Thực hiện thành công',
+                data: { referrer: upd.referrer },
+            });
+            reply(200, approved ? `Đã làm mới kết nối giám định ${upd.referrer}` : 'Đã làm mới kết nối – thiết bị đang chờ duyệt vị trí');
         }));
 
         // 7. Nhận tin nhắn từ client
@@ -1031,7 +1081,8 @@ InitSocket = async (io) => {
                 return;
             }
             const score = Number(input?.score);
-            if (!Number.isFinite(score) || score < 0) {
+            // Điểm Quyền/Võ nhạc: 0–100 (cùng giới hạn với form nhập điểm tay của bảng điểm)
+            if (!Number.isFinite(score) || score < 0 || score > MAX_PERF_SCORE) {
                 console.log(` [${eventName}] Điểm không hợp lệ từ GĐ${referrer}:`, input?.score);
                 return;
             }
@@ -1391,6 +1442,19 @@ InitSocket = async (io) => {
                 disconnectBySocketId(socket.id)
                 console.log('Mobile ngắt kết nối: ', socket.id);
                 delete  MapConn[`${socket.id}`];
+                // Báo ngay cho bảng điểm/màn Kết nối: giám định này đã mất kết nối
+                // (trước đây bảng điểm chỉ biết khi tự làm mới danh sách)
+                if (client.device_id || client.register_status_code !== STATE_SOCKET.DISCONNECT.CODE) {
+                    io.to(ADMIN_ROOM).emit('RES_ROOM_ADMIN', {
+                        status: 200,
+                        message: 'Giám định mất kết nối',
+                        path: CONSTANT.ADMIN_FETCH_CONN,
+                        data: {
+                            ls_conn: publicConn(),
+                            lost: { socket_id: socket.id, device_id: client.device_id ?? null, referrer: client.referrer ?? 0 },
+                        }
+                    });
+                }
             }
             console.log('MapConn: ', MapConn);
         }));

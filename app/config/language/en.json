@@ -3095,6 +3095,7 @@
       "change_room": "Change room code",
       "confirm_disconnect": "Disconnect",
       "confirm_reject": "Reject device “{{name}}”?",
+      "confirm_restart_judges": "Restarting the connection will DISCONNECT all {{count}} connected judge phones.\n\nEach judge must then reopen the app (rescan the QR code if needed), tap Register and be approved into a seat again.",
       "device_name_ph": "Enter device name",
       "device_name_required": "Device name is required",
       "dis_deactivate": "Deactivate device",

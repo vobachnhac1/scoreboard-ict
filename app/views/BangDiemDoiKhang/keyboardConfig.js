@@ -1035,6 +1035,8 @@ export function createKeyDownHandler({
     showConfigModal,
     showHistoryModal,
     showConnectionModal,
+    showMatchListModal = false,
+    isConfirmOpen = false,
     setShowMatchListModal,
     setIsSoundEnabled,
     setShowSecondaryDisplay,
@@ -1130,7 +1132,8 @@ export function createKeyDownHandler({
         }
 
         // ========== TẮT TẤT CẢ HOTKEY KHÁC KHI ĐANG MỞ MODAL ==========
-        if (showConfigModal || showHistoryModal || showConnectionModal) {
+        // (kể cả danh sách trận F6 và hộp xác nhận – trước đây gõ Q/Space khi đang mở vẫn cộng điểm/chạy giờ)
+        if (showConfigModal || showHistoryModal || showConnectionModal || showMatchListModal || isConfirmOpen) {
             return;
         }
 

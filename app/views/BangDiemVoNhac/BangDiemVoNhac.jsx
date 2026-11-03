@@ -29,6 +29,23 @@ import {
 } from "../../config/redux/reducers/socket-reducer";
 import { initSocket as initSocketUtil } from "../../utils/socketUtils";
 import IpMasker from "../../common/IpMasker";
+import { socketClient } from "../../config/routes";
+
+/** Chờ 1 phản hồi RES_ROOM_ADMIN theo path (null nếu hết thời gian) */
+const waitAdminReply = (path, timeout = 3000) =>
+  new Promise((resolve) => {
+    const handler = (res) => {
+      if (res?.path !== path) return;
+      clearTimeout(timer);
+      socketClient.off("RES_ROOM_ADMIN", handler);
+      resolve(res);
+    };
+    const timer = setTimeout(() => {
+      socketClient.off("RES_ROOM_ADMIN", handler);
+      resolve(null);
+    }, timeout);
+    socketClient.on("RES_ROOM_ADMIN", handler);
+  });
 
 // Audio variables
 let bellAudio = null;
@@ -295,7 +312,7 @@ export default function BangDiemVoNhac() {
 
   // F2 / nút "Màn hình phụ" - Bật/tắt cửa sổ màn hình phụ (Electron)
   const toggleSecondaryDisplay = async () => {
-    if (!showSecondaryDisplay) {
+    const openSecondary = async () => {
       // Mở cửa sổ mới
       if (window.electron && window.electron.openSecondaryDisplay) {
         const result = await window.electron.openSecondaryDisplay({
@@ -308,12 +325,20 @@ export default function BangDiemVoNhac() {
         console.log("🖥️ Secondary display opened:", result);
         setShowSecondaryDisplay(true);
       }
+    };
+    if (!showSecondaryDisplay) {
+      await openSecondary();
     } else {
       // Đóng cửa sổ
       if (window.electron && window.electron.closeSecondaryDisplay) {
         const result = await window.electron.closeSecondaryDisplay();
         console.log("🖥️ Secondary display closed:", result);
-        setShowSecondaryDisplay(false);
+        if (result && result.success === false) {
+          // Cửa sổ phụ đã bị đóng bằng chuột → bấm F2 mở lại ngay (không phải bấm 2 lần)
+          await openSecondary();
+        } else {
+          setShowSecondaryDisplay(false);
+        }
       }
     }
   };
@@ -500,14 +525,22 @@ export default function BangDiemVoNhac() {
   const handleReconnect = async (device) => {
     console.log(`Reconnecting to Judge ${device.referrer}...`);
     try {
-      // Emit reconnect event
+      // Emit reconnect event – chờ máy chủ xác nhận (RES_ROOM_ADMIN path RECONNECT_CLIENT)
+      const replyPromise = waitAdminReply("RECONNECT_CLIENT");
       emitSocketEvent("RECONNECT_CLIENT", {
         socket_id: device.socket_id,
         room_id: device.room_id,
         referrer: device.referrer,
       });
-
-      await new Promise((resolve) => setTimeout(resolve, 800));
+      const reply = await replyPromise;
+      if (!reply || reply.status !== 200) {
+        showError(
+          `${t("scoreboard.vonhac.reconnect_judge_error", { number: device.referrer })}` +
+            (reply?.message ? `: ${reply.message}` : ""),
+        );
+        handleRefreshDevices();
+        return;
+      }
 
       showSuccess(
         t("scoreboard.vonhac.reconnect_judge_success", { number: device.referrer }),
@@ -576,8 +609,19 @@ export default function BangDiemVoNhac() {
   };
 
   // Thực hiện quay lại
-  const handleBack = () => {
-    navigate(returnUrl);
+  const handleBack = async () => {
+    // Hỏi xác nhận như bảng Quyền – tránh Esc lỡ tay làm mất điểm chưa lưu
+    const confirmed = await showConfirm(
+      t("scoreboard.doikhang.confirm_exit"),
+      {
+        title: t("scoreboard.doikhang.confirm_title"),
+        confirmText: t("common.confirm"),
+        cancelText: t("common.cancel"),
+      },
+    );
+    if (confirmed) {
+      navigate(returnUrl);
+    }
   };
 
   // Thực hiện tính toán
@@ -585,9 +629,13 @@ export default function BangDiemVoNhac() {
     // Sử dụng currentScores nếu được truyền vào, nếu không thì dùng state scores
     const scoresToCalculate = currentScores || scoresRef.current;
 
-    if (!scoresToCalculate?.judge1) return;
     // Loại bỏ total và hidden để chỉ lấy điểm giám định
-    const { total, hidden, ...judgeScores } = scoresToCalculate;
+    const { total, hidden, ...judgeScores } = scoresToCalculate || {};
+    // Chưa có giám định nào chấm → báo rõ (trước đây GĐ1 = 0 là im lặng không tính)
+    if (!Object.keys(judgeScores).some((k) => k.startsWith("judge") && Number(judgeScores[k]) > 0)) {
+      showAlert(t("ui.quyen.no_scores_to_calculate", "Chưa có điểm giám định nào để tính."));
+      return;
+    }
     // Logic tính điểm cho 7 giám định (Võ Nhạc)
     // Chuyên môn: GĐ1 và GĐ2 => tính điểm trung bình
     const chuyenMonAvg =
@@ -662,7 +710,7 @@ export default function BangDiemVoNhac() {
         row_index: nextMatch.row_index,
         scores: nextMatch.scores || {},
       };
-      navigate("/bang-diem/quyen", {
+      navigate("/bang-diem/vo-nhac", {
         state: {
           matchData: nextMatchData,
           returnUrl: returnUrl,
@@ -716,7 +764,7 @@ export default function BangDiemVoNhac() {
         row_index: previousMatch.row_index,
         scores: previousMatch.scores || {},
       };
-      navigate("/bang-diem/quyen", {
+      navigate("/bang-diem/vo-nhac", {
         state: {
           matchData: previousMatchData,
           returnUrl: returnUrl,
@@ -883,7 +931,7 @@ export default function BangDiemVoNhac() {
       setShowMatchListModal(false);
 
       // Navigate với state mới
-      navigate("/bang-diem/quyen", {
+      navigate("/bang-diem/vo-nhac", {
         state: { matchData: newMatchData, returnUrl },
         replace: true,
       });

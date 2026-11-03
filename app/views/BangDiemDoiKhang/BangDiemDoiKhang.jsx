@@ -27,6 +27,7 @@ import {
 } from "../../config/redux/reducers/socket-reducer";
 import { initSocket as initSocketUtil } from "../../utils/socketUtils";
 import IpMasker from "../../common/IpMasker";
+import { socketClient } from "../../config/routes";
 
 // Import Match Config Modal
 import MatchConfigModal from "./MatchConfigModal";
@@ -596,7 +597,7 @@ const BangDiemDoiKhang = () => {
       if (response?.data?.score && response?.data?.referrer) {
         // Lưu lịch sử
         addActionToHistory(
-          "score",
+          "score-ref",
           "red",
           response.data.score,
           `[REF] Điểm đỏ +${response.data.score} (Giám định: ${response.data.referrer})`,
@@ -644,7 +645,7 @@ const BangDiemDoiKhang = () => {
       if (response?.data?.score && response?.data?.referrer) {
         // Lưu lịch sử
         addActionToHistory(
-          "score",
+          "score-ref",
           "blue",
           response.data.score,
           `[REF] Điểm xanh +${response.data.score} (Giám định: ${response.data.referrer})`,
@@ -846,9 +847,37 @@ const BangDiemDoiKhang = () => {
     emitSocketEvent("ADMIN_FETCH_CONN", {});
   };
 
-  const handleReconnect = (device) => {
+  // F1 → "Cấp quyền"/"Kết nối lại": nhờ máy chủ làm mới phiên của điện thoại, báo đúng kết quả
+  const handleReconnect = async (device) => {
     console.log("Reconnecting device:", device);
-    // Implement reconnect logic if needed
+    const replyPromise = new Promise((resolve) => {
+      const handler = (res) => {
+        if (res?.path !== "RECONNECT_CLIENT") return;
+        clearTimeout(timer);
+        socketClient.off("RES_ROOM_ADMIN", handler);
+        resolve(res);
+      };
+      const timer = setTimeout(() => {
+        socketClient.off("RES_ROOM_ADMIN", handler);
+        resolve(null);
+      }, 3000);
+      socketClient.on("RES_ROOM_ADMIN", handler);
+    });
+    emitSocketEvent("RECONNECT_CLIENT", {
+      socket_id: device.socket_id,
+      room_id: device.room_id,
+      referrer: device.referrer,
+    });
+    const reply = await replyPromise;
+    if (!reply || reply.status !== 200) {
+      showError(
+        t("scoreboard.quyen.reconnect_judge_error", { number: device.referrer }) +
+          (reply?.message ? `: ${reply.message}` : ""),
+      );
+    } else {
+      showSuccess(t("scoreboard.quyen.reconnect_judge_success", { number: device.referrer }));
+    }
+    handleRefreshDevices();
   };
 
   const handleDisconnect = (device) => {
@@ -1132,32 +1161,33 @@ const BangDiemDoiKhang = () => {
       if (event.key === "F2") {
         event.preventDefault();
 
+        const openPayload = () => ({
+          matchInfo: matchInfo,
+          redScore: redScore,
+          blueScore: blueScore,
+          timeLeft: timeLeft,
+          currentRound: currentRound,
+          isRunning: isRunning,
+          isBreakTime: isBreakTime,
+          isMedicalTime: isMedicalTime,
+          lsLogo: lsLogo,
+          flashingRefs: flashingRefs,
+          remindRed: remindRed,
+          remindBlue: remindBlue,
+          warnRed: warnRed,
+          warnBlue: warnBlue,
+          kickRed: kickRed,
+          kickBlue: kickBlue,
+          medicalRed: medicalRed,
+          medicalBlue: medicalBlue,
+          buttonPermissions: buttonPermissions,
+          screenType: "doikhang",
+        });
         // Toggle secondary display window
         if (!showSecondaryDisplay) {
           // Mở cửa sổ mới
           if (window.electron && window.electron.openSecondaryDisplay) {
-            const result = await window.electron.openSecondaryDisplay({
-              matchInfo: matchInfo,
-              redScore: redScore,
-              blueScore: blueScore,
-              timeLeft: timeLeft,
-              currentRound: currentRound,
-              isRunning: isRunning,
-              isBreakTime: isBreakTime,
-              isMedicalTime: isMedicalTime,
-              lsLogo: lsLogo,
-              flashingRefs: flashingRefs,
-              remindRed: remindRed,
-              remindBlue: remindBlue,
-              warnRed: warnRed,
-              warnBlue: warnBlue,
-              kickRed: kickRed,
-              kickBlue: kickBlue,
-              medicalRed: medicalRed,
-              medicalBlue: medicalBlue,
-              buttonPermissions: buttonPermissions,
-              screenType: "doikhang",
-            });
+            const result = await window.electron.openSecondaryDisplay(openPayload());
             console.log("🖥️ Secondary display opened:", result);
             setShowSecondaryDisplay(true);
           }
@@ -1166,7 +1196,13 @@ const BangDiemDoiKhang = () => {
           if (window.electron && window.electron.closeSecondaryDisplay) {
             const result = await window.electron.closeSecondaryDisplay();
             console.log("🖥️ Secondary display closed:", result);
-            setShowSecondaryDisplay(false);
+            if (result && result.success === false && window.electron.openSecondaryDisplay) {
+              // Cửa sổ phụ đã bị đóng bằng chuột → F2 mở lại ngay (không phải bấm 2 lần)
+              await window.electron.openSecondaryDisplay(openPayload());
+              setShowSecondaryDisplay(true);
+            } else {
+              setShowSecondaryDisplay(false);
+            }
           }
         }
       }
@@ -1304,7 +1340,7 @@ const BangDiemDoiKhang = () => {
       console.log("⏸️ Timer tạm dừng do mở modal hoặc đã chọn winner");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showConfigModal, showHistoryModal, showWinnerModal, announcedWinner]);
+  }, [showConnectionModal, showConfigModal, showHistoryModal, showWinnerModal, announcedWinner]); // F1 (kết nối giám định) cũng dừng đồng hồ
 
   // State cho chế độ bàn phím — đọc từ configSystem đã lưu
   const [keyboardMode, setKeyboardMode] = useState(
@@ -1345,15 +1381,19 @@ const BangDiemDoiKhang = () => {
       showConfigModal,
       showHistoryModal,
       showConnectionModal,
+      showMatchListModal,
+      isConfirmOpen: !!modalProps?.isOpen,
       setShowMatchListModal,
       setIsSoundEnabled,
-      setShowSecondaryDisplay,
+      // F2 do listener riêng (mở/đóng cửa sổ phụ) xử lý. Không truyền setShowSecondaryDisplay ở đây:
+      // đổi state trong handler này làm React render lại và gỡ listener F2 trước khi nó kịp chạy
+      // → state "đang mở" nhưng không có cửa sổ (phải bấm F2 nhiều lần).
     });
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showConfigModal, showHistoryModal, showConnectionModal, keyboardMode]);
+  }, [showConfigModal, showHistoryModal, showConnectionModal, showMatchListModal, modalProps?.isOpen, keyboardMode]);
 
   // Hiển thị kết quả khi quay lại trận đã kết thúc
   useEffect(() => {
@@ -1466,7 +1506,10 @@ const BangDiemDoiKhang = () => {
           blue_name: match.blue_name,
           blue_unit: match.blue_unit || "",
           blue_country: match.blue_country || "vietnam",
-          status: match.status || "PENDING", // PENDING, ONGOING, FINISHED
+          // API trả match_status (WAI/IN/FIN) – trước đây đọc match.status (không có) nên mọi trận đều "Chờ thi đấu"
+          status:
+            { WAI: "PENDING", IN: "ONGOING", FIN: "FINISHED" }[match.match_status || match.status] ||
+            match.match_status || match.status || "PENDING", // PENDING, ONGOING, FINISHED
           match_name: match.match_name || "",
           team_name: match.team_name || "",
           winner: match.winner || null, // "RED" | "BLUE" | null
@@ -1984,9 +2027,14 @@ const BangDiemDoiKhang = () => {
 
   // Hàm undo action cuối
   const undoLastAction = () => {
-    if (actionHistory.length === 0) return;
+    // Bỏ qua các dòng chỉ ghi nhận tín hiệu giám định (score-ref: GĐ bấm, score-miss: bấm ngoài giờ)
+    // – chúng không làm đổi điểm nên Ctrl+Z phải hoàn tác thao tác thật gần nhất.
+    const undoIndex = actionHistory.findIndex(
+      (a) => a.actionType !== "score-ref" && a.actionType !== "score-miss",
+    );
+    if (undoIndex < 0) return;
 
-    const lastAction = actionHistory[0];
+    const lastAction = actionHistory[undoIndex];
 
     // Restore state từ action trước đó
     if (lastAction.actionType === "score") {
@@ -2024,7 +2072,7 @@ const BangDiemDoiKhang = () => {
     }
 
     // Xóa action khỏi history
-    setActionHistory((prev) => prev.slice(1));
+    setActionHistory((prev) => prev.filter((a) => a !== lastAction));
   };
 
   // Hàm kiểm tra điểm tuyệt đối
@@ -2697,9 +2745,10 @@ const BangDiemDoiKhang = () => {
       // IN: đăng trong trận thì hỏi bỏ qua
 
       if (["IN"].includes(currentStatus)) {
-        const confirmed = await showWarning(
+        // showWarning chỉ là thông báo nổi (tự trả về true) → dùng hộp xác nhận thật
+        const confirmed = await showConfirm(
           t("scoreboard.doikhang.match_in_progress_warning") + "\n\n" + t("scoreboard.doikhang.data_will_not_be_saved"),
-          { title: t("scoreboard.doikhang.warning_title"), confirmText: t("common.yes") },
+          { title: t("scoreboard.doikhang.warning_title"), confirmText: t("common.yes"), cancelText: t("common.cancel") },
         );
         if (!confirmed) {
           return; // User hủy
@@ -2855,9 +2904,10 @@ const BangDiemDoiKhang = () => {
         // Trạng thái WAI hoặc IN -> Cần lưu kết quả trước khi chuyển trận
 
         // Hỏi xác nhận
-        const confirmed = await showWarning(
+        // showWarning chỉ là thông báo nổi (tự trả về true, không hỏi) → dùng hộp xác nhận thật
+        const confirmed = await showConfirm(
           t("scoreboard.doikhang.confirm_finish_match"),
-          { title: t("scoreboard.doikhang.confirm_end_match"), confirmText: t("scoreboard.doikhang.end_match") },
+          { title: t("scoreboard.doikhang.confirm_end_match"), confirmText: t("scoreboard.doikhang.end_match"), cancelText: t("common.cancel") },
         );
         if (!confirmed) {
           return; // User hủy
@@ -3061,7 +3111,8 @@ const BangDiemDoiKhang = () => {
       resetTimer();
 
       // dùng khi trạng thái trấn trạn thi đấu sau có dữ liệu
-      if (nextMatch.winner != null) {
+      // Trận sau vừa được tạo (chưa có trong danh sách) → nextMatch undefined
+      if (nextMatch?.winner != null) {
         // tạo animation winner
         const winnerData = {
           team: nextMatch.winner,

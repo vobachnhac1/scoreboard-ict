@@ -432,8 +432,14 @@ export default function ManagementConnectionSocket() {
 
   // Hàm tạo lại kết nối socket
   const handleRecreateConnection = async () => {
+    // Cảnh báo rõ: khởi động lại kết nối của bảng điểm làm máy chủ ngắt TOÀN BỘ giám định trong phòng
+    const judgeCount = clientDevices.filter((d) => d.status === "active").length;
     const confirmReconnect = await showConfirm(
-      t("connection.confirm_reconnect_message"),
+      t("ui.connect.confirm_restart_judges", {
+        count: judgeCount,
+        defaultValue:
+          "Khởi động lại kết nối sẽ NGẮT tất cả {{count}} điện thoại giám định đang kết nối.\n\nSau đó mỗi giám định phải mở lại ứng dụng (quét lại mã QR nếu cần), bấm Đăng ký và được duyệt lại vào vị trí.",
+      }),
       {
         title: t("connection.confirm_reconnect"),
         confirmText: t("connection.recreate"),

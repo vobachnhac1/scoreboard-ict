@@ -28,6 +28,26 @@ import {
 } from "../../config/redux/reducers/socket-reducer";
 import { initSocket as initSocketUtil } from "../../utils/socketUtils";
 import IpMasker from "../../common/IpMasker";
+import { socketClient } from "../../config/routes";
+
+/** Làm tròn điểm 2 chữ số thập phân */
+const roundScore = (v) => Math.round((Number(v) || 0) * 100) / 100;
+
+/** Chờ 1 phản hồi RES_ROOM_ADMIN theo path (null nếu hết thời gian) */
+const waitAdminReply = (path, timeout = 3000) =>
+  new Promise((resolve) => {
+    const handler = (res) => {
+      if (res?.path !== path) return;
+      clearTimeout(timer);
+      socketClient.off("RES_ROOM_ADMIN", handler);
+      resolve(res);
+    };
+    const timer = setTimeout(() => {
+      socketClient.off("RES_ROOM_ADMIN", handler);
+      resolve(null);
+    }, timeout);
+    socketClient.on("RES_ROOM_ADMIN", handler);
+  });
 
 // Audio variables
 let bellAudio = null;
@@ -296,7 +316,7 @@ export default function BangDiemQuyen() {
 
   // F2 / nút "Màn hình phụ" - Bật/tắt cửa sổ màn hình phụ (Electron)
   const toggleSecondaryDisplay = async () => {
-    if (!showSecondaryDisplay) {
+    const openSecondary = async () => {
       // Mở cửa sổ mới
       if (window.electron && window.electron.openSecondaryDisplay) {
         const dataToSend = {
@@ -311,12 +331,20 @@ export default function BangDiemQuyen() {
         console.log("🖥️ Secondary display opened:", result);
         setShowSecondaryDisplay(true);
       }
+    };
+    if (!showSecondaryDisplay) {
+      await openSecondary();
     } else {
       // Đóng cửa sổ
       if (window.electron && window.electron.closeSecondaryDisplay) {
         const result = await window.electron.closeSecondaryDisplay();
         console.log("🖥️ Secondary display closed:", result);
-        setShowSecondaryDisplay(false);
+        if (result && result.success === false) {
+          // Cửa sổ phụ đã bị đóng bằng chuột → bấm F2 mở lại ngay (không phải bấm 2 lần)
+          await openSecondary();
+        } else {
+          setShowSecondaryDisplay(false);
+        }
       }
     }
   };
@@ -513,14 +541,22 @@ export default function BangDiemQuyen() {
   const handleReconnect = async (device) => {
     console.log(`Reconnecting to Judge ${device.referrer}...`);
     try {
-      // Emit reconnect event
+      // Emit reconnect event – chờ máy chủ xác nhận (RES_ROOM_ADMIN path RECONNECT_CLIENT)
+      const replyPromise = waitAdminReply("RECONNECT_CLIENT");
       emitSocketEvent("RECONNECT_CLIENT", {
         socket_id: device.socket_id,
         room_id: device.room_id,
         referrer: device.referrer,
       });
-
-      await new Promise((resolve) => setTimeout(resolve, 800));
+      const reply = await replyPromise;
+      if (!reply || reply.status !== 200) {
+        showError(
+          `${t("scoreboard.quyen.reconnect_judge_error", { number: device.referrer })}` +
+            (reply?.message ? `: ${reply.message}` : ""),
+        );
+        handleRefreshDevices();
+        return;
+      }
 
       showSuccess(
         t("scoreboard.quyen.reconnect_judge_success", { number: device.referrer }),
@@ -613,16 +649,21 @@ export default function BangDiemQuyen() {
     // Sử dụng currentScores nếu được truyền vào, nếu không thì dùng state scores
     const scoresToCalculate = currentScores || scoresRef.current;
 
-    if (!scoresToCalculate?.judge1) return;
     // Loại bỏ total và hidden để chỉ lấy điểm giám định
-    const { total, hidden, ...judgeScores } = scoresToCalculate;
+    const { total, hidden, ...judgeScores } = scoresToCalculate || {};
+    // Chưa có giám định nào chấm → báo rõ (trước đây GĐ1 = 0 là im lặng không tính)
+    if (!Object.keys(judgeScores).some((k) => k.startsWith("judge") && Number(judgeScores[k]) > 0)) {
+      showAlert(t("ui.quyen.no_scores_to_calculate", "Chưa có điểm giám định nào để tính."));
+      return;
+    }
 
     if (configSystem.so_giam_dinh == 3) {
       const calculatedTotal =
         Number(judgeScores.judge1 || 0) +
         Number(judgeScores.judge2 || 0) +
         Number(judgeScores.judge3 || 0);
-      const newScores = { ...judgeScores, total: calculatedTotal };
+      // Làm tròn 2 chữ số (tránh hiển thị lỗi số thực kiểu 25.200000000000003)
+      const newScores = { ...judgeScores, total: roundScore(calculatedTotal) };
       setScores(newScores);
       return newScores;
     } else if (configSystem.so_giam_dinh == 5) {
@@ -684,7 +725,7 @@ export default function BangDiemQuyen() {
       }
       const newScores = {
         ...judgeScores,
-        total: calculatedTotal,
+        total: roundScore(calculatedTotal),
         hidden: { maxIndex: selectedMaxIndex, minIndex: selectedMinIndex },
       };
       setScores(newScores);

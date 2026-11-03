@@ -12,6 +12,7 @@ const AREAS = [
   ['70-sync', 'Đồng bộ LAN'],
   ['80-admin', 'Quản trị khách hàng & lệnh từ xa'],
   ['85-portal', 'Cổng khách hàng'],
+  ['86-registration', 'Đăng ký giải trực tuyến & kết quả công khai'],
   ['90-security', 'Bảo mật & phân quyền'],
   ['95-deploy', 'Triển khai production'],
 ];

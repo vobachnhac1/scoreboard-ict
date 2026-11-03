@@ -113,6 +113,8 @@ start_be() {
         database: process.env.DB_DATABASE, entities: [process.cwd() + '/dist/database/entities/*.entity.js'], synchronize: true });
       ds.initialize().then(() => ds.destroy()).catch((e) => { console.error(e.message); process.exit(1); });"
     npm run -s migration:client-portal 2>&1 | grep -E "✅|❌" || true
+    # Đăng ký giải trực tuyến (bỏ qua nếu backend chưa có script)
+    if grep -q '"migration:online-registration"' package.json; then npm run -s migration:online-registration 2>&1 | grep -E "✅|❌" || true; fi
     npm run -s seed:superadmin >/dev/null 2>&1 || true
     nohup node dist/main.js > "$RUN/be.log" 2>&1 & echo $! > "$RUN/be.pid" )
   wait_http "http://127.0.0.1:$BE_PORT/api/docs" 60 || { c_err "Backend không lên – xem $RUN/be.log"; tail -20 "$RUN/be.log"; exit 1; }

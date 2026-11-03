@@ -993,6 +993,7 @@ export default defineSuite({ id: 'registration', area: '86-registration', title:
     c.eq(l.status, 403, 'login');
     c.eq(l.body?.code, 'UNIT_LOCKED', 'login code');
     c.eq(l.body?.message, 'Giải đã kết thúc, tài khoản đã khoá', 'login message');
+    c.eq(l.body?.details?.eventSlug, S.E.slug, 'login details.eventSlug (web dẫn sang trang kết quả công khai)');
     expectCode(c, await redeem({ code: S.units.u4.code, password: 'DonVi4@12345' }), 'INVITE_INVALID', 'mã chưa dùng');
     expectCode(c, await be.patch(`/portal/events/${S.E.id}`, { name: 'Sửa sau kết thúc' }, pt()), 'INVALID_STATUS', 'sửa giải');
     expectCode(c, await be.post(`/portal/events/${S.E.id}/finish`, undefined, pt()), 'INVALID_STATUS', 'kết thúc lần 2');

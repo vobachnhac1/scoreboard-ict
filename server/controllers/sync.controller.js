@@ -1,6 +1,5 @@
 const SyncService = require('../services/sync');
-const { DB_SCHEME } = require('../services/common/constant_sql');
-const Database = require('better-sqlite3');
+const cloudBackup = require('../services/cloud/backup.service');
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
@@ -119,7 +118,7 @@ class SyncController {
             });
         } catch (error) {
             console.error('Error exportData:', error);
-            return res.status(500).json({
+            return res.status(error.status || 500).json({
                 success: false,
                 message: 'Lỗi khi export dữ liệu',
                 error: error.message
@@ -153,7 +152,7 @@ class SyncController {
             });
         } catch (error) {
             console.error('Error importData:', error);
-            return res.status(500).json({
+            return res.status(error.status || 500).json({
                 success: false,
                 message: 'Lỗi khi import dữ liệu',
                 error: error.message
@@ -179,7 +178,7 @@ class SyncController {
             });
         } catch (error) {
             console.error('Error getMetadata:', error);
-            return res.status(500).json({
+            return res.status(error.status || 500).json({
                 success: false,
                 message: 'Lỗi khi lấy metadata',
                 error: error.message
@@ -202,7 +201,7 @@ class SyncController {
             });
         } catch (error) {
             console.error('Error getTables:', error);
-            return res.status(500).json({
+            return res.status(error.status || 500).json({
                 success: false,
                 message: 'Lỗi khi lấy danh sách bảng',
                 error: error.message
@@ -230,7 +229,7 @@ class SyncController {
             });
         } catch (error) {
             console.error('Error getTableRecords:', error);
-            return res.status(500).json({
+            return res.status(error.status || 500).json({
                 success: false,
                 message: 'Lỗi khi lấy records',
                 error: error.message
@@ -253,7 +252,7 @@ class SyncController {
             });
         } catch (error) {
             console.error('Error getAllTables:', error);
-            return res.status(500).json({
+            return res.status(error.status || 500).json({
                 success: false,
                 message: 'Lỗi khi lấy danh sách bảng',
                 error: error.message
@@ -277,7 +276,7 @@ class SyncController {
             });
         } catch (error) {
             console.error('Error deleteTable:', error);
-            return res.status(500).json({
+            return res.status(error.status || 500).json({
                 success: false,
                 message: error.message || 'Lỗi khi xóa bảng',
                 error: error.message
@@ -310,7 +309,7 @@ class SyncController {
             });
         } catch (error) {
             console.error('Error deleteTables:', error);
-            return res.status(500).json({
+            return res.status(error.status || 500).json({
                 success: false,
                 message: 'Lỗi khi xóa bảng',
                 error: error.message
@@ -334,7 +333,7 @@ class SyncController {
             });
         } catch (error) {
             console.error('Error deleteRecord:', error);
-            return res.status(500).json({
+            return res.status(error.status || 500).json({
                 success: false,
                 message: error.message || 'Lỗi khi xóa record',
                 error: error.message
@@ -367,7 +366,7 @@ class SyncController {
             });
         } catch (error) {
             console.error('Error deleteRecords:', error);
-            return res.status(500).json({
+            return res.status(error.status || 500).json({
                 success: false,
                 message: 'Lỗi khi xóa records',
                 error: error.message
@@ -388,6 +387,23 @@ class SyncController {
                 return res.status(400).json({
                     success: false,
                     message: 'Thiếu tham số table, data hoặc session_id'
+                });
+            }
+            const validData = partial_rows
+                ? (typeof data === 'object' && !Array.isArray(data))
+                : (Array.isArray(data) && data.every((r) => r && typeof r === 'object' && !Array.isArray(r)));
+            if (typeof table !== 'string' || typeof session_id !== 'string' || !validData) {
+                return res.status(400).json({
+                    success: false,
+                    message: partial_rows
+                        ? 'Dữ liệu không hợp lệ: data phải là object khi gửi từng dòng'
+                        : 'Dữ liệu không hợp lệ: data phải là mảng bản ghi'
+                });
+            }
+            if (!SyncService.syncableTables[table]) {
+                return res.status(403).json({
+                    success: false,
+                    message: `Bảng ${table} không được phép đồng bộ`
                 });
             }
 
@@ -425,7 +441,7 @@ class SyncController {
             });
         } catch (error) {
             console.log('Error importToStaging:', error);
-            return res.status(500).json({
+            return res.status(error.status || 500).json({
                 success: false,
                 message: 'Lỗi khi lưu vào staging',
                 error: error.message
@@ -447,7 +463,7 @@ class SyncController {
             });
         } catch (error) {
             console.error('Error getStagingSessions:', error);
-            return res.status(500).json({
+            return res.status(error.status || 500).json({
                 success: false,
                 message: 'Lỗi khi lấy danh sách sessions',
                 error: error.message
@@ -473,7 +489,7 @@ class SyncController {
             });
         } catch (error) {
             console.error('Error getStagingData:', error);
-            return res.status(500).json({
+            return res.status(error.status || 500).json({
                 success: false,
                 message: 'Lỗi khi lấy dữ liệu staging',
                 error: error.message
@@ -506,7 +522,7 @@ class SyncController {
             });
         } catch (error) {
             console.error('Error updateStagingMapping:', error);
-            return res.status(500).json({
+            return res.status(error.status || 500).json({
                 success: false,
                 message: 'Lỗi khi cập nhật mapping',
                 error: error.message
@@ -530,7 +546,7 @@ class SyncController {
             });
         } catch (error) {
             console.error('Error applyStagingChanges:', error);
-            return res.status(500).json({
+            return res.status(error.status || 500).json({
                 success: false,
                 message: 'Lỗi khi áp dụng dữ liệu',
                 error: error.message
@@ -553,7 +569,7 @@ class SyncController {
             });
         } catch (error) {
             console.error('Error deleteStagingSession:', error);
-            return res.status(500).json({
+            return res.status(error.status || 500).json({
                 success: false,
                 message: 'Lỗi khi xóa session',
                 error: error.message
@@ -572,9 +588,8 @@ class SyncController {
             const backupFileName = `DigiSports_Backup_${dateStr}.sqlite`;
             const backupPath = path.join(tempDir, backupFileName);
 
-            const db = new Database(DB_SCHEME);
-            await db.backup(backupPath);
-            db.close();
+            // Bản chụp nhất quán, đã xoá phiên đám mây (deviceToken) để file gửi cho người khác không lộ quyền truy cập
+            await cloudBackup.createLocalSnapshot(backupPath);
 
             res.download(backupPath, backupFileName, (err) => {
                 if (err) {
@@ -587,7 +602,7 @@ class SyncController {
         } catch (error) {
             console.error('Error backupDatabase:', error);
             if (!res.headersSent) {
-                res.status(500).json({ success: false, message: 'Lỗi sao lưu CSDL', error: error.message });
+                res.status(error.status || 500).json({ success: false, message: 'Lỗi sao lưu CSDL', error: error.message });
             }
         }
     }
@@ -597,36 +612,39 @@ class SyncController {
      * Khôi phục CSDL từ file tải lên
      */
     async restoreDatabase(req, res) {
+        const uploadedFile = req.file?.path;
         try {
-            if (!req.file) {
+            if (!uploadedFile) {
                 return res.status(400).json({ success: false, message: 'Không tìm thấy file' });
             }
 
-            const uploadedFile = req.file.path;
+            // Kiểm tra file + chép dữ liệu giải đấu vào CSDL hiện tại trong 1 transaction.
+            // File sai định dạng → 400, CSDL không bị đụng tới. Bản quyền / phiên đám mây của máy này được giữ nguyên.
+            const result = await cloudBackup.restoreFromFile(uploadedFile);
 
-            // Đảm bảo đóng kết nối trước khi ghi đè
-            if (SyncService && SyncService.db) {
-                SyncService.db.close();
-                console.log(' Main database connection closed for restore.');
-            }
+            res.json({
+                success: true,
+                message: 'Khôi phục CSDL thành công. Ứng dụng sẽ tự động khởi động lại.',
+                data: result,
+            });
 
-            // Xóa file SHM và WAL để tránh corrupt db sau khi copy
-            if (fs.existsSync(`${DB_SCHEME}-shm`)) fs.unlinkSync(`${DB_SCHEME}-shm`);
-            if (fs.existsSync(`${DB_SCHEME}-wal`)) fs.unlinkSync(`${DB_SCHEME}-wal`);
-
-            // Ghi đè file chính
-            fs.copyFileSync(uploadedFile, DB_SCHEME);
-            fs.unlinkSync(uploadedFile);
-
-            res.json({ success: true, message: 'Khôi phục CSDL thành công. Ứng dụng sẽ tự động khởi động lại.' });
-
-            // Restart process to clear all memory sqlite connections
+            // Khởi động lại để các màn hình/bộ nhớ đệm nạp lại dữ liệu mới
             setTimeout(() => {
                 this.restartApp();
             }, 2000);
         } catch (error) {
             console.error('Error restoreDatabase:', error);
-            res.status(500).json({ success: false, message: 'Lỗi khôi phục CSDL', error: error.message });
+            res.status(error.status || 500).json({
+                success: false,
+                message: error.status === 400 ? error.message : 'Lỗi khôi phục CSDL',
+                error: error.message,
+            });
+        } finally {
+            try {
+                if (uploadedFile && fs.existsSync(uploadedFile)) fs.unlinkSync(uploadedFile);
+            } catch (e) {
+                /* ignore */
+            }
         }
     }
 
@@ -640,7 +658,7 @@ class SyncController {
             // Trả về thêm info về authMode để Frontend biết
             res.json({ success: true, data: { isAuthenticated: isAuth, authUrl, authMode: GoogleDriveService.authMode } });
         } catch (error) {
-            res.status(500).json({ success: false, message: error.message });
+            res.status(error.status || 500).json({ success: false, message: error.message });
         }
     }
 
@@ -653,7 +671,7 @@ class SyncController {
             await GoogleDriveService.authorize(code);
             res.json({ success: true, message: 'Kết nối Google Drive thành công' });
         } catch (error) {
-            res.status(500).json({ success: false, message: 'Lỗi xác thực Google: ' + error.message });
+            res.status(error.status || 500).json({ success: false, message: 'Lỗi xác thực Google: ' + error.message });
         }
     }
 
@@ -671,7 +689,7 @@ class SyncController {
             res.json({ success: true, data: backups });
         } catch (error) {
             console.error('Error listCloudBackups:', error);
-            res.status(500).json({ success: false, message: 'Lỗi lấy danh sách sao lưu từ Cloud', error: error.message });
+            res.status(error.status || 500).json({ success: false, message: 'Lỗi lấy danh sách sao lưu từ Cloud', error: error.message });
         }
     }
 
@@ -694,9 +712,7 @@ class SyncController {
 
             console.log(`[SyncController] Creating local backup file: ${fileName}`);
             // Tạo bản sao lưu tĩnh trước
-            const db = new Database(DB_SCHEME);
-            await db.backup(tempPath);
-            db.close();
+            await cloudBackup.createLocalSnapshot(tempPath);
 
             console.log('[SyncController] Local backup created. Resolving Drive folders...');
             // Tìm/Tạo thư mục thiết bị
@@ -714,7 +730,7 @@ class SyncController {
             res.json({ success: true, message: 'Sao lưu lên Google Drive thành công', data: result });
         } catch (error) {
             console.error('[SyncController] Error backupToCloud:', error);
-            res.status(500).json({ success: false, message: 'Lỗi sao lưu lên Cloud', error: error.message });
+            res.status(error.status || 500).json({ success: false, message: 'Lỗi sao lưu lên Cloud', error: error.message });
         }
     }
 
@@ -743,18 +759,12 @@ class SyncController {
             await GoogleDriveService.downloadFile(fileId, tempPath);
             console.log('[SyncController] Download complete. Restoring database...');
 
-            // Đảm bảo đóng kết nối trước khi ghi đè
-            if (SyncService && SyncService.db) {
-                SyncService.db.close();
-                console.log(' Main database connection closed for cloud restore.');
+            // Kiểm tra file + giữ nguyên bản quyền/phiên đám mây (không ghi đè cả file CSDL)
+            try {
+                await cloudBackup.restoreFromFile(tempPath);
+            } finally {
+                if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
             }
-
-            // Áp dụng logic restore giống restoreDatabase
-            if (fs.existsSync(`${DB_SCHEME}-shm`)) fs.unlinkSync(`${DB_SCHEME}-shm`);
-            if (fs.existsSync(`${DB_SCHEME}-wal`)) fs.unlinkSync(`${DB_SCHEME}-wal`);
-
-            fs.copyFileSync(tempPath, DB_SCHEME);
-            fs.unlinkSync(tempPath);
 
             res.json({ success: true, message: 'Khôi phục từ Cloud thành công. Ứng dụng sẽ khởi động lại.' });
 
@@ -763,7 +773,7 @@ class SyncController {
             }, 2000);
         } catch (error) {
             console.error('Error restoreFromCloud:', error);
-            res.status(500).json({ success: false, message: 'Lỗi khôi phục từ Cloud', error: error.message });
+            res.status(error.status || 500).json({ success: false, message: 'Lỗi khôi phục từ Cloud', error: error.message });
         }
     }
 
@@ -776,7 +786,7 @@ class SyncController {
             res.json({ success: true, message: 'Kết nối FTP thành công!' });
         } catch (error) {
             console.error('[SyncController] FTP Test Connection Error:', error);
-            res.status(500).json({ success: false, message: 'Lỗi kết nối FTP: ' + error.message });
+            res.status(error.status || 500).json({ success: false, message: 'Lỗi kết nối FTP: ' + error.message });
         }
     }
 
@@ -790,7 +800,7 @@ class SyncController {
             res.json({ success: true, data: backups });
         } catch (error) {
             console.error('Error listFtpBackups:', error);
-            res.status(500).json({ success: false, message: 'Lỗi lấy danh sách sao lưu từ FTP', error: error.message });
+            res.status(error.status || 500).json({ success: false, message: 'Lỗi lấy danh sách sao lưu từ FTP', error: error.message });
         }
     }
 
@@ -807,9 +817,7 @@ class SyncController {
             const tempPath = path.join(tempDir, fileName);
 
             console.log(`[SyncController] Creating local backup file: ${fileName}`);
-            const db = new Database(DB_SCHEME);
-            await db.backup(tempPath);
-            db.close();
+            await cloudBackup.createLocalSnapshot(tempPath);
 
             console.log('[SyncController] Uploading to FTP...');
             const result = await FtpService.uploadFile(tempPath, fileName, uuid);
@@ -821,7 +829,7 @@ class SyncController {
             res.json({ success: true, message: 'Sao lưu lên FTP thành công', data: result });
         } catch (error) {
             console.error('[SyncController] Error backupToFtp:', error);
-            res.status(500).json({ success: false, message: 'Lỗi sao lưu lên FTP', error: error.message });
+            res.status(error.status || 500).json({ success: false, message: 'Lỗi sao lưu lên FTP', error: error.message });
         }
     }
 
@@ -843,17 +851,12 @@ class SyncController {
 
             console.log('[SyncController] Download complete. Restoring database...');
 
-            // Đảm bảo đóng kết nối trước khi ghi đè
-            if (SyncService && SyncService.db) {
-                SyncService.db.close();
-                console.log(' Main database connection closed for FTP restore.');
+            // Kiểm tra file + giữ nguyên bản quyền/phiên đám mây (không ghi đè cả file CSDL)
+            try {
+                await cloudBackup.restoreFromFile(tempPath);
+            } finally {
+                if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
             }
-
-            if (fs.existsSync(`${DB_SCHEME}-shm`)) fs.unlinkSync(`${DB_SCHEME}-shm`);
-            if (fs.existsSync(`${DB_SCHEME}-wal`)) fs.unlinkSync(`${DB_SCHEME}-wal`);
-
-            fs.copyFileSync(tempPath, DB_SCHEME);
-            fs.unlinkSync(tempPath);
 
             res.json({ success: true, message: 'Khôi phục từ FTP thành công. Ứng dụng sẽ khởi động lại.' });
 
@@ -862,7 +865,7 @@ class SyncController {
             }, 2000);
         } catch (error) {
             console.error('Error restoreFromFtp:', error);
-            res.status(500).json({ success: false, message: 'Lỗi khôi phục từ FTP', error: error.message });
+            res.status(error.status || 500).json({ success: false, message: 'Lỗi khôi phục từ FTP', error: error.message });
         }
     }
 
@@ -895,7 +898,7 @@ class SyncController {
             });
         } catch (error) {
             console.error('[SyncController] Error downloadFtpBackup:', error);
-            res.status(500).json({ success: false, message: 'Lỗi tải file từ FTP', error: error.message });
+            res.status(error.status || 500).json({ success: false, message: 'Lỗi tải file từ FTP', error: error.message });
         }
     }
 }

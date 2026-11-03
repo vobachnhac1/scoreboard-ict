@@ -46,3 +46,8 @@ server/uploads/logos/*
 
 # Font do webpack sinh ra khi build
 public/fonts/
+
+# Thông tin đăng nhập SFTP / Google (hệ thống sao lưu cũ) – KHÔNG commit, KHÔNG đóng gói
+server/google-api/*.json
+!server/google-api/ftp_config.json
+!server/google-api/google_drive_config.json

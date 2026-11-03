@@ -123,6 +123,14 @@ InitSocket = async (io) => {
         console.log('fetchAdminConfig config: ', config);
     })
 
+    // Danh sách kết nối gửi cho giao diện: KHÔNG kèm token của giám định (chỉ server cần token)
+    const publicConn = () => Object.fromEntries(
+        Object.entries(MapConn).map(([k, v]) => [k, v ? { ...v, token: null, has_token: !!v.token } : v])
+    );
+    // Phòng riêng của các socket bảng điểm (desktop) để nhận danh sách kết nối
+    const ADMIN_ROOM = '__scoreboard_admins__';
+    const LOOPBACK_RE = /^(127\.|::1$|::ffff:127\.)/;
+
     io.on('connection', (socket) => {
         console.log('\nMột client đã kết nối:', socket.id);
         // admin
@@ -145,14 +153,40 @@ InitSocket = async (io) => {
         }   
         list_connect.push(init);
         MapConn[`${socket.id}`] = init
-        connAdmin = init
         console.log('MapConn: ', MapConn);
-        io.emit('RES_ROOM_ADMIN', {
+
+        // Bảng điểm (giao diện desktop) luôn nối socket qua localhost; điện thoại nối qua LAN.
+        const isLocalSocket = () =>
+            LOOPBACK_RE.test(socket.handshake.address || '') || process.env.SCOREBOARD_ALLOW_REMOTE_ADMIN === '1';
+        // Socket đã đăng ký làm giám định (REGISTER / gửi thông tin thiết bị) thì không được làm bảng điểm
+        const isJudgeSocket = () => {
+            const c = MapConn[`${socket.id}`];
+            return !!c && c.register_status_code !== 'ADMIN' && (!!c.device_id ||
+                [STATE_REG_CONN.PROCESSING.CODE, STATE_REG_CONN.CONNECTED.CODE].includes(c.register_status_code));
+        };
+        const canActAsAdmin = () =>
+            MapConn[`${socket.id}`]?.register_status_code === 'ADMIN' || (isLocalSocket() && !isJudgeSocket());
+        // Chặn lệnh quản trị (duyệt/từ chối/ngắt/phân giám định...) từ thiết bị không phải bảng điểm
+        const requireAdmin = (eventName) => {
+            if (canActAsAdmin()) return true;
+            console.warn(`[socket] Từ chối ${eventName} từ ${socket.id} (${socket.handshake.address}): không phải bảng điểm`);
+            socket.emit('RES_MSG', {
+                type: eventName,
+                status: 403,
+                message: 'Không có quyền thực hiện thao tác quản trị',
+                data: null
+            });
+            return false;
+        };
+
+        // Giao diện desktop (localhost) nhận danh sách kết nối như trước; thiết bị trong LAN thì không
+        if (isLocalSocket()) socket.join(ADMIN_ROOM);
+        io.to(ADMIN_ROOM).emit('RES_ROOM_ADMIN', {
             status: 200,
             message: 'Thực hiện thành công',
             path:  "ADMIN_FETCH_CONN",
             data: {
-                ls_conn: MapConn
+                ls_conn: publicConn()
             }
         });
 
@@ -182,7 +216,7 @@ InitSocket = async (io) => {
                 message: 'Thực hiện thành công',
                 path:  "ADMIN_FETCH_CONN",
                 data: {
-                    ls_conn: MapConn
+                    ls_conn: publicConn()
                 }
             });
         }))
@@ -190,16 +224,22 @@ InitSocket = async (io) => {
         // 1. Admin tạo một phòng để kết nối
         socket.on(CONSTANT.REGISTER_ROOM_ADMIN, safeSocketHandler('REGISTER_ROOM_ADMIN', async (input) => {
             console.log('|------ INPUT REGISTER_ROOM_ADMIN: ', input);
+            if (!isLocalSocket() || isJudgeSocket()) {
+                requireAdmin(CONSTANT.REGISTER_ROOM_ADMIN);
+                return;
+            }
             if(input?.room_id){
                 socket.join(input?.room_id);
+                socket.join(ADMIN_ROOM);
                 console.log(`${socket.id}(Admin) đã tham gia phòng ${input?.room_id}`);
-                // cập nhật dữ liệu
+                // cập nhật dữ liệu (gán ADMIN ngay – các lệnh quản trị gửi liền sau không bị từ chối)
                 const admin = MapConn[`${socket.id}`];
+                MapConn[`${socket.id}`] = { ...admin, register_status_code: 'ADMIN', register_status_name: 'ADMIN', room_id: input?.room_id };
                 // IP admin
                 const ip = await getIP();
 
                 MapConn[`${socket.id}`] = {
-                    ...admin,
+                    ...MapConn[`${socket.id}`],
                     admin_ip: ip,
                     connect_status_code: getConnectStatusCode('active'),
                     connect_status_name: getConnectStatusName('active'),
@@ -219,7 +259,7 @@ InitSocket = async (io) => {
                     message: 'Thực hiện thành công',
                     data: {
                         room_id: input?.room_id,
-                        ls_conn: MapConn
+                        ls_conn: publicConn()
                     }
                 });
             }
@@ -240,8 +280,7 @@ InitSocket = async (io) => {
                 return
             }
             if(client?.token){
-                console.log('client.token: ', client?.token);
-                io.to(input?.socket_id).emit('RES_MSG', {
+                socket.emit('RES_MSG', {
                     status: 200,
                     message: 'Đã phê duyệt kết nối',
                     type: RES_TYPE.APPROVE_CONNECT, 
@@ -275,7 +314,7 @@ InitSocket = async (io) => {
                 message: 'Thực hiện thành công',
                 data: {
                     room_id: input?.room_id,
-                    ls_conn: MapConn
+                    ls_conn: publicConn()
                 }
             });
 
@@ -290,6 +329,7 @@ InitSocket = async (io) => {
 
         // 3. Admin phê duyệt kết nối
         socket.on(CONSTANT.APPROVED, safeSocketHandler('APPROVED', (input) => {
+            if (!requireAdmin(CONSTANT.APPROVED)) return;
             console.log('|------ INPUT APPROVED: ', input);
             const token = crypto.randomBytes(32).toString('hex');
             const client = MapConn[`${input.socket_id}`]
@@ -299,7 +339,7 @@ InitSocket = async (io) => {
                     message: 'Thực hiện lỗi',
                     data: {
                         room_id: input?.room_id,
-                        ls_conn: MapConn
+                        ls_conn: publicConn()
                     }
                 });
                 return;
@@ -336,7 +376,7 @@ InitSocket = async (io) => {
                     message: 'Thực hiện thành công',
                     data: {
                         room_id: input?.room_id,
-                        ls_conn: MapConn
+                        ls_conn: publicConn()
                     }
                 });
             }
@@ -344,6 +384,7 @@ InitSocket = async (io) => {
 
         // 4. Admin từ chối kết nối
         socket.on(CONSTANT.REJECTED, safeSocketHandler('REJECTED', (input) => {
+            if (!requireAdmin(CONSTANT.REJECTED)) return;
             console.log('|------ INPUT REJECTED: ', input);
             const client = MapConn[`${input.socket_id}`];
             if(!client){
@@ -352,7 +393,7 @@ InitSocket = async (io) => {
                     message: 'Thực hiện lỗi',
                     data: {
                         room_id: input?.room_id,
-                        ls_conn: MapConn
+                        ls_conn: publicConn()
                     }
                 });
                 return;
@@ -378,13 +419,14 @@ InitSocket = async (io) => {
                 message: 'Thực hiện thành công',
                 data: {
                     room_id: input?.room_id,
-                    ls_conn: MapConn
+                    ls_conn: publicConn()
                 }
             });
         }));
 
         // 5. Admin ngắt kết nối client
         socket.on(CONSTANT.DISCONNECT_CLIENT, safeSocketHandler('DISCONNECT_CLIENT', (input) => {
+            if (!requireAdmin(CONSTANT.DISCONNECT_CLIENT)) return;
             console.log('|------ INPUT DISCONNECT_CLIENT: ', input);
             const client = MapConn[`${input.socket_id}`];
             if(!client){
@@ -393,7 +435,7 @@ InitSocket = async (io) => {
                     message: 'Thực hiện lỗi',
                     data: {
                         room_id: input?.room_id,
-                        ls_conn: MapConn
+                        ls_conn: publicConn()
                     }
                 });
                 return;
@@ -427,7 +469,7 @@ InitSocket = async (io) => {
                 message: 'Thực hiện thành công',
                 data: {
                     room_id: input?.room_id,
-                        ls_conn: MapConn
+                        ls_conn: publicConn()
                 }
             });
 
@@ -649,6 +691,7 @@ InitSocket = async (io) => {
 
         // 8. Nhận tin nhắn từ admin
         socket.on(CONSTANT.REQ_MSG_ADMIN, safeSocketHandler('REQ_MSG_ADMIN', (input) => {
+            if (!requireAdmin(CONSTANT.REQ_MSG_ADMIN)) return;
             // cập nhật thông tin | vị trí giám định
             const {referrer, socket_id, room_id } = input;
             const rc_socket = MapConn[`${socket_id}`];
@@ -673,7 +716,7 @@ InitSocket = async (io) => {
                     message: 'Thực hiện thành công',
                     data: {
                         room_id: room_id,
-                        ls_conn: MapConn
+                        ls_conn: publicConn()
                     }
                 });
                 // gửi Mobile
@@ -697,12 +740,13 @@ InitSocket = async (io) => {
 
         // 9. Admin:  Lấy thông tin kết nối socket
         socket.on(CONSTANT.ADMIN_FETCH_CONN, safeSocketHandler('ADMIN_FETCH_CONN', () => {
+            if (!requireAdmin(CONSTANT.ADMIN_FETCH_CONN)) return;
             socket.emit('RES_ROOM_ADMIN',{
                 path: CONSTANT.ADMIN_FETCH_CONN,
                 status: 200,
                 message: 'Thực hiện thành công',
                 data: {
-                    ls_conn: MapConn
+                    ls_conn: publicConn()
                 }
             })
         }))
@@ -1014,6 +1058,7 @@ InitSocket = async (io) => {
 
         // 13. DK_INFO: lắng nghe thông tin đk
         socket.on(CONSTANT.DK_INFO, safeSocketHandler('DK_INFO', (input) => {
+            if (!requireAdmin(CONSTANT.DK_INFO)) return;
             console.log('DK_INFO: ', input);
             // io.to(client.room_id).emit(CONSTANT.DK_INFO, input);
             const client = MapConn[`${socket.id}`];
@@ -1042,6 +1087,7 @@ InitSocket = async (io) => {
 
         // 14. QUYEN_INFO: lắng nghe thông tin quyền
         socket.on(CONSTANT.QUYEN_INFO, safeSocketHandler('QUYEN_INFO', (input) => {
+            if (!requireAdmin(CONSTANT.QUYEN_INFO)) return;
             console.log('QUYEN_INFO: ', input);
             // io.to(client.room_id).emit(CONSTANT.QUYEN_INFO, input);
             const client = MapConn[`${socket.id}`];
@@ -1071,6 +1117,7 @@ InitSocket = async (io) => {
 
         // 15. SET_PERMISSION_REF: cấp quyền chấm điểm, và phân luôn giám định
         socket.on(CONSTANT.SET_PERMISSION_REF, safeSocketHandler('SET_PERMISSION_REF', (input) => {
+            if (!requireAdmin(CONSTANT.SET_PERMISSION_REF)) return;
             fetchAdminConfig().then((res) => {
                 config = {cau_hinh_lay_diem_thap : true, ...res};
                 console.log('fetchAdminConfig config: ', config);
@@ -1098,7 +1145,9 @@ InitSocket = async (io) => {
                 admin.permission = 9;
                 admin.token = null;
                 socket.join(room_id);
+                socket.join(ADMIN_ROOM);
                 MapConn[`${socket.id}`] = admin
+                connAdmin = admin
                 console.log(`[SET_PERMISSION_REF] - ADMIN ${socket.id} đã tham gia phòng ${room_id}`);
             }
             if(!client){
@@ -1107,7 +1156,7 @@ InitSocket = async (io) => {
                     message: 'Thực hiện lỗi',
                     data: {
                         room_id: __room_id,
-                        ls_conn: MapConn
+                        ls_conn: publicConn()
                     }
                 });
                 return;
@@ -1134,7 +1183,7 @@ InitSocket = async (io) => {
                 message: 'Thực hiện thành công',
                 data: {
                     room_id: __room_id,
-                    ls_conn: MapConn
+                    ls_conn: publicConn()
                 }
             });   
 
@@ -1153,14 +1202,15 @@ InitSocket = async (io) => {
                 config = {cau_hinh_lay_diem_thap : true, ...res};
                 console.log('fetchAdminConfig config: ', config);
             })
-            socket.join(connAdmin?.room_id);
-            io.to(connAdmin.room_id).emit(CONSTANT.GET_CONFIG, {
+            const cfgRoom = connAdmin?.room_id;
+            if (cfgRoom) socket.join(cfgRoom);
+            (cfgRoom ? io.to(cfgRoom) : socket).emit(CONSTANT.GET_CONFIG, {
                 type: CONSTANT.GET_CONFIG,
                 status: 200,
                 message: 'Thực hiện thành công',
                 data: {
                     he_diem: Number(config.he_diem),
-                    room_id: connAdmin.room_id,
+                    room_id: cfgRoom ?? null,
                     thoi_gian_tinh_diem: Number(config.thoi_gian_tinh_diem),
                     cau_hinh_hinh_thuc_quyen: Number(config.cau_hinh_hinh_thuc_quyen),
                     cau_hinh_hinh_thuc_doikhang: Number(config.cau_hinh_hinh_thuc_doikhang),

@@ -262,6 +262,74 @@ class CloudBackupService {
         }
     }
 
+    /**
+     * Kiểm tra `file` là CSDL SQLite hợp lệ của ứng dụng (đúng header, không hỏng, có bảng giải đấu).
+     * Lỗi → Error có status 400 để API trả "file không hợp lệ" thay vì ghi đè CSDL.
+     */
+    validateBackupFile(file) {
+        const invalid = (msg) => Object.assign(new Error(msg), { status: 400 });
+        let header = Buffer.alloc(0);
+        try {
+            const fd = fs.openSync(file, 'r');
+            try {
+                header = Buffer.alloc(16);
+                fs.readSync(fd, header, 0, 16, 0);
+            } finally {
+                fs.closeSync(fd);
+            }
+        } catch (e) {
+            throw invalid('Không đọc được tệp sao lưu.');
+        }
+        if (header.toString('latin1') !== 'SQLite format 3\u0000') {
+            throw invalid('Tệp không phải bản sao lưu CSDL hợp lệ (không phải SQLite).');
+        }
+        let db;
+        try {
+            db = new Database(file, { readonly: true, fileMustExist: true });
+            const r = db.pragma('quick_check', { simple: true });
+            if (r !== 'ok') throw invalid(`Tệp sao lưu bị hỏng (${r}).`);
+            const tables = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((x) => x.name));
+            if (!tables.has('competition_dk') && !tables.has('config_values')) {
+                throw invalid('Tệp SQLite này không phải bản sao lưu của ứng dụng (thiếu bảng dữ liệu giải đấu).');
+            }
+        } catch (e) {
+            if (e.status) throw e;
+            throw invalid(`Tệp sao lưu không hợp lệ: ${e.message}`);
+        } finally {
+            try {
+                db && db.close();
+            } catch (e) {
+                /* ignore */
+            }
+        }
+    }
+
+    /**
+     * Khôi phục từ file .sqlite tại máy (người dùng chọn file).
+     * Cùng quy tắc với khôi phục đám mây: kiểm tra file trước, giữ 1 bản sao tại máy,
+     * chép dữ liệu giải đấu trong 1 transaction, GIỮ NGUYÊN bản quyền / phiên đám mây của máy này.
+     */
+    async restoreFromFile(filePath) {
+        if (this.busy) throw Object.assign(new Error('Đang có thao tác sao lưu/khôi phục khác, vui lòng đợi.'), { status: 409 });
+        this.validateBackupFile(filePath);
+        this.busy = 'RESTORE';
+        try {
+            const localCopy = await this._localSafetyCopy();
+            const stats = this._applyRestore(filePath);
+            store.set('lastRestoreAt', new Date().toISOString());
+            return { localSafetyCopy: localCopy, ...stats };
+        } finally {
+            this.busy = null;
+        }
+    }
+
+    /** Bản sao lưu tại máy để tải về: CSDL nhất quán, đã xoá phiên đám mây (deviceToken) */
+    async createLocalSnapshot(destPath) {
+        await this._snapshot(destPath);
+        this._prepareSnapshot(destPath);
+        return destPath;
+    }
+
     /** Giữ 1 bản sao tại máy trước khi khôi phục (phòng khi mất mạng sau đó) */
     async _localSafetyCopy() {
         const dir = safetyDir();

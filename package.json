@@ -12,6 +12,7 @@
     "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
     "files": [
       "**/*",
+      "!server/google-api/**",
       "!**/*.ts",
       "!*.map",
       "!**/*.backup",

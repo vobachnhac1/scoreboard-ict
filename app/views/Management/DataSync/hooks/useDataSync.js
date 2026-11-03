@@ -649,9 +649,7 @@ export const useDataSync = () => {
             }
           }
 
-          // await axios.post(`${manualServerInfo.url}/api/sync/import-staging`, sendBody, { timeout: 30000 });
-          // THỰC HIỆN DEVELOP
-          await axios.post(`http://localhost:6789/api/sync/import-staging`, sendBody, { timeout: 30000 });
+          await axios.post(`${manualServerInfo.url}/api/sync/import-staging`, sendBody, { timeout: 30000 });
         }
       }
       setSyncing(false);

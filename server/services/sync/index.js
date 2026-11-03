@@ -23,6 +23,17 @@ class SyncService {
             // 'sync_staging'
         ];
 
+        // Bảng HỆ THỐNG - không cho đọc/ghi/xoá qua API đồng bộ (API này mở cho cả mạng LAN):
+        // bản quyền, mã thiết bị đám mây (deviceToken), tin nhắn quản trị, bảng staging nội bộ.
+        this.systemTables = [
+            'license',
+            'license_activation',
+            'license_child',
+            'client_session',
+            'client_message',
+            'sync_staging',
+        ];
+
         // Tự động load tất cả bảng từ database
         this.syncableTables = this.loadAllTablesFromDatabase();
 
@@ -72,6 +83,26 @@ class SyncService {
             console.log(' Staging table initialized');
         } catch (error) {
             console.error('Error initializing staging table:', error);
+        }
+    }
+
+    isSystemTable(tableName) {
+        return this.systemTables.includes(String(tableName || '').toLowerCase());
+    }
+
+    /**
+     * Chặn tên bảng không hợp lệ (tên bảng được ghép vào câu SQL) và bảng hệ thống.
+     */
+    assertTableAllowed(tableName) {
+        if (typeof tableName !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(tableName)) {
+            const err = new Error('Tên bảng không hợp lệ');
+            err.status = 400;
+            throw err;
+        }
+        if (this.isSystemTable(tableName)) {
+            const err = new Error(`Bảng ${tableName} là bảng hệ thống, không thể truy cập qua đồng bộ dữ liệu`);
+            err.status = 403;
+            throw err;
         }
     }
 
@@ -151,7 +182,7 @@ class SyncService {
                 `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`
             ).all();
 
-            return tables.map(t => ({
+            return tables.filter(t => !this.isSystemTable(t.name)).map(t => ({
                 name: t.name,
                 isSyncable: this.protectedTables.includes(t.name), // Bảng protected = quan trọng
                 label: this.syncableTables[t.name]?.label || t.name
@@ -167,6 +198,7 @@ class SyncService {
      * @param {string} tableName - Tên bảng cần xóa
      */
     async dropTable(tableName) {
+        this.assertTableAllowed(tableName);
         // Kiểm tra xem bảng có phải là PROTECTED table không
         if (this.protectedTables.includes(tableName)) {
             throw new Error(`Không thể xóa bảng ${tableName} vì đây là bảng quan trọng của hệ thống`);
@@ -224,6 +256,7 @@ class SyncService {
      * @param {number} recordId - ID của record cần xóa
      */
     async deleteRecord(tableName, recordId) {
+        this.assertTableAllowed(tableName);
         // Kiểm tra bảng có tồn tại không
         const tableExists = this.db.prepare(
             `SELECT name FROM sqlite_master WHERE type='table' AND name = ?`
@@ -266,6 +299,7 @@ class SyncService {
      * @param {number[]} recordIds - Danh sách ID của records cần xóa
      */
     async deleteMultipleRecords(tableName, recordIds) {
+        this.assertTableAllowed(tableName);
         // Kiểm tra bảng có tồn tại không
         const tableExists = this.db.prepare(
             `SELECT name FROM sqlite_master WHERE type='table' AND name = ?`
@@ -304,6 +338,7 @@ class SyncService {
      * @param {number} offset - Vị trí bắt đầu (mặc định: 0)
      */
     async getTableRecords(tableName, limit = 1000, offset = 0) {
+        this.assertTableAllowed(tableName);
         // Kiểm tra bảng có tồn tại không
         const tableExists = this.db.prepare(
             `SELECT name FROM sqlite_master WHERE type='table' AND name = ?`
@@ -401,7 +436,7 @@ class SyncService {
         const exportData = {};
 
         for (const table of tables) {
-            if (!this.syncableTables[table]) {
+            if (!this.syncableTables[table] || this.isSystemTable(table)) {
                 console.warn(`Table ${table} is not syncable`);
                 continue;
             }
@@ -427,10 +462,16 @@ class SyncService {
      * @param {string} strategy - Chiến lược: 'overwrite', 'skip', 'merge'
      */
     async importData(table, data, strategy = 'overwrite') {
-        // Reload syncable tables to ensure table exists in DB
-        this.syncableTables = this.loadAllTablesFromDatabase();
+        this.assertTableAllowed(table);
+        if (!['overwrite', 'skip', 'merge'].includes(strategy)) {
+            const err = new Error('strategy không hợp lệ (overwrite | skip | merge)');
+            err.status = 400;
+            throw err;
+        }
+        // Kiểm tra bảng có trong DB (không ghi đè this.syncableTables – danh sách đó là bảng được phép đồng bộ)
+        const allTables = this.loadAllTablesFromDatabase();
 
-        if (!this.syncableTables[table]) {
+        if (!allTables[table]) {
             // Bảng chưa tồn tại - có thể tạo mới từ data nếu cần
             // Bỏ qua lỗi và log thay vì throw để tránh 500
             console.warn(`Table ${table} not found in local DB, skipping import`);
@@ -677,9 +718,8 @@ class SyncService {
             for (const staging of stagingRecords) {
                 try {
                     const { table_name, record_data, action, mapping_to_id, meta } = staging;
-                    // Reload syncable tables
-                    this.syncableTables = this.loadAllTablesFromDatabase();
-                    if (!this.syncableTables[table_name]) {
+                    // Chỉ áp dụng cho bảng được phép đồng bộ (không reload toàn bộ bảng – tránh ghi vào bảng hệ thống)
+                    if (!this.syncableTables[table_name] || this.isSystemTable(table_name)) {
                         results.errors.push({
                             staging_id: staging.id,
                             error: `Table ${table_name} không tồn tại`
@@ -1224,8 +1264,15 @@ class SyncService {
                             results.updated++;
 
                         } else {
-                            const list = JSON.parse(record_data.data) ?? [];
-                            const type_list = list.length > 0 ? list[0][0] : null;
+                            // Chỉ competition_dk có cột data (mảng Excel); bảng khác không có → list rỗng
+                            let list = [];
+                            if (table_name === 'competition_dk' && record_data?.data != null) {
+                                list = (typeof record_data.data === 'string' ? JSON.parse(record_data.data) : record_data.data) ?? [];
+                            }
+                            const type_list = list.length > 0 && Array.isArray(list[0]) ? list[0][0] : null;
+                            if (table_name === 'competition_dk' && action === 'update' && !mapping_to_id) {
+                                throw new Error('Chưa chọn giải đích để cập nhật (mapping_to_id)');
+                            }
                             if (table_name === 'competition_dk' && action === 'insert' && type_list == 'DK') {
                                 // Xoá dữ liệu có trước đó 
                                 const getExist = this.db.prepare(' SELECT id FROM competition_dk WHERE sheet_name = ? AND file_name = ?').all(record_data.sheet_name, record_data.file_name);
@@ -1286,6 +1333,7 @@ class SyncService {
                                     const insertCompetitionMatchStmt = this.db.prepare(query).run(flatValues);
 
                                 }
+                                results.inserted++;
 
                             } else if (table_name === 'competition_dk' && action === 'update' && type_list == 'DK') {
                                 // === TH2: competition_dk thuộc update
@@ -1318,7 +1366,7 @@ class SyncService {
                                 `;
 
                                     const values = list.slice(1).map((row, index) => [
-                                        competition_dk_id,
+                                        mapping_to_id,
                                         row[0] != null ? row[0] : '',
                                         index,
                                         row[3] != null ? row[3] : '',
@@ -1331,6 +1379,7 @@ class SyncService {
                                     const flatValues = values.flat();
                                     const insertCompetitionMatchStmt = this.db.prepare(query).run(flatValues);
                                 }
+                                results.updated++;
                             } else if (table_name === 'competition_dk' && action === 'insert' && ['SOL', 'TUV', 'DOL', 'VON', 'DAL'].includes(type_list)) {
                                 // === TH: THI QUYỀN/VÕ NHẠC
                                 console.log('=== TH1: THI QUYỀN/VÕ NHẠC | insert')
@@ -1459,6 +1508,7 @@ class SyncService {
                                         console.log('VON ', result)
                                     }
                                 }
+                                results.inserted++;
                             } else if (table_name === 'competition_dk' && action === 'update' && ['SOL', 'TUV', 'DOL', 'VON', 'DAL'].includes(type_list)) {
                                 // === TH: THI QUYỀN/VÕ NHẠC                            
                                 console.log('=== TH2: THI QUYỀN/VÕ NHẠC | update')
@@ -1598,6 +1648,7 @@ class SyncService {
                                         console.log('VON ', result)
                                     }
                                 }
+                                results.updated++;
                             } else {
                                 // === TH3: Khác (xử lý sau)
                                 const allColumns = Object.keys(record_data);
@@ -1623,456 +1674,6 @@ class SyncService {
                                 } else if (action === 'skip') {
                                     results.skipped++;
                                 }
-                            }
-                        }
-                    }
-
-                    // Trường hợp: Cập nhật/ thêm toàn danh sách
-                    // Get columns
-                    const tableInfo = this.db.prepare(`PRAGMA table_info(${table_name})`).all();
-                    const dbColumns = tableInfo.map(col => col.name);
-
-                    // === XỬ LÝ PARTIAL ROWS (competition_dk với dòng chọn lọc) ===
-                    if (meta && meta.type === 'partial_rows' && table_name === 'competition_dk') {
-                        const targetId = mapping_to_id || meta.record_id;
-                        if (!targetId) {
-                            results.errors.push({ staging_id: staging.id, error: 'Không xác định được record đích' });
-                            continue;
-                        }
-
-                        // Lấy data hiện tại của record đích
-                        const existingRow = this.db.prepare(`SELECT data FROM competition_dk WHERE id = ?`).get(targetId);
-                        if (!existingRow) {
-                            results.errors.push({ staging_id: staging.id, error: `competition_dk id=${targetId} không tồn tại` });
-                            continue;
-                        }
-
-                        let existingData;
-                        try {
-                            existingData = JSON.parse(existingRow.data);
-                        } catch (e) {
-                            results.errors.push({ staging_id: staging.id, error: 'Không parse được data hiện tại' });
-                            continue;
-                        }
-
-                        // Lấy data mới từ staging (array-of-arrays: [headers, ...rows])
-                        let incomingData;
-                        try {
-                            incomingData = typeof record_data.data === 'string'
-                                ? JSON.parse(record_data.data)
-                                : record_data.data;
-                        } catch (e) {
-                            results.errors.push({ staging_id: staging.id, error: 'Không parse được data staging' });
-                            continue;
-                        }
-
-                        // Gộp: giữ toàn bộ data cũ + append các rows mới (bỏ header của incomingData)
-                        const incomingRows = Array.isArray(incomingData) ? incomingData.slice(1) : [];
-                        const mergedData = [...existingData, ...incomingRows];
-
-                        this.db.prepare(
-                            `UPDATE competition_dk SET data = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
-                        ).run(JSON.stringify(mergedData), targetId);
-                        results.updated++;
-
-                    } else {
-                        const list = JSON.parse(record_data.data) ?? [];
-                        const type_list = list.length > 0 ? list[0][0] : null;
-                        if (table_name === 'competition_dk' && action === 'insert' && type_list == 'DK') {
-                            // Xoá dữ liệu có trước đó 
-                            const getExist = this.db.prepare(' SELECT id FROM competition_dk WHERE sheet_name = ? AND file_name = ?').all(record_data.sheet_name, record_data.file_name);
-                            console.log('getExist: ', getExist)
-                            if (getExist.length > 0) {
-                                const arrExistIds = getExist.map(item => item.id);
-                                // xoá danh sách tồn tại trước đó competition_dk ->  competition_dk_id competition_match (id -> match_id) | competition_match_history (match_id)
-                                const getMatch = this.db.prepare(' SELECT id FROM competition_match WHERE competition_dk_id in (' + arrExistIds.toString() + ')').all();
-                                console.log('getMatch: ', getMatch)
-
-                                if (getMatch.length > 0) {
-                                    const arrMatchIds = getMatch.map(item => item.id);
-                                    const getMatchHistory = this.db.prepare(' SELECT id FROM competition_match_history WHERE match_id in (' + arrMatchIds.toString() + ')').all();
-                                    console.log('getMatchHistory: ', getMatchHistory)
-
-                                    if (getMatchHistory.length > 0) {
-                                        const arrMatchHistoryIds = getMatchHistory.map(item => item.id);
-                                        this.db.prepare(' DELETE FROM competition_match_history WHERE id in (' + arrMatchHistoryIds.toString() + ')').run();
-                                    }
-                                    this.db.prepare(' DELETE FROM competition_match WHERE id in (' + arrMatchIds.toString() + ')').run();
-                                }
-                                this.db.prepare(' DELETE FROM competition_dk WHERE id in (' + arrExistIds.toString() + ')').run();
-                            }
-                            // === TH1: competition_dk thuộc insert -> Tạo thêm dữ liệu 
-                            console.log('=== TH1: competition_dk thuộc insert -> Tạo thêm dữ liệu ');
-                            // thêm dữ liệu vào competition_dk -> thành công lấy competition_dk_id 
-                            const insertCompetitionDKStmt = this.db.prepare(' INSERT INTO competition_dk (sheet_name, file_name, data) VALUES (?, ?, ?)').run(record_data.sheet_name, record_data.file_name, record_data.data);
-                            const competition_dk_id = insertCompetitionDKStmt.lastInsertRowid;
-                            if (competition_dk_id && list.length > 0) {
-                                // insert list 
-                                const placeholders = list.slice(1).map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
-                                const query = `
-                                    INSERT INTO competition_match (
-                                        competition_dk_id,
-                                        match_no,
-                                        row_index,
-                                        red_name,
-                                        red_team,
-                                        blue_name,
-                                        blue_team,
-                                        match_name,
-                                        match_type
-                                    )
-                                    VALUES ${placeholders}
-                                `;
-                                const values = list.slice(1).map((row, index) => [
-                                    competition_dk_id,
-                                    row[0] != null ? row[0] : '',
-                                    index,
-                                    row[3] != null ? row[3] : '',
-                                    row[4] != null ? row[4] : '',
-                                    row[6] != null ? row[6] : '',
-                                    row[7] != null ? row[7] : '',
-                                    row[1] != null ? row[1] : '',
-                                    row[2] != null ? row[2] : ''
-                                ]);
-                                const flatValues = values.flat();
-                                const insertCompetitionMatchStmt = this.db.prepare(query).run(flatValues);
-                            }
-
-                        } else if (table_name === 'competition_dk' && action === 'update' && type_list == 'DK') {
-                            // === TH2: competition_dk thuộc update
-                            console.log('=== TH2: competition_dk thuộc update')
-                            const updateCompetitionDKStmt = this.db.prepare(' UPDATE competition_dk SET sheet_name = ?, file_name = ?, data = ? WHERE id = ?')
-                                .run(record_data.sheet_name, record_data.file_name, record_data.data, mapping_to_id)
-
-                            // Xoá dữ liệu 
-                            const deleteCompetitionMatchStmt = this.db.prepare(' DELETE FROM competition_match WHERE competition_dk_id = ?')
-                                .run(mapping_to_id)
-
-                            // thêm mới lại competition_match
-                            const list = JSON.parse(record_data.data) ?? [];
-                            if (list.length > 0) {
-                                // insert list 
-                                const placeholders = list.slice(1).map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
-                                const query = `
-                                    INSERT INTO competition_match (
-                                        competition_dk_id,
-                                        match_no,
-                                        row_index,
-                                        red_name,
-                                        red_team,
-                                        blue_name,
-                                        blue_team,
-                                        match_name,
-                                        match_type                                        
-                                    )
-                                    VALUES ${placeholders}
-                                `;
-
-                                const values = list.slice(1).map((row, index) => [
-                                    competition_dk_id,
-                                    row[0] != null ? row[0] : '',
-                                    index,
-                                    row[3] != null ? row[3] : '',
-                                    row[4] != null ? row[4] : '',
-                                    row[6] != null ? row[6] : '',
-                                    row[7] != null ? row[7] : '',
-                                    row[1] != null ? row[1] : '',
-                                    row[2] != null ? row[2] : ''
-                                ]);
-                                const flatValues = values.flat();
-                                const insertCompetitionMatchStmt = this.db.prepare(query).run(flatValues);
-                            }
-                        } else if (table_name === 'competition_dk' && action === 'insert' && ['SOL', 'TUV', 'DOL', 'VON', 'DAL'].includes(type_list)) {
-                            // === TH: THI QUYỀN/VÕ NHẠC
-                            console.log('=== TH1: THI QUYỀN/VÕ NHẠC | insert')
-                            const insertQuyenStmt = this.db.prepare(' INSERT INTO competition_dk (sheet_name, file_name, data) VALUES (?, ?, ?)').run(record_data.sheet_name, record_data.file_name, record_data.data);
-                            const competition_dk_id = insertQuyenStmt.lastInsertRowid;
-                            if (competition_dk_id && list.length > 0) {
-                                let teams = [];
-                                if (type_list == 'DOL') { // 2 VĐV                                
-                                    for (let i = 1; i < list.length; i++) {
-                                        const row = list[i];
-                                        const athletes = [{ name: row[2], unit: row[3] }];
-                                        teams.push({
-                                            competition_dk_id: competition_dk_id,
-                                            match_no: row[0],
-                                            row_index: (i - 1),
-                                            config_system: null,
-                                            match_name: row[4],
-                                            match_status: "WAI",
-                                            match_type: "DOL",
-                                            team_name: row[3],
-                                            athletes: athletes
-                                        });
-                                    }
-                                    // thực hiện tạo 
-                                    const result = await dbCompetitionMatchTeamService.bulkCreateTeams(teams);
-                                    console.log('DOL ', result)
-                                } else if (type_list == 'DAL') {
-                                    for (let i = 1; i < list.length; i += 4) {
-                                        const row = list[i];
-                                        const row2 = list[i + 1];
-                                        const row3 = list[i + 2];
-                                        const row4 = list[i + 3];
-                                        const athletes = [
-                                            { name: row[2], unit: row[3] },
-                                            { name: row2[2], unit: row2[3] },
-                                            { name: row3[2], unit: row3[3] },
-                                            { name: row4[2], unit: row4[3] }
-                                        ];
-                                        teams.push({
-                                            competition_dk_id: competition_dk_id,
-                                            match_no: row[0],
-                                            row_index: (i - 1),
-                                            config_system: null,
-                                            match_name: row[4],
-                                            match_status: "WAI",
-                                            match_type: "DAL",
-                                            team_name: row[3],
-                                            athletes: athletes
-                                        });
-                                    }
-                                    // thực hiện tạo 
-                                    const result = await dbCompetitionMatchTeamService.bulkCreateTeams(teams);
-                                    console.log('DAL ', result)
-                                } else if (type_list == 'SOL') {
-                                    for (let i = 1; i < list.length; i += 2) {
-                                        const row = list[i];
-                                        const row2 = list[i + 1];
-                                        const athletes = [
-                                            { name: row[2], unit: row[3] },
-                                            { name: row2[2], unit: row2[3] }
-                                        ];
-                                        teams.push({
-                                            competition_dk_id: competition_dk_id,
-                                            match_no: row[0],
-                                            row_index: (i - 1),
-                                            config_system: null,
-                                            match_name: row[4],
-                                            match_status: "WAI",
-                                            match_type: "SOL",
-                                            team_name: row[3],
-                                            athletes: athletes
-                                        });
-                                    }
-                                    // thực hiện tạo 
-                                    const result = await dbCompetitionMatchTeamService.bulkCreateTeams(teams);
-                                    console.log('SOL ', result)
-                                } else if (type_list == 'TUV') {
-                                    for (let i = 1; i < list.length; i += 2) {
-                                        const row = list[i];
-                                        const row2 = list[i + 1];
-                                        const athletes = [
-                                            { name: row[2], unit: row[3] },
-                                            { name: row2[2], unit: row2[3] }
-                                        ];
-                                        teams.push({
-                                            competition_dk_id: competition_dk_id,
-                                            match_no: row[0],
-                                            row_index: (i - 1),
-                                            config_system: null,
-                                            match_name: row[4],
-                                            match_status: "WAI",
-                                            match_type: "TUV",
-                                            team_name: row[3],
-                                            athletes: athletes
-                                        });
-                                    }
-                                    // thực hiện tạo 
-                                    const result = await dbCompetitionMatchTeamService.bulkCreateTeams(teams);
-                                    console.log('TUV ', result)
-                                } else if (type_list == 'VON') {
-                                    // thực hiện võ nhạc  
-                                    let count = 0
-                                    for (let i = 1; i < list.length; i += count) {
-                                        const row = list[i];
-                                        count = row[5] ?? 0
-                                        const athletes = [];
-                                        for (let j = 0; j < count; j++) {
-                                            athletes.push({ name: list[i + j][3], unit: list[i + j][2] })
-                                        }
-                                        if (count <= 1) athletes.push({ name: row[3], unit: row[2] })
-                                        teams.push({
-                                            competition_dk_id: competition_dk_id,
-                                            match_no: row[0],
-                                            row_index: (i - 1),
-                                            config_system: null,
-                                            match_name: row[4],
-                                            match_status: "WAI",
-                                            match_type: "VON",
-                                            team_name: row[2],
-                                            athletes: athletes
-                                        });
-
-                                    }
-                                    // thực hiện tạo 
-                                    const result = await dbCompetitionMatchTeamService.bulkCreateTeams(teams);
-                                    console.log('VON ', result)
-                                }
-                            }
-                        } else if (table_name === 'competition_dk' && action === 'update' && ['SOL', 'TUV', 'DOL', 'VON', 'DAL'].includes(type_list)) {
-                            // === TH: THI QUYỀN/VÕ NHẠC                            
-                            console.log('=== TH2: THI QUYỀN/VÕ NHẠC | update')
-                            // cập nhât 
-                            const updateCompetitionDKStmt = this.db.prepare(' UPDATE competition_dk SET sheet_name = ?, file_name = ?, data = ? WHERE id = ?')
-                                .run(record_data.sheet_name, record_data.file_name, record_data.data, mapping_to_id)
-
-                            // lấy thông tin competition_match_team dựa trên competition_dk_id
-                            const listTeams = this.db.prepare(' SELECT id FROM competition_match_team WHERE competition_dk_id = ?').all(mapping_to_id);
-                            if (listTeams.length > 0) {
-                                const arrTeamIds = listTeams.map(team => team.id);
-                                console.log('Xoá: ', arrTeamIds.toString())
-                                // xoá competition_match_team
-                                const deleteCompetitionMatchTeamAthleteStmt = this.db.prepare(' DELETE FROM competition_match_team_athlete WHERE team_id IN (' + arrTeamIds.toString() + ')').run();
-                                const deleteCompetitionMatchTeamStmt = this.db.prepare(' DELETE FROM competition_match_team WHERE competition_dk_id IN (' + mapping_to_id + ')').run();
-                            }
-                            if (mapping_to_id && list.length > 0) {
-                                let teams = [];
-                                if (type_list == 'DOL') { // 2 VĐV                                
-                                    for (let i = 1; i < list.length; i++) {
-                                        const row = list[i];
-                                        const athletes = [{ name: row[2], unit: row[3] }];
-                                        teams.push({
-                                            competition_dk_id: mapping_to_id,
-                                            match_no: row[0],
-                                            row_index: (i - 1),
-                                            config_system: null,
-                                            match_name: row[4],
-                                            match_status: "WAI",
-                                            match_type: "DOL",
-                                            team_name: row[3],
-                                            athletes: athletes
-                                        });
-                                    }
-                                    // thực hiện tạo 
-                                    const result = await dbCompetitionMatchTeamService.bulkCreateTeams(teams);
-                                    console.log('DOL ', result)
-                                } else if (type_list == 'DAL') {
-                                    for (let i = 1; i < list.length; i += 4) {
-                                        const row = list[i];
-                                        const row2 = list[i + 1];
-                                        const row3 = list[i + 2];
-                                        const row4 = list[i + 3];
-                                        const athletes = [
-                                            { name: row[2], unit: row[3] },
-                                            { name: row2[2], unit: row2[3] },
-                                            { name: row3[2], unit: row3[3] },
-                                            { name: row4[2], unit: row4[3] }
-                                        ];
-                                        teams.push({
-                                            competition_dk_id: mapping_to_id,
-                                            match_no: row[0],
-                                            row_index: (i - 1),
-                                            config_system: null,
-                                            match_name: row[4],
-                                            match_status: "WAI",
-                                            match_type: "DAL",
-                                            team_name: row[3],
-                                            athletes: athletes
-                                        });
-                                    }
-                                    // thực hiện tạo 
-                                    const result = await dbCompetitionMatchTeamService.bulkCreateTeams(teams);
-                                    console.log('DAL ', result)
-                                } else if (type_list == 'SOL') {
-                                    for (let i = 1; i < list.length; i += 2) {
-                                        const row = list[i];
-                                        const row2 = list[i + 1];
-                                        const athletes = [
-                                            { name: row[2], unit: row[3] },
-                                            { name: row2[2], unit: row2[3] }
-                                        ];
-                                        teams.push({
-                                            competition_dk_id: mapping_to_id,
-                                            match_no: row[0],
-                                            row_index: (i - 1),
-                                            config_system: null,
-                                            match_name: row[4],
-                                            match_status: "WAI",
-                                            match_type: "SOL",
-                                            team_name: row[3],
-                                            athletes: athletes
-                                        });
-                                    }
-                                    // thực hiện tạo 
-                                    const result = await dbCompetitionMatchTeamService.bulkCreateTeams(teams);
-                                    console.log('SOL ', result)
-                                } else if (type_list == 'TUV') {
-                                    for (let i = 1; i < list.length; i += 2) {
-                                        const row = list[i];
-                                        const row2 = list[i + 1];
-                                        const athletes = [
-                                            { name: row[2], unit: row[3] },
-                                            { name: row2[2], unit: row2[3] }
-                                        ];
-                                        teams.push({
-                                            competition_dk_id: mapping_to_id,
-                                            match_no: row[0],
-                                            row_index: (i - 1),
-                                            config_system: null,
-                                            match_name: row[4],
-                                            match_status: "WAI",
-                                            match_type: "TUV",
-                                            team_name: row[3],
-                                            athletes: athletes
-                                        });
-                                    }
-                                    // thực hiện tạo 
-                                    const result = await dbCompetitionMatchTeamService.bulkCreateTeams(teams);
-                                    console.log('TUV ', result)
-                                } else if (type_list == 'VON') {
-                                    // thực hiện võ nhạc  
-                                    let count = 0
-                                    for (let i = 1; i < list.length; i += count) {
-                                        const row = list[i];
-                                        count = row[5] ?? 0
-                                        const athletes = [];
-                                        for (let j = 0; j < count; j++) {
-                                            athletes.push({ name: list[i + j][3], unit: list[i + j][2] })
-                                        }
-                                        if (count <= 1) athletes.push({ name: row[3], unit: row[2] })
-                                        teams.push({
-                                            competition_dk_id: mapping_to_id,
-                                            match_no: row[0],
-                                            row_index: (i - 1),
-                                            config_system: null,
-                                            match_name: row[4],
-                                            match_status: "WAI",
-                                            match_type: "VON",
-                                            team_name: row[2],
-                                            athletes: athletes
-                                        });
-
-                                    }
-                                    // thực hiện tạo 
-                                    const result = await dbCompetitionMatchTeamService.bulkCreateTeams(teams);
-                                    console.log('VON ', result)
-                                }
-                            }
-                        } else {
-                            // === TH3: Khác (xử lý sau)
-                            const allColumns = Object.keys(record_data);
-                            const columns = allColumns.filter(col => col !== 'id' && dbColumns.includes(col));
-                            const placeholders = columns.map(() => '?').join(', ');
-                            if (action === 'insert') {
-                                // Insert new record
-                                const insertStmt = this.db.prepare(
-                                    `INSERT INTO ${table_name}(${columns.join(', ')}) VALUES (${placeholders})`
-                                );
-                                const values = columns.map(col => record_data[col]);
-                                insertStmt.run(...values);
-                                results.inserted++;
-                            } else if (action === 'update' && mapping_to_id) {
-                                // Update existing record
-                                const setClause = columns.map(col => `${col} = ?`).join(', ');
-                                const updateStmt = this.db.prepare(
-                                    `UPDATE ${table_name} SET ${setClause} WHERE id = ?`
-                                );
-                                const values = [...columns.map(col => record_data[col]), mapping_to_id];
-                                updateStmt.run(...values);
-                                results.updated++;
-                            } else if (action === 'skip') {
-                                results.skipped++;
                             }
                         }
                     }

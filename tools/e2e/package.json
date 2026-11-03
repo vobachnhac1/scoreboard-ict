@@ -12,5 +12,8 @@
   },
   "dependencies": {
     "playwright-core": "1.48.2"
+  },
+  "devDependencies": {
+    "sql.js": "^1.13.0"
   }
 }

@@ -21,6 +21,7 @@ const friendly = (err) => {
     const status = err.response?.status;
     let msg = err.response?.data?.message || err.response?.data?.error;
     if (Array.isArray(msg)) msg = msg.join(' ');
+    if (status === 401 && err.response?.data?.code === 'LICENSE_REVOKED') return msg || 'Bản quyền đã bị thu hồi. Vui lòng liên hệ nhà cung cấp để được hỗ trợ.';
     if (status === 401) return 'Máy này chưa được xác thực với máy chủ (cần kích hoạt lại bản quyền).';
     if (status === 413) return msg || 'Bản sao lưu vượt quá dung lượng lưu trữ cho phép.';
     if (status >= 500) return 'Máy chủ đang gặp sự cố tạm thời. Vui lòng thử lại sau.';
@@ -29,10 +30,14 @@ const friendly = (err) => {
     return 'Không kết nối được máy chủ. Vui lòng kiểm tra internet.';
 };
 
-function handleUnauthorized() {
+function handleUnauthorized(err) {
     store.del('deviceToken');
     store.set('needReactivation', true);
     store.set('needReactivationAt', new Date().toISOString());
+    // Lý do do máy chủ báo: LICENSE_REVOKED (bản quyền bị thu hồi) | DEVICE_REMOVED (máy bị gỡ/cấm) | không rõ
+    const code = err?.response?.data?.code || null;
+    if (code) store.set('needReactivationReason', code);
+    else store.del('needReactivationReason');
     console.warn('[cloud] 401 từ máy chủ → đã xoá deviceToken, cần kích hoạt lại bản quyền.');
 }
 
@@ -59,7 +64,7 @@ async function request(method, path, { data, timeout = REQUEST_TIMEOUT_MS } = {}
         return res.data;
     } catch (err) {
         const status = err.response?.status || 0;
-        if (status === 401) handleUnauthorized();
+        if (status === 401) handleUnauthorized(err);
         throw new CloudApiError(friendly(err), {
             status,
             code: status ? `HTTP_${status}` : err.code || 'NETWORK_ERROR',

@@ -162,7 +162,15 @@ const CloudBackupSection = ({ t, cloud, showConfirm, showAlert, showSuccess, sho
           </p>
         </Card>
         <Card>
-          <div className={cx("text-sm font-semibold", ui.muted)}>{t("ui.cloud.customer", { defaultValue: "Khách hàng" })}</div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className={cx("text-sm font-semibold", ui.muted)}>{t("ui.cloud.customer", { defaultValue: "Khách hàng" })}</div>
+            {status &&
+              (connected ? (
+                <Pill tone="green" dot>{t("ui.cloud.connected", { defaultValue: "Đã kết nối" })}</Pill>
+              ) : (
+                <Pill tone="amber" dot>{t("ui.cloud.not_connected_short", { defaultValue: "Chưa kết nối máy chủ" })}</Pill>
+              ))}
+          </div>
           <div className={cx("mt-1 truncate text-lg font-bold", ui.text)}>{status?.customer?.name || "—"}</div>
           <p className={cx("mt-2 text-xs", ui.muted)}>
             {t("ui.cloud.last_online", { defaultValue: "Xác thực online lần cuối" })}: {fmtDateTime(status?.lastOnlineAt)}

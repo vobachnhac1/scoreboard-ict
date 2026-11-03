@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { notification } from 'antd';
 import { cloudApi } from '../../common/cloudApi';
 
@@ -31,7 +31,8 @@ const CloudNotifier = () => {
           notification.info({
             key: `cloud-msg-${m.id}`,
             message: m.title || 'Thông báo từ DigiSports',
-            description: m.body || '',
+            // Giữ xuống dòng của nội dung quản trị gửi
+            description: <span style={{ whiteSpace: 'pre-line' }}>{m.body || ''}</span>,
             duration: 0,
             placement: 'topRight',
             onClose: () => {
@@ -40,13 +41,22 @@ const CloudNotifier = () => {
           });
         });
     };
+    // Màn License vừa gửi heartbeat ("Làm mới") → hỏi ngay và hỏi lại sau ít giây (lệnh được xử lý nền)
+    const timers = [];
+    const pollSoon = () => {
+      poll();
+      timers.push(setTimeout(poll, 2500));
+    };
     poll();
     const id = setInterval(poll, POLL_MS);
     window.addEventListener('focus', poll);
+    window.addEventListener('cloud:refresh', pollSoon);
     return () => {
       alive = false;
       clearInterval(id);
+      timers.forEach(clearTimeout);
       window.removeEventListener('focus', poll);
+      window.removeEventListener('cloud:refresh', pollSoon);
     };
   }, []);
 

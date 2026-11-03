@@ -89,6 +89,8 @@ export default function LicenseActivation() {
       await cloudApi.heartbeat().catch(() => null);
       await dispatch(checkLicenseStatus());
       loadCloud();
+      // Thông báo / lệnh vừa nhận qua heartbeat → CloudNotifier hỏi lại ngay
+      window.dispatchEvent(new Event("cloud:refresh"));
     } finally {
       setRechecking(false);
     }
@@ -245,8 +247,9 @@ export default function LicenseActivation() {
             <Btn icon={KeyIcon} onClick={handleChangeKey} disabled={showActivationForm}>
               {t("ui.license.change_key", "Nhập key khác")}
             </Btn>
-            <Btn variant="ghost" icon={ArrowPathIcon} onClick={() => dispatch(checkLicenseStatus())} loading={loading}>
-              {loading ? t("license_status.checking") : t("license_status.refresh")}
+            {/* Làm mới = gửi heartbeat (nhận lệnh/thông báo, phát hiện bị thu hồi/gỡ máy) + kiểm tra lại bản quyền */}
+            <Btn variant="ghost" icon={ArrowPathIcon} onClick={handleRecheckOnline} loading={loading || rechecking}>
+              {loading || rechecking ? t("license_status.checking") : t("license_status.refresh")}
             </Btn>
           </div>
         </Card>

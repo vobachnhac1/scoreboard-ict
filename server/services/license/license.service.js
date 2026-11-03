@@ -19,6 +19,29 @@ const cloudOffline = require('../cloud/offline');
  * 4. Cung cấp API cho frontend lấy thông tin license
  */
 
+/**
+ * Các thông báo lỗi kích hoạt máy chủ trả bằng tiếng Anh → câu tiếng Việt cho người dùng.
+ * Trả null nếu không nhận ra (giữ nguyên xử lý cũ).
+ */
+// Mốc khởi động tiến trình: kết quả heartbeat của lần chạy trước không được dùng lại
+const PROCESS_STARTED_AT = Date.now();
+
+const SERVER_MESSAGE_VI = [
+    [/^license key\b.*\bnot found$/i, () => 'Mã bản quyền không tồn tại. Vui lòng kiểm tra lại mã đã nhập.'],
+    [/(has been|already) revoked/i, () => 'Mã bản quyền đã bị thu hồi. Vui lòng liên hệ nhà cung cấp để được hỗ trợ.'],
+    [/has expired/i, () => 'Mã bản quyền đã hết hạn. Vui lòng gia hạn để tiếp tục sử dụng.'],
+    [/maximum computers limit reached \((\d+)\)/i, (m) => `Mã bản quyền đã dùng hết số máy tính được phép (tối đa ${m[1]} máy). Hãy gỡ máy cũ trên cổng khách hàng hoặc liên hệ nhà cung cấp.`],
+    [/maximum phones limit reached \((\d+)\)/i, (m) => `Mã bản quyền đã dùng hết số điện thoại được phép (tối đa ${m[1]} máy).`],
+];
+function translateServerMessage(msg) {
+    if (!msg || typeof msg !== 'string') return null;
+    for (const [re, fn] of SERVER_MESSAGE_VI) {
+        const m = msg.match(re);
+        if (m) return fn(m);
+    }
+    return null;
+}
+
 class LicenseService {
     constructor() {
         this.db = new BetterSQLiteWrapper(DB_SCHEME);
@@ -66,7 +89,10 @@ class LicenseService {
                 licenseKeyId: resultCheck.licenseKeyId || undefined,
                 licenseStatus: resultCheck.isActive === undefined ? undefined : (resultCheck.isActive ? 'ACTIVE' : 'INACTIVE'),
             });
-            if (clearReactivation) cloudStore.del('needReactivation');
+            if (clearReactivation) {
+                cloudStore.del('needReactivation');
+                cloudStore.del('needReactivationReason');
+            }
             cloudOffline.markOnline({ serverTime: resultCheck.serverTime });
         } catch (e) {
             console.error('[license] Không lưu được thông tin phiên đám mây:', e.message);
@@ -135,8 +161,12 @@ class LicenseService {
             // Lấy message từ server nếu có
             let serverMsg = error.response.data?.message || error.response.data?.error;
             if (Array.isArray(serverMsg)) serverMsg = serverMsg.join(' ');
+            // Máy chủ trả một số lỗi kích hoạt bằng tiếng Anh → đổi sang tiếng Việt dễ hiểu cho người dùng
+            const translated = translateServerMessage(serverMsg);
 
-            switch (status) {
+            if (translated) {
+                message = translated;
+            } else switch (status) {
                 case 400:
                     message = serverMsg || 'Dữ liệu không hợp lệ hoặc mã kích hoạt không đúng.';
                     break;
@@ -306,6 +336,17 @@ class LicenseService {
 
                 // Lưu deviceToken / heartbeat / offline grace / khách hàng (hợp đồng A0)
                 this._saveCloudExtras(resultCheck, { clearReactivation: true });
+
+                // Vừa kích hoạt → heartbeat sớm (không đợi chu kỳ 6 giờ): báo phiên bản/online lên quản trị,
+                // nhận lệnh đang chờ và tạo bản sao lưu tự động đầu tiên.
+                const kick = setTimeout(() => {
+                    try {
+                        require('../cloud/heartbeat.service').run('activated').catch((e) => console.error('[license] heartbeat sau kích hoạt:', e.message));
+                    } catch (e) {
+                        console.error('[license] heartbeat sau kích hoạt:', e.message);
+                    }
+                }, 3000);
+                if (kick.unref) kick.unref();
 
                 // Tính số ngày còn lại
                 const now = new Date();
@@ -812,6 +853,23 @@ class LicenseService {
      * @param {string} license_key - License key (optional, nếu không có sẽ lấy từ DB)
      * @returns {Promise<Object>}
      */
+    /** Máy chủ từ chối deviceToken (401): bản quyền bị thu hồi hoặc máy bị gỡ → cần kích hoạt lại, KHÔNG tự kích hoạt lại */
+    _needReactivationResult(license_key, online) {
+        const revoked = cloudStore.get('needReactivationReason') === 'LICENSE_REVOKED';
+        return {
+            success: false,
+            valid: false,
+            online,
+            requireActivation: true,
+            deviceRemoved: !revoked,
+            revoked,
+            licenseKey: license_key,
+            error: revoked
+                ? 'Bản quyền đã bị thu hồi. Vui lòng liên hệ nhà cung cấp để được hỗ trợ.'
+                : 'Máy này đã bị gỡ khỏi bản quyền trên máy chủ. Vui lòng kích hoạt lại.'
+        };
+    }
+
     async checkLicenseWithPriority(license_key = null) {
         try {
             // Nếu không có license_key, lấy từ database
@@ -830,17 +888,7 @@ class LicenseService {
 
             // Máy đã bị gỡ khỏi license trên máy chủ (heartbeat trả 401) → phải kích hoạt lại thủ công,
             // không tự kích hoạt lại để tránh chiếm lại chỗ mà quản trị/khách vừa giải phóng.
-            if (cloudStore.get('needReactivation')) {
-                return {
-                    success: false,
-                    valid: false,
-                    online: false,
-                    requireActivation: true,
-                    deviceRemoved: true,
-                    licenseKey: license_key,
-                    error: 'Máy này đã bị gỡ khỏi bản quyền trên máy chủ. Vui lòng kích hoạt lại.'
-                };
-            }
+            if (cloudStore.get('needReactivation')) return this._needReactivationResult(license_key, false);
 
             // Lấy device info
             const uuid_desktop = await getUUID();
@@ -849,6 +897,33 @@ class LicenseService {
             // Kiểm tra kết nối internet
             const hasInternet = await this.checkInternetConnection();
             console.log('Internet connection:', hasInternet ? 'Available' : 'Not available');
+
+            // Máy đã có deviceToken: xác thực online bằng heartbeat (máy chủ trả trạng thái license mới nhất),
+            // KHÔNG gọi lại activate – activate sẽ tự kích hoạt lại một máy vừa bị gỡ (khách gỡ trên cổng / quản trị cấm)
+            // và chiếm lại chỗ vừa giải phóng. Heartbeat 401 → cần kích hoạt lại (lý do: gỡ máy / thu hồi).
+            if (hasInternet && cloudStore.get('deviceToken')) {
+                let hb = null;
+                // Vừa heartbeat thành công (< 60 giây) → dùng kết quả đó, tránh gọi máy chủ dồn dập (mỗi lần mở màn hình/điện thoại hỏi)
+                const lastOk = Date.parse(cloudStore.get('lastHeartbeatAt') || '') || 0;
+                if (lastOk > PROCESS_STARTED_AT && Date.now() - lastOk < 60 * 1000 && !cloudStore.get('lastHeartbeatError')) {
+                    hb = { ok: true, cached: true };
+                } else {
+                    try {
+                        hb = await require('../cloud/heartbeat.service').run('license-check');
+                    } catch (e) {
+                        console.error('  Heartbeat kiểm tra bản quyền lỗi:', e.message);
+                    }
+                }
+                if (cloudStore.get('needReactivation')) return this._needReactivationResult(license_key, true);
+                if (hb?.ok) {
+                    const fromServer = await this.checkLicenseOffline(license_key);
+                    return { ...fromServer, online: true };
+                }
+                // Lỗi mạng / máy chủ: xử lý như cũ bên dưới (activate rồi fallback offline)
+            }
+            // Một lần kiểm tra khác chạy song song có thể vừa nhận 401 (đã xoá deviceToken) trong lúc lần này chờ mạng
+            // → không được rơi xuống nhánh activate (sẽ tự kích hoạt lại máy vừa bị gỡ)
+            if (cloudStore.get('needReactivation')) return this._needReactivationResult(license_key, hasInternet);
 
             if (hasInternet) {
                 // Ưu tiên kiểm tra online

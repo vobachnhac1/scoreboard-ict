@@ -101,6 +101,60 @@ class CloudBackupService {
      * Chuẩn bị bản chụp: xoá dữ liệu phiên đám mây (deviceToken...) khỏi bản sao – các bảng này
      * luôn được giữ nguyên khi khôi phục nên không cần mang theo – và thu thập meta.
      */
+    /**
+     * Xoá mọi bí mật khỏi bản chụp CSDL (bản sao lưu đám mây / tại máy): ai tải được file sao lưu
+     * (quản trị, khách, người được gửi file) không được lấy token thiết bị để giả làm máy này.
+     * - client_session / client_message: xoá hết (deviceToken, phiên đám mây, hàng đợi thông báo).
+     * - license_activation.api_response: phản hồi kích hoạt thô của máy chủ (có deviceToken) → bỏ.
+     *   Bảng bản quyền vốn được GIỮ NGUYÊN khi khôi phục nên file sao lưu không cần các giá trị này.
+     * - Quét mọi bảng/cột còn lại: thay mọi giá trị bí mật đã biết (token…) bằng '[redacted]'.
+     */
+    _redactSecrets(db, tables) {
+        const SECRET_KEY = /token|secret|password|passwd/i;
+        const secrets = new Set();
+        const collect = (v, key = '') => {
+            if (v == null) return;
+            if (typeof v === 'string') {
+                if (SECRET_KEY.test(key) && v.length >= 12) secrets.add(v);
+                return;
+            }
+            if (typeof v === 'object') for (const [k, x] of Object.entries(v)) collect(x, k);
+        };
+        const parse = (s) => {
+            try {
+                return JSON.parse(s);
+            } catch (e) {
+                return s;
+            }
+        };
+        if (tables.has('client_session')) {
+            for (const r of db.prepare('SELECT key, value FROM client_session').all()) collect(parse(r.value), r.key);
+        }
+        if (tables.has('license_activation')) {
+            const cols = db.prepare('PRAGMA table_info(license_activation)').all().map((c) => c.name);
+            if (cols.includes('api_response')) {
+                for (const r of db.prepare('SELECT api_response FROM license_activation').all()) collect(parse(r.api_response));
+                db.exec('UPDATE license_activation SET api_response = NULL');
+            }
+        }
+        for (const t of ['client_session', 'client_message']) {
+            if (tables.has(t)) db.exec(`DELETE FROM ${qi(t)}`);
+        }
+        const list = [...secrets].filter((s) => s.length >= 12);
+        if (list.length) {
+            for (const t of tables) {
+                if (t.startsWith('sqlite_')) continue;
+                for (const c of db.prepare(`PRAGMA table_info(${qi(t)})`).all()) {
+                    for (const s of list) {
+                        db.prepare(`UPDATE ${qi(t)} SET ${qi(c.name)} = REPLACE(CAST(${qi(c.name)} AS TEXT), ?, '[redacted]') WHERE instr(CAST(${qi(c.name)} AS TEXT), ?) > 0`).run(s, s);
+                    }
+                }
+            }
+        }
+        // Dọn trang trống (secure_delete đã ghi đè dữ liệu cũ; VACUUM để file gọn và chắc chắn không còn mảnh cũ)
+        db.exec('VACUUM');
+    }
+
     _prepareSnapshot(sqlitePath, label) {
         const meta = { label: label || undefined };
         let db;
@@ -109,9 +163,7 @@ class CloudBackupService {
             const tables = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name));
             db.pragma('journal_mode = DELETE'); // bản sao là 1 file duy nhất, không kèm -wal/-shm
             db.pragma('secure_delete = ON');
-            for (const t of ['client_session', 'client_message']) {
-                if (tables.has(t)) db.exec(`DELETE FROM ${qi(t)}`);
-            }
+            this._redactSecrets(db, tables);
             const count = (t) => (tables.has(t) ? db.prepare(`SELECT COUNT(*) AS n FROM ${qi(t)}`).get().n : 0);
             meta.tournaments = count('competition_dk');
             meta.matches = count('competition_match') + count('competition_match_team');

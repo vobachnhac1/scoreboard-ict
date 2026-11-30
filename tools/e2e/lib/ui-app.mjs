@@ -66,7 +66,7 @@ export function uiMachine(o = {}) {
 
 /** Chờ giao diện vẽ xong khung chính (thanh bên) */
 export async function waitAppReady(page) {
-  await page.waitForSelector('text=DIGISPORTS', { timeout: 60000 });
+  await page.waitForSelector('text=DigiSports', { timeout: 60000 });
 }
 
 /** Chuyển màn bằng hash router */

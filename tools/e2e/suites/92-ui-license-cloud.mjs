@@ -84,7 +84,7 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
   /** Đợi app tải xong và thanh trên cùng phản ánh đúng trạng thái bản quyền của server */
   const waitReady = async (m) => {
     const { page } = m.d;
-    await page.waitForSelector('text=DIGISPORTS', { timeout: 30000 });
+    await page.waitForSelector('text=DigiSports', { timeout: 30000 });
     const st = (await m.d.api.get('/license/status')).body?.data || {};
     const re = st.valid ? /Gói ENTERPRISE/ : st.requireOnline ? /Cần internet để xác thực/ : /Chưa kích hoạt/;
     await U.waitText(page, re, { timeout: 30000, label: `thanh trên cùng ${re}` });
@@ -173,7 +173,7 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
   const leaveScoreboard = async (m) => {
     await m.d.page.evaluate(() => { window.location.hash = '#/'; });
     await m.d.page.reload();
-    await m.d.page.waitForSelector('text=DIGISPORTS', { timeout: 30000 });
+    await m.d.page.waitForSelector('text=DigiSports', { timeout: 30000 });
     await sleep(1000);
   };
   const syncPage = async (m) => {

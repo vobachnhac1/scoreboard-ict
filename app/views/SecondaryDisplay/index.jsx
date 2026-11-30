@@ -175,7 +175,7 @@ export default function SecondaryDisplay() {
   // Watermark bản quyền – giữ, thu nhỏ ở góc
   const watermark = (
     <div className="pointer-events-none fixed bottom-2 right-3 z-50 text-xs text-white/30" aria-hidden="true">
-      Digisports - NhacVo
+      DigiSports
     </div>
   );
 

@@ -75,7 +75,7 @@
     "user_guide": "Hướng dẫn sử dụng",
     "user_guide_desc": "Tài liệu chi tiết về cách sử dụng phần mềm",
     "about_us": "Về chúng tôi",
-    "about_us_desc": "Thông tin liên hệ và giới thiệu về DIGISPORTS",
+    "about_us_desc": "Thông tin liên hệ và giới thiệu về DigiSports",
     "featured_features": "Tính năng nổi bật",
     "explore_features": "Khám phá các tính năng mạnh mẽ của hệ thống quản lý thi đấu",
     "system_running": "Hệ thống đang hoạt động ổn định",
@@ -101,7 +101,7 @@
     "user_guide": "Hướng dẫn sử dụng",
     "user_guide_desc": "Tài liệu chi tiết về cách sử dụng phần mềm",
     "about_us": "Về chúng tôi",
-    "about_us_desc": "Thông tin liên hệ và giới thiệu về DIGISPORTS",
+    "about_us_desc": "Thông tin liên hệ và giới thiệu về DigiSports",
     "featured_features": "Tính năng nổi bật",
     "explore_features": "Khám phá các tính năng mạnh mẽ của hệ thống quản lý thi đấu",
     "system_running": "Hệ thống đang hoạt động ổn định",
@@ -112,9 +112,9 @@
     "update_manager": "Cập nhật phần mềm",
     "logo_alt": "Logo DigiSports",
     "background_logo_alt": "Logo nền",
-    "brand_name": "DIGISPORTS",
+    "brand_name": "DigiSports",
     "feature_introduction": "GIỚI THIỆU TÍNH NĂNG",
-    "dashboard_description": "Khám phá các chức năng nghiệp vụ và tác vụ điều hành chuyên nghiệp được tích hợp toàn diện trong giải pháp Digisports.",
+    "dashboard_description": "Khám phá các chức năng nghiệp vụ và tác vụ điều hành chuyên nghiệp được tích hợp toàn diện trong giải pháp DigiSports.",
     "system_activated": "Hệ thống đã kích hoạt",
     "package": "Gói",
     "expired_on": "Hết hạn",
@@ -221,7 +221,7 @@
       "dev_team": {
         "title": "Đội ngũ Phát triển",
         "desc": "Được xây dựng và bảo trì bởi đội ngũ kỹ thuật chuyên nghiệp.",
-        "task1": "DIGISPORTS ICT TEAM",
+        "task1": "DigiSports ICT Team",
         "task2": "Phiên bản: 1.0.0 stable"
       },
       "support_channel": {
@@ -233,7 +233,7 @@
         "task4": "Hỗ trợ TeamViewer 24/7"
       },
       "about_digisports": {
-        "title": "Về DIGISPORTS",
+        "title": "Về DigiSports",
         "desc": "Giải pháp công nghệ thể thao hàng đầu Việt Nam.",
         "task1": "Hơn 10 năm kinh nghiệm",
         "task2": "Phục vụ 100+ giải đấu",
@@ -892,7 +892,7 @@
   },
   "user_guide": {
     "title": "Hướng dẫn sử dụng",
-    "description": "Tài liệu chi tiết về cách sử dụng phần mềm DIGISPORTS",
+    "description": "Tài liệu chi tiết về cách sử dụng phần mềm DigiSports",
     "table_of_contents": "Mục lục",
     "tabs": {
       "overview": "Tổng quan",
@@ -909,7 +909,7 @@
         "sections": [
           {
             "title": "Giới thiệu",
-            "content": "DIGISPORTS là giải pháp phần mềm chuyên nghiệp phục vụ quản lý, điều hành và chấm điểm các giải đấu thể thao/võ thuật.",
+            "content": "DigiSports là giải pháp phần mềm chuyên nghiệp phục vụ quản lý, điều hành và chấm điểm các giải đấu thể thao/võ thuật.",
             "steps": [
               "Điều hành trọng tài & chấm điểm với các Bảng điểm chuyên biệt (Đối kháng, Quyền, Võ nhạc).",
               "Quản lý giải đấu: Nhập liệu VĐV, bốc thăm xếp lịch, lập sơ đồ nhánh.",
@@ -955,7 +955,7 @@
             "title": "Khởi động Server Máy chủ",
             "content": "Khởi động phần mềm từ máy tính chính (Server):",
             "steps": [
-              "Cắm USB chứa ứng dụng DIGISPORTS hoặc khởi chạy Shortcut trên màn hình.",
+              "Cắm USB chứa ứng dụng DigiSports hoặc khởi chạy Shortcut trên màn hình.",
               "Đọc kỹ trạng thái Port (Cổng kết nối), ví dụ: Hệ thống hoạt động tại IPv4: http://192.168.1.5:3000.",
               "Nhấn 'Bắt đầu' trên giao diện phần mềm Launcher."
             ]
@@ -1125,7 +1125,7 @@
   "about": {
     "title": "Về chúng tôi",
     "introduction": "Giới thiệu",
-    "description": "DIGISPORTS là giải pháp quản lý thi đấu thể thao toàn diện",
+    "description": "DigiSports là giải pháp quản lý thi đấu thể thao toàn diện",
     "contact_info": "Thông tin liên hệ",
     "email": "Email liên hệ",
     "phone": "Số điện thoại",
@@ -2398,7 +2398,7 @@
     "title": "Giới thiệu",
     "professional_software": "Phần mềm chuyên nghiệp cho các giải đấu võ thuật",
     "introduction": "Giới thiệu",
-    "about_description": "DIGISPORTS là phần mềm chuyên nghiệp được thiết kế để quản lý và tổ chức các giải đấu võ thuật. Với giao diện thân thiện và tính năng mạnh mẽ, DIGISPORTS giúp ban tổ chức dễ dàng quản lý thông tin vận động viên, lịch thi đấu, chấm điểm và xuất báo cáo một cách nhanh chóng và chính xác.",
+    "about_description": "DigiSports là phần mềm chuyên nghiệp được thiết kế để quản lý và tổ chức các giải đấu võ thuật. Với giao diện thân thiện và tính năng mạnh mẽ, DigiSports giúp ban tổ chức dễ dàng quản lý thông tin vận động viên, lịch thi đấu, chấm điểm và xuất báo cáo một cách nhanh chóng và chính xác.",
     "contact_info": "Thông tin liên hệ",
     "email_contact": "Email liên hệ",
     "phone_contact": "Số điện thoại",

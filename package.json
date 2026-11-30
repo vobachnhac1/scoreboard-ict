@@ -3,7 +3,7 @@
   "author": "NhacVB",
   "version": "1.0.0",
   "license": "DIGISPORTS-NHACVB",
-  "description": "PHẦN MỀM THI ĐẤU - DIGISPORTS",
+  "description": "Phần mềm thi đấu DigiSports",
   "main": "electron.js",
   "build": {
     "productName": "DigiSports",

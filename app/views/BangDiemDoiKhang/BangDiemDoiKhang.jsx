@@ -497,8 +497,8 @@ const BangDiemDoiKhang = () => {
     ten_giai_dau:
       matchData.config_system.ten_giai_dau ||
       matchData.ten_giai_dau ||
-      "GIẢI VÔ ĐỊCH DIGISPORTS",
-    ten_mon_thi: matchData.ten_mon_thi || "DIGISPORTS",
+      "Giải vô địch DigiSports",
+    ten_mon_thi: matchData.ten_mon_thi || "DigiSports",
 
     // Cấu hình hiệp
     so_hiep: matchData.config_system.so_hiep || 3,

@@ -75,7 +75,7 @@
     "user_guide": "User Guide",
     "user_guide_desc": "Detailed documentation on how to use the software",
     "about_us": "About Us",
-    "about_us_desc": "Contact information and introduction to DIGISPORTS",
+    "about_us_desc": "Contact information and introduction to DigiSports",
     "featured_features": "Featured Features",
     "explore_features": "Explore the powerful features of the competition management system",
     "system_running": "System is running smoothly",
@@ -101,7 +101,7 @@
     "user_guide": "User Guide",
     "user_guide_desc": "Detailed documentation on how to use the software",
     "about_us": "About Us",
-    "about_us_desc": "Contact information and introduction to DIGISPORTS",
+    "about_us_desc": "Contact information and introduction to DigiSports",
     "featured_features": "Featured Features",
     "explore_features": "Explore the powerful features of the competition management system",
     "system_running": "System is running smoothly",
@@ -112,9 +112,9 @@
     "update_manager": "Update Manager",
     "logo_alt": "DigiSports Logo",
     "background_logo_alt": "Background Logo",
-    "brand_name": "DIGISPORTS",
+    "brand_name": "DigiSports",
     "feature_introduction": "FEATURES INTRODUCTION",
-    "dashboard_description": "Discover the professional business functions and operational tasks completely integrated into the Digisports solution.",
+    "dashboard_description": "Discover the professional business functions and operational tasks completely integrated into the DigiSports solution.",
     "system_activated": "System Activated",
     "package": "Package",
     "expired_on": "Expired on",
@@ -213,7 +213,7 @@
       "dev_team": {
         "title": "Development Team",
         "desc": "Built and maintained by a professional technical team.",
-        "task1": "DIGISPORTS ICT TEAM",
+        "task1": "DigiSports ICT Team",
         "task2": "Version: 1.0.0 stable"
       },
       "support_channel": {
@@ -225,7 +225,7 @@
         "task4": "24/7 TeamViewer Support"
       },
       "about_digisports": {
-        "title": "About DIGISPORTS",
+        "title": "About DigiSports",
         "desc": "Vietnam's leading sports technology solution.",
         "task1": "Over 10 years experience",
         "task2": "Served 100+ tournaments",
@@ -935,7 +935,7 @@
   },
   "user_guide": {
     "title": "User Guide",
-    "description": "Detailed documentation on how to use the DIGISPORTS software",
+    "description": "Detailed documentation on how to use the DigiSports software",
     "table_of_contents": "Table of Contents",
     "tabs": {
       "overview": "Overview",
@@ -952,7 +952,7 @@
         "sections": [
           {
             "title": "Introduction",
-            "content": "DIGISPORTS is a professional software solution for managing, controlling, and scoring sports/martial arts tournaments.",
+            "content": "DigiSports is a professional software solution for managing, controlling, and scoring sports/martial arts tournaments.",
             "steps": [
               "Conduct refereeing & scoring using specialized Scoreboards (Combat, Forms, Musical Forms).",
               "Tournament management: Enter athlete data, draw schedules, create brackets.",
@@ -998,7 +998,7 @@
             "title": "Starting the Main Server",
             "content": "Launch the software from the primary computer (Server):",
             "steps": [
-              "Plug in the USB containing the DIGISPORTS app or launch the Desktop Shortcut.",
+              "Plug in the USB containing the DigiSports app or launch the Desktop Shortcut.",
               "Carefully check the Port status, e.g., System running at IPv4: http://192.168.1.5:3000.",
               "Click 'Start' on the Launcher interface."
             ]
@@ -1190,7 +1190,7 @@
   "about": {
     "title": "About Us",
     "introduction": "Introduction",
-    "description": "DIGISPORTS is a comprehensive sports competition management solution",
+    "description": "DigiSports is a comprehensive sports competition management solution",
     "contact_info": "Contact Information",
     "email": "Email Contact",
     "phone": "Phone Contact",
@@ -2413,7 +2413,7 @@
     "title": "About Us",
     "professional_software": "Professional software for martial arts tournaments",
     "introduction": "Introduction",
-    "about_description": "DIGISPORTS is a professional software designed to manage and organize martial arts tournaments. With a user-friendly interface and powerful features, DIGISPORTS helps organizers easily manage athlete information, match schedules, scoring, and generate reports quickly and accurately.",
+    "about_description": "DigiSports is a professional software designed to manage and organize martial arts tournaments. With a user-friendly interface and powerful features, DigiSports helps organizers easily manage athlete information, match schedules, scoring, and generate reports quickly and accurately.",
     "contact_info": "Contact Information",
     "email_contact": "Email Contact",
     "phone_contact": "Phone Number",

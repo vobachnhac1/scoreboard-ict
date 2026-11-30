@@ -32,7 +32,7 @@ const Sidebar = ({ groups, collapsed = false, onToggle }) => {
         <img src={logoApp} alt="" className="h-9 w-9 shrink-0 object-contain" />
         {!collapsed && (
           <div className="min-w-0">
-            <div className="truncate font-extrabold tracking-wide text-white">DIGISPORTS</div>
+            <div className="truncate font-extrabold tracking-wide text-white">DigiSports</div>
             <div className="truncate text-xs text-slate-400">{t('dashboard.competition_management')}</div>
           </div>
         )}

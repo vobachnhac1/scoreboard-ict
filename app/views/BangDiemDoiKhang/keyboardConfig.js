@@ -17,7 +17,7 @@ export const SYSTEM_KEYS = {
     TOGGLE_SECONDARY_DISPLAY: "F2",
     TOGGLE_CONFIG_MODAL: "F3",
     TOGGLE_HISTORY_MODAL: "F4",
-    TOGGLE_CONTROL_BAR: "F5",
+    TOGGLE_CONTROL_BAR: "F5",     // Ẩn/hiện toàn bộ thanh điều khiển (màn hình sạch)
     TOGGLE_MATCH_LIST: "F6",      // Danh sách trận đấu
     SWITCH_KEYBOARD_MODE: "F8",    // Phím chuyển chế độ
     TOGGLE_SOUND: "F9",           // Bật/Tắt âm thanh
@@ -135,10 +135,10 @@ const VOVINAM_KEYMAP = {
 
     // --- Hành động Phím F ---
     // SETUP_CONNECT: "F1",
-    // SETUP_CONFIG: "F5",
-    // SETUP_HISTORY: "F6",
-    // SETUP_CONTROL_BAR: "F7",
-    // SETUP_LIST_MATCH: "F7",
+    // SETUP_CONFIG: "F3",
+    // SETUP_HISTORY: "F4",
+    // SETUP_CONTROL_BAR: "F5",
+    // SETUP_LIST_MATCH: "F6",
     // SETUP_SWITCH_KEYBOARD_MODE: "F8",
     // SETUP_SECONDARY_DISPLAY: "F2",
     // SETUP_FULL_SCREEN: "F11",
@@ -1035,6 +1035,8 @@ export function createKeyDownHandler({
     showConfigModal,
     showHistoryModal,
     showConnectionModal,
+    showMatchListModal = false,
+    isConfirmOpen = false,
     setShowMatchListModal,
     setIsSoundEnabled,
     setShowSecondaryDisplay,
@@ -1091,7 +1093,7 @@ export function createKeyDownHandler({
             return;
         }
 
-        if (e.key === systemKeys.TOGGLE_CONTROL_BAR) { // F5
+        if (e.key === systemKeys.TOGGLE_CONTROL_BAR) { // F5: ẩn/hiện thanh điều khiển
             e.preventDefault();
             setShowControlBar((prev) => !prev);
             return;
@@ -1130,7 +1132,8 @@ export function createKeyDownHandler({
         }
 
         // ========== TẮT TẤT CẢ HOTKEY KHÁC KHI ĐANG MỞ MODAL ==========
-        if (showConfigModal || showHistoryModal || showConnectionModal) {
+        // (kể cả danh sách trận F6 và hộp xác nhận – trước đây gõ Q/Space khi đang mở vẫn cộng điểm/chạy giờ)
+        if (showConfigModal || showHistoryModal || showConnectionModal || showMatchListModal || isConfirmOpen) {
             return;
         }
 
@@ -1329,6 +1332,21 @@ export function getKeyDisplayLabel(key) {
     return specialKeys[key] || key.toUpperCase();
 }
 
+/**
+ * Nhãn phím tắt để in lên nút (khác getKeyDisplayLabel: "ctrl+q" → "Ctrl+Q", "Escape" → "Esc")
+ * @param {string} key - giá trị phím trong keymap / SYSTEM_KEYS
+ * @returns {string} chuỗi rỗng nếu không có phím
+ */
+export function formatKeyHint(key) {
+    if (!key || typeof key !== "string") return "";
+    const special = { " ": "Space", ArrowLeft: "←", ArrowRight: "→", Escape: "Esc" };
+    if (special[key]) return special[key];
+    return key
+        .split("+")
+        .map((part) => (part.length <= 1 ? part.toUpperCase() : part.charAt(0).toUpperCase() + part.slice(1)))
+        .join("+");
+}
+
 export default {
     SYSTEM_KEYS,
     KEYBOARD_MODES,
@@ -1340,6 +1358,7 @@ export default {
     getModeNames,
     getNextMode,
     getKeyDisplayLabel,
+    formatKeyHint,
     CONFIG_PRESETS,
     getConfigPresetsByTier
 };

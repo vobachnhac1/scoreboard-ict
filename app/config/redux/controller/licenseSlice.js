@@ -110,6 +110,9 @@ const licenseSlice = createSlice({
     config_presets: {},
     online: undefined, // true = online check, false = offline check, undefined = not checked yet
     revoked: false, // true if license was revoked
+    requireOnline: false, // quá hạn dùng offline / đồng hồ bị lùi → cần internet để xác thực
+    offlineReason: null, // 'GRACE_EXPIRED' | 'CLOCK_ROLLBACK'
+    deviceRemoved: false, // máy đã bị gỡ khỏi license trên máy chủ → cần kích hoạt lại
 
     // UI state
     loading: false,
@@ -138,6 +141,9 @@ const licenseSlice = createSlice({
         state.config_presets = data.config_presets || {};
         state.online = data.online;
         state.revoked = data.revoked || false;
+        state.requireOnline = !!data.requireOnline;
+        state.offlineReason = data.offlineReason || null;
+        state.deviceRemoved = !!data.deviceRemoved;
       }
     },
 
@@ -183,6 +189,11 @@ const licenseSlice = createSlice({
         state.features = action.payload.features || {};
         state.config_presets = action.payload.config_presets || {};
         state.revoked = action.payload.revoked || false;
+        state.online = action.payload.online;
+        state.requireOnline = !!action.payload.requireOnline;
+        state.offlineReason = action.payload.offlineReason || null;
+        state.deviceRemoved = !!action.payload.deviceRemoved;
+        state.error = action.payload.error || null;
       })
       .addCase(checkLicenseStatus.rejected, (state, action) => {
         state.loading = false;
@@ -217,6 +228,10 @@ const licenseSlice = createSlice({
         state.features = action.payload.features || {};
         state.config_presets = action.payload.config_presets || {};
         state.revoked = false;
+        state.online = true;
+        state.requireOnline = false;
+        state.offlineReason = null;
+        state.deviceRemoved = false;
       })
       .addCase(activateLicense.rejected, (state, action) => {
         state.activating = false;

@@ -77,7 +77,9 @@ exports.activateLicense = async (req, res) => {
                 message: 'License activated successfully'
             });
         } else {
-            return res.status(result.code).json({
+            const httpStatus = Number.isInteger(result.httpStatus) ? result.httpStatus
+                : (Number.isInteger(result.code) ? result.code : 500);
+            return res.status(httpStatus).json({
                 success: false,
                 error: result.error,
                 code: result.code

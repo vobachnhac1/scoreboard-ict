@@ -1,7 +1,9 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { MagnifyingGlassIcon, XMarkIcon, PlayIcon, EyeIcon, TrophyIcon } from "@heroicons/react/24/outline";
 import { getFlagImage } from "../../utils/flagManager";
 import { formatMatchName } from "../../utils/nameFormatter";
+import { Btn, FilterChips, Pill, EmptyState, cx, ui } from "../ui";
 
 /**
  * Modal hiển thị danh sách trận đấu
@@ -13,6 +15,16 @@ import { formatMatchName } from "../../utils/nameFormatter";
  * @param {number} currentMatchId - ID trận đang thi đấu
  * @param {boolean} isTeamMatch - True nếu là team match (SOL/TUV/DAL/DOL), false nếu là individual match (DK)
  */
+const STATUS_GROUP = {
+  PENDING: "pending",
+  WAI: "pending",
+  ONGOING: "ongoing",
+  IN: "ongoing",
+  FINISHED: "finished",
+  FIN: "finished",
+};
+const GROUP_TONE = { pending: "amber", ongoing: "green", finished: "slate" };
+
 const MatchListModal = ({
   isOpen,
   onClose,
@@ -49,55 +61,20 @@ const MatchListModal = ({
     return matchesSearch && matchesStatus;
   });
 
+  const statusLabel = (group) =>
+    group === "ongoing"
+      ? t("scoreboard.match_list.status_ongoing", "Đang thi đấu")
+      : group === "finished"
+        ? t("scoreboard.match_list.status_finished", "Đã kết thúc")
+        : t("scoreboard.match_list.status_pending", "Chờ thi đấu");
+
   // Get status badge
   const getStatusBadge = (status) => {
-    const badges = {
-      PENDING: {
-        bg: "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/20",
-        text: "text-amber-600 dark:text-amber-400",
-        dot: "bg-amber-500",
-        label: t("match_list.status_pending"),
-      },
-      WAI: {
-        bg: "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/20",
-        text: "text-amber-600 dark:text-amber-400",
-        dot: "bg-amber-500",
-        label: t("match_list.status_pending"),
-      },
-      ONGOING: {
-        bg: "bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/20",
-        text: "text-emerald-600 dark:text-emerald-400",
-        dot: "bg-emerald-500",
-        label: t("match_list.status_ongoing"),
-      },
-      IN: {
-        bg: "bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/20",
-        text: "text-emerald-600 dark:text-emerald-400",
-        dot: "bg-emerald-500",
-        label: t("match_list.status_ongoing"),
-      },
-      FINISHED: {
-        bg: "bg-gray-50 dark:bg-gray-500/10 border-gray-200 dark:border-gray-500/20",
-        text: "text-gray-600 dark:text-gray-400",
-        dot: "bg-gray-500",
-        label: t("match_list.status_finished"),
-      },
-      FIN: {
-        bg: "bg-gray-50 dark:bg-gray-500/10 border-gray-200 dark:border-gray-500/20",
-        text: "text-gray-600 dark:text-gray-400",
-        dot: "bg-gray-500",
-        label: t("match_list.status_finished"),
-      },
-    };
-
-    const badge = badges[status] || badges.PENDING;
+    const group = STATUS_GROUP[status] || "pending";
     return (
-      <span
-        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-semibold border ${badge.bg} ${badge.text}`}
-      >
-        <span className={`w-1.5 h-1.5 rounded-full ${badge.dot}`}></span>
-        {badge.label}
-      </span>
+      <Pill tone={GROUP_TONE[group]} dot>
+        {statusLabel(group)}
+      </Pill>
     );
   };
 
@@ -119,123 +96,76 @@ const MatchListModal = ({
 
   if (!isOpen) return null;
 
+  const filters = [
+    { key: "ALL", label: t("scoreboard.match_list.filter_all", "Tất cả") },
+    { key: "PENDING", label: t("scoreboard.match_list.filter_pending", "Chờ thi đấu") },
+    { key: "ONGOING", label: t("scoreboard.match_list.filter_ongoing", "Đang thi đấu") },
+    { key: "FINISHED", label: t("scoreboard.match_list.filter_finished", "Đã kết thúc") },
+  ];
+
   return (
-    <div className="fixed inset-0 z-[105] flex items-center justify-center p-4 sm:p-6 bg-gray-900/60 transition-opacity">
-      <div className="bg-white dark:bg-gray-800 rounded shadow-xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden animate-scale-in">
-        {/* Header - Professional Minimalist */}
-        <div className="px-6 py-5 border-b border-gray-100 dark:border-gray-700/80 bg-white dark:bg-gray-800 flex justify-between items-center z-10">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                className="h-6 w-6"
-                fill="none"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M4 6h16M4 10h16M4 14h16M4 18h16"
-              />
-            </div>
-            <div>
-              <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">
-                {t("match_list.title")}
-              </h2>
-              <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
-                {t("match_list.total_matches", { count: filteredMatches.length })}
-              </p>
-            </div>
+    <div
+      className="fixed inset-0 z-[105] flex items-center justify-center bg-slate-950/70 p-4 sm:p-6"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="match-list-title"
+        className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white font-sans text-slate-900 shadow-2xl dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+      >
+        {/* Đầu hộp thoại */}
+        <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-700">
+          <div className="min-w-0">
+            <h2 id="match-list-title" className="text-lg font-bold">
+              {isTeamMatch ? t("ui.matchlist.title_turns", "Danh sách lượt thi") : t("scoreboard.match_list.title", "Danh sách trận đấu")}
+            </h2>
+            <p className={cx("mt-0.5 text-sm", ui.muted)}>
+              {t("ui.matchlist.total", "{{shown}}/{{total}} mục", { shown: filteredMatches.length, total: matches.length })}
+            </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:text-gray-300 dark:hover:bg-gray-700/50 rounded transition-colors border border-transparent focus:ring-2 focus:ring-gray-200 dark:focus:ring-gray-700 outline-none"
-            aria-label="Close modal"
+            aria-label={t("scoreboard.match_list.close", "Đóng")}
+            title={t("scoreboard.match_list.close", "Đóng")}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-700"
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              className="h-5 w-5"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
-            </svg>
+            <XMarkIcon className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Filters */}
-        <div className="px-6 py-4 border-b border-gray-100 dark:border-gray-700/80 bg-gray-50/50 dark:bg-gray-900/50">
-          <div className="flex flex-col md:flex-row gap-4">
-            {/* Search */}
-            <div className="flex-1">
-              <div className="relative">
-                <input
-                  type="text"
-                  placeholder={t("match_list.search_placeholder")}
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full px-4 py-2 pl-10 border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-800 text-sm text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-blue-500/50 dark:focus:ring-blue-500 focus:border-blue-500 dark:focus:border-blue-500 outline-none transition-shadow placeholder-gray-400 dark:placeholder-gray-500"
-                />
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  className="h-4 w-4 absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                </svg>
-              </div>
-            </div>
-
-            {/* Status Filter */}
-            <div className="flex items-center bg-gray-200/50 dark:bg-gray-800 p-1 rounded">
-              {[
-                { key: "ALL", label: t("match_list.filter_all") },
-                { key: "PENDING", label: t("match_list.filter_pending") },
-                { key: "ONGOING", label: t("match_list.filter_ongoing") },
-                { key: "FINISHED", label: t("match_list.filter_finished") },
-              ].map((filter) => (
-                <button
-                  key={filter.key}
-                  onClick={() => setFilterStatus(filter.key)}
-                  className={`px-4 py-1.5 rounded text-sm font-medium transition-all ${filterStatus === filter.key
-                    ? "bg-white dark:bg-gray-700 shadow-sm text-gray-900 dark:text-white"
-                    : "text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-white/50 dark:hover:bg-gray-700/50"
-                    }`}
-                >
-                  {filter.label}
-                </button>
-              ))}
-            </div>
+        {/* Bộ lọc */}
+        <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3 dark:border-slate-700 dark:bg-slate-900/40">
+          <div className="relative min-w-[220px] flex-1">
+            <label htmlFor="match-list-search" className="sr-only">
+              {t("ui.matchlist.search", "Tìm kiếm")}
+            </label>
+            <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+            <input
+              id="match-list-search"
+              type="text"
+              placeholder={t("scoreboard.match_list.search_placeholder", "Tìm kiếm theo số trận, tên VĐV, đội...")}
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className={cx(ui.input, "pl-9")}
+            />
           </div>
+          <FilterChips items={filters} value={filterStatus} onChange={setFilterStatus} />
         </div>
 
-        {/* Match List */}
-        <div className="flex-1 overflow-y-auto bg-slate-50/50 dark:bg-gray-900/30 p-4 md:p-6">
+        {/* Danh sách */}
+        <div className="min-h-0 flex-1 overflow-y-auto">
           {filteredMatches.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-full text-gray-500 dark:text-gray-400">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                className="h-16 w-16 mb-4"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-                />
-              </svg>
-              <p className="text-lg font-semibold">{t("match_list.no_matches")}</p>
-              <p className="text-sm">{t("match_list.try_filter")}</p>
-            </div>
+            <EmptyState
+              className="py-14"
+              title={t("scoreboard.match_list.no_matches", "Không tìm thấy trận đấu")}
+              description={t("scoreboard.match_list.try_filter", "Thử thay đổi bộ lọc hoặc tìm kiếm")}
+            />
           ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <ul className="divide-y divide-slate-100 dark:divide-slate-700/70">
               {filteredMatches.map((match) => (
-                <MatchCard
+                <MatchRow
                   key={match.id || match.match_no}
                   match={match}
                   isSelected={selectedMatch?.id === match.id}
@@ -246,345 +176,161 @@ const MatchListModal = ({
                   isTeamMatch={isTeamMatch}
                 />
               ))}
-            </div>
+            </ul>
           )}
         </div>
 
-        {/* Footer Professional Action Bar */}
-        <div className="bg-white dark:bg-gray-800 px-6 py-4 flex justify-between items-center border-t border-gray-100 dark:border-gray-700/80">
-          <div className="text-sm">
-            {selectedMatch ? (
-              <span className="font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 px-3 py-1.5 rounded border border-blue-100 dark:border-blue-800">
-                {t("match_list.selected_match", { number: selectedMatch.match_no })}
-              </span>
-            ) : (
-              <span className="text-gray-500 dark:text-gray-400">
-                {t("match_list.click_to_view")}
-              </span>
-            )}
-          </div>
-          <button
-            onClick={onClose}
-            className="px-5 py-2 rounded text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors focus:ring-2 focus:ring-gray-200 dark:focus:ring-gray-700 outline-none"
-          >
-            {t("match_list.close")}
-          </button>
+        {/* Chân hộp thoại */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-5 py-3 dark:border-slate-700">
+          <span className={cx("text-sm", selectedMatch ? "font-semibold text-blue-700 dark:text-blue-300" : ui.muted)}>
+            {selectedMatch
+              ? t("ui.matchlist.selected", "Đang chọn: số {{number}}", { number: selectedMatch.match_no })
+              : t("scoreboard.match_list.click_to_view", "Nhấp vào một trận đấu để xem chi tiết")}
+          </span>
+          <Btn variant="secondary" onClick={onClose}>
+            {t("scoreboard.match_list.close", "Đóng")}
+          </Btn>
         </div>
       </div>
-
-      {/* Animation CSS */}
-      <style>{`
-        @keyframes scale-in {
-          from {
-            transform: scale(0.9);
-            opacity: 0;
-          }
-          to {
-            transform: scale(1);
-            opacity: 1;
-          }
-        }
-        .animate-scale-in {
-          animation: scale-in 0.2s ease-out;
-        }
-      `}</style>
     </div>
   );
 };
 
-// Match Card Component
-const MatchCard = ({
-  match,
-  isSelected,
-  isCurrent,
-  onSelect,
-  onStart,
-  getStatusBadge,
-  isTeamMatch = false,
-}) => {
+/** Nút hành động chính của 1 dòng (giữ đúng điều kiện hiển thị cũ theo từng loại) */
+const RowAction = ({ match, isTeamMatch, onStart }) => {
   const { t } = useTranslation();
-  const redFlag = getFlagImage(match.red_country || "vietnam");
-  const blueFlag = getFlagImage(match.blue_country || "vietnam");
-
-  // Nếu là team match, hiển thị danh sách VĐV
-  if (isTeamMatch) {
+  const canStart = isTeamMatch ? match.status === "PENDING" || match.status === "WAI" : match.status === "PENDING";
+  const canView = isTeamMatch ? match.status === "ONGOING" || match.status === "IN" : match.status === "ONGOING";
+  const stop = (e) => {
+    e.stopPropagation();
+    onStart();
+  };
+  if (canStart)
     return (
-      <div
-        onClick={onSelect}
-        className={`group relative bg-white dark:bg-gray-800 rounded border transition-all cursor-pointer ${isSelected
-          ? "border-blue-500 shadow-md ring-1 ring-blue-500/20"
-          : isCurrent
-            ? "border-emerald-500 shadow-md ring-1 ring-emerald-500/20 bg-emerald-50/10 dark:bg-emerald-900/10"
-            : "border-gray-200 dark:border-gray-700 hover:border-blue-300 dark:hover:border-gray-600 hover:shadow-sm hover:bg-gray-50 dark:hover:bg-gray-800/80"
-          }`}
-      >
-        <div className="p-4">
-          <div className="flex items-center justify-between mb-3 border-b border-gray-100 dark:border-gray-700/50 pb-3">
-            {/* Match Number & Status */}
-            <div className="flex items-center flex-wrap gap-2">
-              <div className="bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-200 rounded px-2.5 py-1 font-bold text-sm border border-gray-200 dark:border-gray-600">
-                {t("match_list.match_number", { number: match.match_no })}
-              </div>
-              {getStatusBadge(match.status)}
-              {isCurrent && (
-                <span className="px-2 py-1 bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400 text-[10px] font-bold uppercase tracking-widest rounded border border-emerald-200 dark:border-emerald-800/50">
-                  {t("match_list.status_ongoing")}
+      <Btn size="sm" variant="success" icon={PlayIcon} onClick={stop}>
+        {t("scoreboard.match_list.start", "Bắt đầu")}
+      </Btn>
+    );
+  if (canView)
+    return (
+      <Btn size="sm" variant="soft" icon={EyeIcon} onClick={stop}>
+        {t("scoreboard.match_list.view", "Xem")}
+      </Btn>
+    );
+  return null;
+};
+
+// Dòng trận / lượt thi
+const MatchRow = ({ match, isSelected, isCurrent, onSelect, onStart, getStatusBadge, isTeamMatch = false }) => {
+  const { t } = useTranslation();
+
+  const rowCls = cx(
+    "flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500",
+    isSelected
+      ? "bg-blue-50 dark:bg-blue-950/40"
+      : isCurrent
+        ? "bg-emerald-50/70 dark:bg-emerald-950/30"
+        : "hover:bg-slate-50 dark:hover:bg-slate-700/40"
+  );
+  const onKeyDown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      onSelect();
+    }
+  };
+
+  const head = (
+    <div className="flex w-[180px] shrink-0 flex-wrap items-center gap-2">
+      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-sm font-bold tabular-nums text-slate-800 dark:bg-slate-700 dark:text-slate-100">
+        #{match.match_no}
+      </span>
+      {getStatusBadge(match.status)}
+    </div>
+  );
+
+  const currentTag = isCurrent ? (
+    <Pill tone="blue">{t("ui.matchlist.current", "Đang mở")}</Pill>
+  ) : null;
+
+  // Lượt thi Quyền / Võ nhạc: đơn vị, nội dung, VĐV
+  if (isTeamMatch) {
+    const athletes = match.athletes || [];
+    return (
+      <li tabIndex={0} aria-current={isCurrent ? "true" : undefined} onClick={onSelect} onKeyDown={onKeyDown} className={rowCls}>
+        {head}
+        <div className="min-w-[220px] flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold">{match.team_name || t("scoreboard.match_list.team", "Đội")}</span>
+            {currentTag}
+          </div>
+          <div className={cx("text-[13px]", ui.muted)}>
+            {[match.match_name, match.match_type && `${t("scoreboard.match_list.type", "Loại")}: ${match.match_type}`].filter(Boolean).join(" · ")}
+          </div>
+          {athletes.length > 0 && (
+            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[13px] text-slate-700 dark:text-slate-300">
+              {athletes.map((athlete, index) => (
+                <span key={index}>
+                  <b className="text-slate-500 dark:text-slate-400">{index + 1}.</b> {athlete.name || athlete.athlete_name}
+                  {(athlete.unit || athlete.athlete_unit) && <span className={ui.muted}> ({athlete.unit || athlete.athlete_unit})</span>}
                 </span>
-              )}
-            </div>
-
-            {/* Actions */}
-            <div className="flex gap-2">
-              {(match.status === "PENDING" || match.status === "WAI") && (
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onStart();
-                  }}
-                  className="px-3 py-1.5 bg-green-50 hover:bg-green-100 dark:bg-green-500/10 dark:hover:bg-green-500/20 text-green-600 dark:text-green-400 border border-green-200 dark:border-green-500/30 rounded text-xs font-semibold transition-colors shadow-sm flex items-center gap-1.5"
-                >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    className="h-4 w-4"
-                    viewBox="0 0 20 20"
-                    fill="currentColor"
-                  >
-                    <path
-                      fillRule="evenodd"
-                      d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z"
-                      clipRule="evenodd"
-                    />
-                  </svg>
-                  {t("match_list.start")}
-                </button>
-              )}
-              {(match.status === "ONGOING" || match.status === "IN") && (
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onStart();
-                  }}
-                  className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 dark:bg-blue-500/10 dark:hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-500/30 rounded text-xs font-semibold transition-colors shadow-sm flex items-center gap-1.5"
-                >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    className="h-4 w-4"
-                    viewBox="0 0 20 20"
-                    fill="currentColor"
-                  >
-                    <path d="M10 12a2 2 0 100-4 2 2 0 000 4z" />
-                    <path
-                      fillRule="evenodd"
-                      d="M.458 10C1.732 5.943 5.522 3 10 3s8.268 2.943 9.542 7c-1.274 4.057-5.064 7-9.542 7S1.732 14.057.458 10zM14 10a4 4 0 11-8 0 4 4 0 018 0z"
-                      clipRule="evenodd"
-                    />
-                  </svg>
-                  {t("match_list.view")}
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Team Info */}
-          <div className="mb-3">
-            <div className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
-              {match.team_name || t("match_list.team")}
-            </div>
-            {match.match_name && (
-              <div className="text-xs text-gray-600 dark:text-gray-400">
-                {match.match_name}
-              </div>
-            )}
-            {match.match_type && (
-              <div className="text-xs text-gray-500 dark:text-gray-500 mt-1">
-                {t("match_list.type")}: {match.match_type}
-              </div>
-            )}
-          </div>
-
-          {/* Athletes List */}
-          {match.athletes && match.athletes.length > 0 && (
-            <div className="bg-gray-50 dark:bg-gray-900 rounded p-3">
-              <div className="text-xs font-semibold text-gray-600 dark:text-gray-400 mb-2">
-                {t("match_list.athletes_list", { count: match.athletes.length })}
-              </div>
-              <div className="space-y-1 max-h-32 overflow-y-auto">
-                {match.athletes.map((athlete, index) => (
-                  <div
-                    key={index}
-                    className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300"
-                  >
-                    <span className="text-xs text-gray-500 dark:text-gray-500">
-                      {index + 1}.
-                    </span>
-                    <span className="font-medium">
-                      {athlete.name || athlete.athlete_name}
-                    </span>
-                    {(athlete.unit || athlete.athlete_unit) && (
-                      <span className="text-xs text-gray-500 dark:text-gray-500">
-                        ({athlete.unit || athlete.athlete_unit})
-                      </span>
-                    )}
-                  </div>
-                ))}
-              </div>
+              ))}
             </div>
           )}
         </div>
-      </div>
+        <div className="ml-auto shrink-0">
+          <RowAction match={match} isTeamMatch onStart={onStart} />
+        </div>
+      </li>
     );
   }
 
-  // Individual match (DK) - hiển thị như cũ
+  // Trận đối kháng: Đỏ – Xanh
+  const side = (color) => {
+    const isRed = color === "red";
+    const name = formatMatchName(isRed ? match.red_name : match.blue_name, t) || "-";
+    const unit = (isRed ? match.red_unit : match.blue_unit) || match.team_name || "-";
+    const flag = getFlagImage((isRed ? match.red_country : match.blue_country) || "vietnam");
+    const winner = match.winner === (isRed ? "RED" : "BLUE");
+    return (
+      <div
+        className={cx(
+          "flex min-w-0 flex-1 items-center gap-2.5 rounded-lg border-l-4 px-3 py-1.5",
+          isRed ? "border-red-600 bg-red-50/60 dark:bg-red-950/20" : "border-blue-600 bg-blue-50/60 dark:bg-blue-950/20"
+        )}
+      >
+        <img
+          src={flag}
+          alt={isRed ? t("scoreboard.match_list.red_flag_alt", "Cờ đỏ") : t("scoreboard.match_list.blue_flag_alt", "Cờ xanh")}
+          className="h-4 w-6 shrink-0 rounded-sm object-cover"
+        />
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-semibold">{name}</div>
+          <div className={cx("truncate text-xs", ui.muted)}>{unit}</div>
+        </div>
+        {winner && <TrophyIcon className="h-5 w-5 shrink-0 text-amber-500" aria-label={t("ui.matchlist.winner", "Thắng")} />}
+      </div>
+    );
+  };
 
   return (
-    <div
-      onClick={onSelect}
-      className={`group relative bg-white dark:bg-gray-800 rounded border transition-all cursor-pointer ${isSelected
-        ? "border-blue-500 shadow-md ring-1 ring-blue-500/20"
-        : isCurrent
-          ? "border-emerald-500 shadow-md ring-1 ring-emerald-500/20 bg-emerald-50/10 dark:bg-emerald-900/10"
-          : "border-gray-200 dark:border-gray-700/80 hover:border-blue-300 dark:hover:border-gray-600 hover:shadow-sm hover:bg-gray-50 dark:hover:bg-gray-800/80"
-        }`}
-    >
-      <div className="p-4">
-        <div className="flex items-center justify-between mb-3 border-b border-gray-100 dark:border-gray-700/50 pb-3">
-          {/* Match Number & Status */}
-          <div className="flex items-center flex-wrap gap-2">
-            <div className="bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-200 rounded px-2.5 py-1 font-bold text-sm border border-gray-200 dark:border-gray-600">
-              Trận {match.match_no}
-            </div>
-            {getStatusBadge(match.status)}
-            {isCurrent && (
-              <span className="px-2 py-1 bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400 text-[10px] font-bold uppercase tracking-widest rounded border border-emerald-200 dark:border-emerald-800/50">
-                Đang đấu
-              </span>
-            )}
-          </div>
-
-          {/* Actions */}
-          <div className="flex gap-2">
-            {match.status === "PENDING" && (
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onStart();
-                }}
-                className="px-3 py-1.5 bg-green-50 hover:bg-green-100 dark:bg-green-500/10 dark:hover:bg-green-500/20 text-green-600 dark:text-green-400 border border-green-200 dark:border-green-500/30 rounded text-xs font-semibold transition-colors shadow-sm flex items-center gap-1.5"
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  className="h-4 w-4"
-                  viewBox="0 0 20 20"
-                  fill="currentColor"
-                >
-                  <path
-                    fillRule="evenodd"
-                    d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z"
-                    clipRule="evenodd"
-                  />
-                </svg>
-                {t("match_list.start")}
-              </button>
-            )}
-            {match.status === "ONGOING" && (
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onStart();
-                }}
-                className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 dark:bg-blue-500/10 dark:hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-500/30 rounded text-xs font-semibold transition-colors shadow-sm flex items-center gap-1.5"
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  className="h-4 w-4"
-                  viewBox="0 0 20 20"
-                  fill="currentColor"
-                >
-                  <path d="M10 12a2 2 0 100-4 2 2 0 000 4z" />
-                  <path
-                    fillRule="evenodd"
-                    d="M.458 10C1.732 5.943 5.522 3 10 3s8.268 2.943 9.542 7c-1.274 4.057-5.064 7-9.542 7S1.732 14.057.458 10zM14 10a4 4 0 11-8 0 4 4 0 018 0z"
-                    clipRule="evenodd"
-                  />
-                </svg>
-                {t("match_list.view")}
-              </button>
-            )}
-          </div>
+    <li tabIndex={0} aria-current={isCurrent ? "true" : undefined} onClick={onSelect} onKeyDown={onKeyDown} className={rowCls}>
+      {head}
+      <div className="flex min-w-[320px] flex-1 flex-col gap-1">
+        <div className="flex items-stretch gap-2">
+          {side("red")}
+          {side("blue")}
         </div>
-
-        {/* Match Info */}
-        <div className="grid grid-cols-2 gap-4">
-          {/* Red Corner */}
-          <div className="flex items-center gap-3 p-3 bg-red-50/50 dark:bg-red-900/10 rounded border border-red-100 dark:border-red-900/30">
-            <img
-              src={redFlag}
-              alt={t("match_list.red_flag_alt")}
-              className="w-7 h-5 object-cover rounded shadow-sm border border-black/5"
-            />
-            <div className="flex-1 min-w-0">
-              <div className="text-[10px] font-bold text-red-600/80 dark:text-red-400/80 uppercase mb-0.5 tracking-wider">
-                {t("match_list.red_corner")}
-              </div>
-              <div className="font-semibold text-gray-900 dark:text-gray-100 text-sm truncate">
-                {formatMatchName(match.red_name, t) || "-"}
-              </div>
-              <div className="text-[11px] text-gray-500 dark:text-gray-400 truncate mt-0.5">
-                {match.red_unit || match.team_name || "-"}
-              </div>
-            </div>
-            {match.winner === "RED" && (
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                className="h-5 w-5 text-yellow-500"
-                viewBox="0 0 20 20"
-                fill="currentColor"
-              >
-                <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-              </svg>
-            )}
-          </div>
-
-          {/* Blue Corner */}
-          <div className="flex items-center gap-3 p-3 bg-blue-50/50 dark:bg-blue-900/10 rounded border border-blue-100 dark:border-blue-900/30">
-            <img
-              src={blueFlag}
-              alt={t("match_list.blue_flag_alt")}
-              className="w-7 h-5 object-cover rounded shadow-sm border border-black/5"
-            />
-            <div className="flex-1 min-w-0">
-              <div className="text-[10px] font-bold text-blue-600/80 dark:text-blue-400/80 uppercase mb-0.5 tracking-wider">
-                {t("match_list.blue_corner")}
-              </div>
-              <div className="font-semibold text-gray-900 dark:text-gray-100 text-sm truncate">
-                {formatMatchName(match.blue_name, t) || "-"}
-              </div>
-              <div className="text-[11px] text-gray-500 dark:text-gray-400 truncate mt-0.5">
-                {match.blue_unit || match.team_name || "-"}
-              </div>
-            </div>
-            {match.winner === "BLUE" && (
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                className="h-5 w-5 text-yellow-500"
-                viewBox="0 0 20 20"
-                fill="currentColor"
-              >
-                <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-              </svg>
-            )}
-          </div>
-        </div>
-
-        {/* Additional Info */}
-        {match.match_name && (
-          <div className="mt-3 text-sm text-gray-600 dark:text-gray-400 text-center">
+        {(match.match_name || isCurrent) && (
+          <div className={cx("flex flex-wrap items-center gap-2 text-[13px]", ui.muted)}>
+            {currentTag}
             {match.match_name}
           </div>
         )}
       </div>
-    </div>
+      <div className="ml-auto shrink-0">
+        <RowAction match={match} isTeamMatch={false} onStart={onStart} />
+      </div>
+    </li>
   );
 };
 

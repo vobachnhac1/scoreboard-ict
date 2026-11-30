@@ -1,6 +1,6 @@
 # Thiết kế Phân quyền Gói cước (Package Tiers Design)
 
-Tài liệu này mô tả thiết kế phân tử cho các gói cước và phân quyền tính năng trong phần mềm DIGISPORTS.
+Tài liệu này mô tả thiết kế phân tử cho các gói cước và phân quyền tính năng trong phần mềm DigiSports.
 
 ## 1. Phân loại Gói cước (Package Tiers)
 

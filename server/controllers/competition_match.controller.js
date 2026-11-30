@@ -1,4 +1,6 @@
 const dbCompetitionMatchService = require('../services/common/db_competition_match');
+// Trận của nội dung Giải trực tuyến chuyển FIN → hẹn sao lưu kết quả lên cổng (không chặn phản hồi)
+const onlineResults = require('../services/online/result-backup');
 
 class CompetitionMatchController {
 
@@ -181,6 +183,10 @@ class CompetitionMatchController {
             }
 
             const result = await dbCompetitionMatchService.updateMatchStatus(id, status, winner);
+            if (!result) {
+                return res.status(404).json({ success: false, message: "Không tìm thấy trận đấu." });
+            }
+            if (status === 'FIN') onlineResults.notifyFinished('match', id);
 
             res.json({
                 success: true,
@@ -209,8 +215,19 @@ class CompetitionMatchController {
                     message: "Thiếu thông tin winner."
                 });
             }
+            const winnerNorm = String(winner).toLowerCase();
+            if (!['red', 'blue'].includes(winnerNorm)) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Người thắng không hợp lệ (chỉ nhận red hoặc blue)."
+                });
+            }
 
-            const result = await dbCompetitionMatchService.updateWinner(id, winner);
+            const result = await dbCompetitionMatchService.updateWinner(id, winnerNorm);
+            if (!result) {
+                return res.status(404).json({ success: false, message: "Không tìm thấy trận đấu." });
+            }
+            onlineResults.notifyFinished('match', id);
 
             res.json({
                 success: true,
@@ -291,6 +308,10 @@ class CompetitionMatchController {
     async addHistory(req, res) {
         try {
             const { id } = req.params;
+            const match = await dbCompetitionMatchService.getMatchById(id);
+            if (!match) {
+                return res.status(404).json({ success: false, message: "Không tìm thấy trận đấu." });
+            }
             const historyData = { ...req.body, match_id: id };
 
             const historyId = await dbCompetitionMatchService.addHistory(historyData);

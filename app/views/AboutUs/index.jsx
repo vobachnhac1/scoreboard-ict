@@ -1,349 +1,200 @@
-import React from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useEffect, useRef, useState } from "react";
+import { useSelector } from "react-redux";
 import { useTranslation } from "react-i18next";
+import { CheckIcon, ClipboardDocumentIcon, EnvelopeIcon, GlobeAltIcon, PhoneIcon } from "@heroicons/react/24/outline";
+import { Btn, Card, Pill, SectionTitle, cx, ui } from "../../components/ui";
+import logoLight from "../../assets/logo_nhacvb_light.png";
+import logoDark from "../../assets/logo_nhacvb_dark.png";
+import qrZalo from "../../assets/zalo.png";
+import qrAndroidApp from "../../assets/android_app.png";
+import qrWebsite from "../../assets/trangchu.png";
+import {
+  ANDROID_APK_URL,
+  SUPPORT_EMAIL,
+  SUPPORT_PHONE,
+  SUPPORT_PHONE_TEL,
+  WEBSITE_LABEL,
+  WEBSITE_URL,
+  ZALO_PHONE,
+  ZALO_URL,
+} from "../../common/contact";
+import { maskKey } from "../LicenseActivation/licenseUtils";
+
+const linkCls = "font-semibold text-blue-600 hover:underline dark:text-blue-400";
+
+const QrCard = ({ img, alt, title, desc, children }) => (
+  <Card padded={false} className="flex flex-col items-center gap-2 p-5 text-center">
+    <div className="rounded-lg border border-slate-200 bg-white p-2 dark:border-slate-600">
+      <img src={img} alt={alt} className="h-36 w-36 object-contain" />
+    </div>
+    <b className={cx("mt-1 text-[15px]", ui.text)}>{title}</b>
+    <span className={cx("text-sm", ui.muted)}>{desc}</span>
+    <div className="mt-auto pt-1 text-sm">{children}</div>
+  </Card>
+);
 
 export default function AboutUs() {
-  const navigate = useNavigate();
   const { t } = useTranslation();
+  const [version, setVersion] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const copyTimer = useRef(null);
+
+  const { valid, revoked, packageName, licenseKey } = useSelector((state) => state.license);
+  const connected = useSelector((state) => state.socket?.connected);
+  const isActivated = valid && !revoked;
+
+  useEffect(() => {
+    if (window.electron && window.electron.getCurrentVersion) {
+      window.electron
+        .getCurrentVersion()
+        .then((v) => setVersion(v))
+        .catch(() => {});
+    }
+    return () => clearTimeout(copyTimer.current);
+  }, []);
+
+  const supportInfo = [
+    { label: t("ui.about.info_version", "Phiên bản"), value: version || "—" },
+    { label: t("ui.about.info_os", "Hệ điều hành"), value: navigator.platform || "—" },
+    {
+      label: t("ui.about.info_license", "Gói"),
+      value: isActivated
+        ? [packageName || t("ui.about.activated", "Đã kích hoạt"), maskKey(licenseKey)].filter(Boolean).join(" · ")
+        : t("ui.about.not_activated", "Chưa kích hoạt"),
+    },
+    {
+      label: t("ui.about.info_server", "Máy chủ"),
+      value: connected ? t("ui.about.server_online", "Trực tuyến") : t("ui.about.server_offline", "Mất kết nối"),
+    },
+  ];
+
+  const handleCopy = async () => {
+    const text = supportInfo.map((r) => `${r.label}: ${r.value}`).join("\n");
+    let ok = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch (e) {
+      ok = false;
+    }
+    if (!ok) {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch (e) {
+        ok = false;
+      }
+    }
+    if (ok) {
+      setCopied(true);
+      clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => setCopied(false), 2000);
+    }
+  };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-blue-50 dark:from-gray-900 dark:via-gray-800 dark:to-gray-900">
-      {/* Header */}
-      <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-4">
-              <button
-                onClick={() => navigate("/")}
-                className="flex items-center space-x-2 text-gray-600 dark:text-gray-300 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
-              >
-                <svg
-                  className="w-6 h-6"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M10 19l-7-7m0 0l7-7m-7 7h18"
-                  />
-                </svg>
-                <span className="font-medium">{t("about_us.back")}</span>
-              </button>
-              <div className="h-8 w-px bg-gray-300 dark:bg-gray-600"></div>
-              <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-                {t("about_us.title")}
-              </h1>
-            </div>
-          </div>
+    <div className="mx-auto flex max-w-5xl flex-col gap-4">
+      {/* Sản phẩm */}
+      <Card padded={false} className="flex flex-wrap items-center gap-4 p-5" aria-label={t("ui.about.product", "Sản phẩm")}>
+        <img src={logoLight} alt="" className="h-12 w-auto dark:hidden" />
+        <img src={logoDark} alt="" className="hidden h-12 w-auto dark:block" />
+        <div className="min-w-[240px] flex-1">
+          <h2 className={cx("text-lg font-bold", ui.text)}>DigiSports</h2>
+          <p className={cx("mt-0.5 text-sm", ui.muted)}>{t("about_us.about_description")}</p>
         </div>
+        {version && <Pill tone="blue">{t("ui.about.version", "Phiên bản {{version}}", { version })}</Pill>}
+      </Card>
+
+      {/* Mã QR */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <QrCard img={qrWebsite} alt={t("ui.about.qr_website_alt", "Mã QR website DigiSports")} title={t("dashboard.features.contact_app.product_homepage")} desc={t("dashboard.features.contact_app.homepage_desc")}>
+          <a href={WEBSITE_URL} target="_blank" rel="noopener noreferrer" className={linkCls}>
+            {WEBSITE_LABEL}
+          </a>
+        </QrCard>
+        <QrCard img={qrZalo} alt={t("ui.about.qr_zalo_alt", "Mã QR Zalo hỗ trợ")} title={t("dashboard.features.contact_app.contact_zalo")} desc={t("dashboard.features.contact_app.zalo_desc")}>
+          <a href={ZALO_URL} target="_blank" rel="noopener noreferrer" className={linkCls}>
+            {t("ui.about.zalo_label", "Zalo {{phone}}", { phone: ZALO_PHONE })}
+          </a>
+        </QrCard>
+        <QrCard img={qrAndroidApp} alt={t("ui.about.qr_app_alt", "Mã QR tải app giám định Android")} title={t("dashboard.features.contact_app.download_app")} desc={t("dashboard.features.contact_app.app_desc")}>
+          {ANDROID_APK_URL ? (
+            <a href={ANDROID_APK_URL} target="_blank" rel="noopener noreferrer" className={linkCls}>
+              {t("ui.about.download_apk", "Tải file APK")}
+            </a>
+          ) : (
+            <span className={ui.muted}>{t("ui.about.scan_to_download", "Quét mã bằng điện thoại để tải")}</span>
+          )}
+        </QrCard>
       </div>
 
-      {/* Content */}
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        {/* Main Card */}
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 overflow-hidden">
-          {/* Header Section */}
-          <div className="bg-gradient-to-r from-blue-600 to-blue-700 px-8 py-12 text-center">
-            <div className="inline-flex items-center justify-center w-24 h-24 bg-white dark:bg-gray-800 rounded-full mb-6">
-              <svg
-                className="w-12 h-12 text-blue-600"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"
-                />
-              </svg>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {/* Liên hệ */}
+        <Card padded={false} className="p-5" aria-labelledby="about-contact">
+          <SectionTitle title={<span id="about-contact">{t("ui.about.contact_title", "Liên hệ hỗ trợ")}</span>} className="mb-3" />
+          <dl className="flex flex-col gap-3 text-sm">
+            <div className="flex items-center gap-3">
+              <PhoneIcon className="h-5 w-5 shrink-0 text-slate-400" aria-hidden="true" />
+              <dt className={cx("w-28 shrink-0", ui.muted)}>{t("about_us.phone_contact")}</dt>
+              <dd>
+                <a href={SUPPORT_PHONE_TEL} className={linkCls}>
+                  {SUPPORT_PHONE}
+                </a>
+              </dd>
             </div>
-            <h2 className="text-4xl font-bold text-white mb-2">DIGISPORTS</h2>
-            <p className="text-blue-100 text-lg">
-              {t("about_us.professional_software")}
-            </p>
-          </div>
-
-          {/* Content Section */}
-          <div className="px-8 py-10 space-y-8">
-            {/* About */}
-            <div>
-              <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-4 flex items-center">
-                <svg
-                  className="w-6 h-6 mr-2 text-blue-600"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                  />
-                </svg>
-                {t("about_us.introduction")}
-              </h3>
-              <p className="text-gray-600 dark:text-gray-300 leading-relaxed">
-                {t("about_us.about_description")}
-              </p>
+            <div className="flex items-center gap-3">
+              <EnvelopeIcon className="h-5 w-5 shrink-0 text-slate-400" aria-hidden="true" />
+              <dt className={cx("w-28 shrink-0", ui.muted)}>{t("about_us.email_contact")}</dt>
+              <dd className="min-w-0 break-all">
+                <a href={`mailto:${SUPPORT_EMAIL}`} className={linkCls}>
+                  {SUPPORT_EMAIL}
+                </a>
+              </dd>
             </div>
-
-            {/* Contact Information */}
-            <div>
-              <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-4 flex items-center">
-                <svg
-                  className="w-6 h-6 mr-2 text-blue-600"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"
-                  />
-                </svg>
-                {t("about_us.contact_info")}
-              </h3>
-              <div className="space-y-4">
-                {/* Email */}
-                <div className="flex items-start space-x-4 p-4 bg-gray-50 dark:bg-gray-700/50 rounded border border-gray-200 dark:border-gray-600">
-                  <div className="flex-shrink-0 w-10 h-10 bg-blue-100 dark:bg-blue-900/30 rounded flex items-center justify-center">
-                    <svg
-                      className="w-5 h-5 text-blue-600 dark:text-blue-400"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"
-                      />
-                    </svg>
-                  </div>
-                  <div className="flex-1">
-                    <p className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">
-                      {t("about_us.email_contact")}
-                    </p>
-                    <a
-                      href="mailto:digisports.ict@gmail.com"
-                      className="text-blue-600 dark:text-blue-400 hover:underline font-medium"
-                    >
-                      digisports.ict@gmail.com
-                    </a>
-                  </div>
-                </div>
-
-                {/* Phone */}
-                <div className="flex items-start space-x-4 p-4 bg-gray-50 dark:bg-gray-700/50 rounded border border-gray-200 dark:border-gray-600">
-                  <div className="flex-shrink-0 w-10 h-10 bg-green-100 dark:bg-green-900/30 rounded flex items-center justify-center">
-                    <svg
-                      className="w-5 h-5 text-green-600 dark:text-green-400"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"
-                      />
-                    </svg>
-                  </div>
-                  <div className="flex-1">
-                    <p className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">
-                      {t("about_us.phone_contact")}
-                    </p>
-                    <a
-                      href="tel:0906918738"
-                      className="text-green-600 dark:text-green-400 hover:underline font-medium"
-                    >
-                      0906 918 738
-                    </a>
-                  </div>
-                </div>
-
-                {/* Website */}
-                <div className="flex items-start space-x-4 p-4 bg-gray-50 dark:bg-gray-700/50 rounded border border-gray-200 dark:border-gray-600">
-                  <div className="flex-shrink-0 w-10 h-10 bg-purple-100 dark:bg-purple-900/30 rounded flex items-center justify-center">
-                    <svg
-                      className="w-5 h-5 text-purple-600 dark:text-purple-400"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9"
-                      />
-                    </svg>
-                  </div>
-                  <div className="flex-1">
-                    <p className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">
-                      {t("about_us.website")}
-                    </p>
-                    <a
-                      href="https://digisports.com/vn/trang-chu"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-purple-600 dark:text-purple-400 hover:underline font-medium flex items-center"
-                    >
-                      https://digisports.com/vn/trang-chu
-                      <svg
-                        className="w-4 h-4 ml-1"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"
-                        />
-                      </svg>
-                    </a>
-                  </div>
-                </div>
-              </div>
+            <div className="flex items-center gap-3">
+              <GlobeAltIcon className="h-5 w-5 shrink-0 text-slate-400" aria-hidden="true" />
+              <dt className={cx("w-28 shrink-0", ui.muted)}>{t("about_us.website")}</dt>
+              <dd>
+                <a href={WEBSITE_URL} target="_blank" rel="noopener noreferrer" className={linkCls}>
+                  {WEBSITE_LABEL}
+                </a>
+              </dd>
             </div>
+          </dl>
+        </Card>
 
-            {/* Features */}
-            <div>
-              <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-4 flex items-center">
-                <svg
-                  className="w-6 h-6 mr-2 text-blue-600"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-                  />
-                </svg>
-                {t("about_us.featured_features")}
-              </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="flex items-start space-x-3 p-4 bg-blue-50 dark:bg-blue-900/10 rounded border border-blue-200 dark:border-blue-800">
-                  <svg
-                    className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M5 13l4 4L19 7"
-                    />
-                  </svg>
-                  <div>
-                    <p className="font-medium text-gray-900 dark:text-white">
-                      {t("about_us.feature_martial_arts")}
-                    </p>
-                    <p className="text-sm text-gray-600 dark:text-gray-400">
-                      {t("about_us.feature_martial_arts_desc")}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-start space-x-3 p-4 bg-blue-50 dark:bg-blue-900/10 rounded border border-blue-200 dark:border-blue-800">
-                  <svg
-                    className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M5 13l4 4L19 7"
-                    />
-                  </svg>
-                  <div>
-                    <p className="font-medium text-gray-900 dark:text-white">
-                      {t("about_us.feature_realtime_scoring")}
-                    </p>
-                    <p className="text-sm text-gray-600 dark:text-gray-400">
-                      {t("about_us.feature_realtime_scoring_desc")}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-start space-x-3 p-4 bg-blue-50 dark:bg-blue-900/10 rounded border border-blue-200 dark:border-blue-800">
-                  <svg
-                    className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M5 13l4 4L19 7"
-                    />
-                  </svg>
-                  <div>
-                    <p className="font-medium text-gray-900 dark:text-white">
-                      {t("about_us.feature_professional_report")}
-                    </p>
-                    <p className="text-sm text-gray-600 dark:text-gray-400">
-                      {t("about_us.feature_professional_report_desc")}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-start space-x-3 p-4 bg-blue-50 dark:bg-blue-900/10 rounded border border-blue-200 dark:border-blue-800">
-                  <svg
-                    className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M5 13l4 4L19 7"
-                    />
-                  </svg>
-                  <div>
-                    <p className="font-medium text-gray-900 dark:text-white">
-                      {t("about_us.feature_import_excel")}
-                    </p>
-                    <p className="text-sm text-gray-600 dark:text-gray-400">
-                      {t("about_us.feature_import_excel_desc")}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Footer */}
-            <div className="pt-6 border-t border-gray-200 dark:border-gray-700">
-              <p className="text-center text-gray-500 dark:text-gray-400 text-sm">
-                © 2024 DIGISPORTS. All rights reserved.
-              </p>
-            </div>
-          </div>
-        </div>
+        {/* Thông tin gửi kèm khi cần hỗ trợ */}
+        <Card padded={false} className="p-5" aria-labelledby="about-sys">
+          <SectionTitle
+            title={<span id="about-sys">{t("ui.about.support_info_title", "Thông tin gửi kèm khi cần hỗ trợ")}</span>}
+            actions={
+              <Btn size="sm" icon={copied ? CheckIcon : ClipboardDocumentIcon} onClick={handleCopy}>
+                {copied ? t("ui.about.copied", "Đã sao chép") : t("ui.about.copy", "Sao chép")}
+              </Btn>
+            }
+            className="mb-3"
+          />
+          <dl className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-1.5 text-sm">
+            {supportInfo.map((r) => (
+              <React.Fragment key={r.label}>
+                <dt className={ui.muted}>{r.label}</dt>
+                <dd className={cx("font-medium", ui.text)}>{r.value}</dd>
+              </React.Fragment>
+            ))}
+          </dl>
+          <span className="sr-only" aria-live="polite">
+            {copied ? t("ui.about.copied", "Đã sao chép") : ""}
+          </span>
+        </Card>
       </div>
     </div>
   );

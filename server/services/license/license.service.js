@@ -4,6 +4,9 @@ const { DB_SCHEME } = require('../common/constant_sql');
 const { getMacAddress, getUUID, getIP, API_ENCRYPTION_ENABLED } = require('../../config/config')
 const encryption = require('../../config/encryption');
 const init_config_db = require('../init-config');
+const cloudConfig = require('../../config/cloud');
+const cloudStore = require('../cloud/session.store');
+const cloudOffline = require('../cloud/offline');
 
 /**
  * License Service
@@ -16,15 +19,129 @@ const init_config_db = require('../init-config');
  * 4. Cung cấp API cho frontend lấy thông tin license
  */
 
+/**
+ * Các thông báo lỗi kích hoạt máy chủ trả bằng tiếng Anh → câu tiếng Việt cho người dùng.
+ * Trả null nếu không nhận ra (giữ nguyên xử lý cũ).
+ */
+// Mốc khởi động tiến trình: kết quả heartbeat của lần chạy trước không được dùng lại
+const PROCESS_STARTED_AT = Date.now();
+
+const SERVER_MESSAGE_VI = [
+    [/^license key\b.*\bnot found$/i, () => 'Mã bản quyền không tồn tại. Vui lòng kiểm tra lại mã đã nhập.'],
+    [/(has been|already) revoked/i, () => 'Mã bản quyền đã bị thu hồi. Vui lòng liên hệ nhà cung cấp để được hỗ trợ.'],
+    [/has expired/i, () => 'Mã bản quyền đã hết hạn. Vui lòng gia hạn để tiếp tục sử dụng.'],
+    [/maximum computers limit reached \((\d+)\)/i, (m) => `Mã bản quyền đã dùng hết số máy tính được phép (tối đa ${m[1]} máy). Hãy gỡ máy cũ trên cổng khách hàng hoặc liên hệ nhà cung cấp.`],
+    [/maximum phones limit reached \((\d+)\)/i, (m) => `Mã bản quyền đã dùng hết số điện thoại được phép (tối đa ${m[1]} máy).`],
+];
+function translateServerMessage(msg) {
+    if (!msg || typeof msg !== 'string') return null;
+    for (const [re, fn] of SERVER_MESSAGE_VI) {
+        const m = msg.match(re);
+        if (m) return fn(m);
+    }
+    return null;
+}
+
 class LicenseService {
     constructor() {
         this.db = new BetterSQLiteWrapper(DB_SCHEME);
-        this.apiUrl = 'https://digisports.com.vn/api/v1/device-activations/activate';
-        // this.apiUrl = 'http://localhost:3000/api/v1/device-activations/activate';
-        // URL cho việc huỷ key (revoke)
-        this.revokeBaseUrl = 'https://digisports.com.vn/api/v1/device-activations/client/deactivate';
-        // this.revokeBaseUrl = 'http://localhost:3000/api/v1/device-activations/client/deactivate';
         this.initDatabase();
+    }
+
+    // URL lấy từ server/config/cloud.js (ghi đè bằng env LICENSE_API_BASE)
+    get apiUrl() {
+        return cloudConfig.apiUrl('/device-activations/activate');
+    }
+
+    // URL cho việc huỷ key (revoke)
+    get revokeBaseUrl() {
+        return cloudConfig.apiUrl('/device-activations/client/deactivate');
+    }
+
+    /** Đọc object an toàn (backend có thể trả null/chuỗi JSON/thiếu trường) */
+    _safeObject(value) {
+        if (!value) return {};
+        if (typeof value === 'string') {
+            try {
+                const parsed = JSON.parse(value);
+                return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+            } catch (e) {
+                return {};
+            }
+        }
+        return typeof value === 'object' && !Array.isArray(value) ? value : {};
+    }
+
+    /**
+     * Lưu các trường mở rộng từ response activate (hợp đồng A0) vào client_session
+     * và ghi nhận đã xác thực online.
+     */
+    _saveCloudExtras(resultCheck = {}, { clearReactivation = false } = {}) {
+        try {
+            const toNum = (v) => (v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));
+            cloudStore.setMany({
+                deviceToken: resultCheck.deviceToken || undefined,
+                heartbeatIntervalSec: toNum(resultCheck.heartbeatIntervalSec),
+                offlineGraceDays: toNum(resultCheck.offlineGraceDays),
+                customer: resultCheck.customer && typeof resultCheck.customer === 'object' ? resultCheck.customer : undefined,
+                maxPhones: toNum(resultCheck.maxPhones),
+                maxComputers: toNum(resultCheck.maxComputers),
+                licenseKeyId: resultCheck.licenseKeyId || undefined,
+                licenseStatus: resultCheck.isActive === undefined ? undefined : (resultCheck.isActive ? 'ACTIVE' : 'INACTIVE'),
+            });
+            if (clearReactivation) {
+                cloudStore.del('needReactivation');
+                cloudStore.del('needReactivationReason');
+            }
+            cloudOffline.markOnline({ serverTime: resultCheck.serverTime });
+        } catch (e) {
+            console.error('[license] Không lưu được thông tin phiên đám mây:', e.message);
+        }
+    }
+
+    /**
+     * Cập nhật license local từ khối `license` của heartbeat (hợp đồng A1).
+     * Không xoá dữ liệu: license hết hạn/thu hồi chỉ chuyển trạng thái 'inactive'.
+     */
+    async applyRemoteLicense(remote) {
+        if (!remote) return null;
+        const current = await this.getCurrentLicenseFromDB();
+        const licenseKey = remote.licenseKey || current?.license_key;
+        if (!licenseKey) return null;
+        const features = this._safeObject(remote.features);
+        const configPresets = this._safeObject(remote.config_presets);
+        const isActive = remote.isActive !== undefined ? !!remote.isActive : String(remote.status || '').toUpperCase() === 'ACTIVE';
+        const base = current && current.license_key === licenseKey ? current : null;
+
+        await this.saveLicenseToDatabase({
+            license_key: licenseKey,
+            device_uuid: base?.device_uuid || (await getUUID()),
+            mac_address: base?.mac_address || getMacAddress(),
+            activation_date: remote.activatedAt || base?.activation_date || new Date().toISOString(),
+            expiration_date: remote.expiredDate || base?.expiration_date,
+            status: isActive ? 'active' : 'inactive',
+            package_name: remote.packageName || base?.package_name || null,
+            max_devices: remote.maxComputers || remote.maxDevices || base?.max_devices || 1,
+            features: JSON.stringify({
+                ...features,
+                allowedOptions: features?.default_values?.allowed_options,
+                config_presets: configPresets,
+            }),
+            api_response: JSON.stringify({ source: 'heartbeat', license: remote }),
+            last_check_date: new Date().toISOString(),
+        });
+
+        await this._syncLicenseFeaturesToSystemConfig({
+            ...features,
+            allowedOptions: features?.default_values?.allowed_options,
+        });
+
+        cloudStore.setMany({
+            licenseStatus: remote.status || (isActive ? 'ACTIVE' : 'INACTIVE'),
+            maxPhones: remote.maxPhones === undefined ? undefined : remote.maxPhones,
+            maxComputers: remote.maxComputers === undefined ? undefined : remote.maxComputers,
+        });
+        return { licenseKey, isActive };
     }
 
     /**
@@ -44,8 +161,12 @@ class LicenseService {
             // Lấy message từ server nếu có
             let serverMsg = error.response.data?.message || error.response.data?.error;
             if (Array.isArray(serverMsg)) serverMsg = serverMsg.join(' ');
+            // Máy chủ trả một số lỗi kích hoạt bằng tiếng Anh → đổi sang tiếng Việt dễ hiểu cho người dùng
+            const translated = translateServerMessage(serverMsg);
 
-            switch (status) {
+            if (translated) {
+                message = translated;
+            } else switch (status) {
                 case 400:
                     message = serverMsg || 'Dữ liệu không hợp lệ hoặc mã kích hoạt không đúng.';
                     break;
@@ -53,7 +174,8 @@ class LicenseService {
                     message = 'Phiên làm việc hết hạn hoặc không có quyền truy cập.';
                     break;
                 case 403:
-                    message = 'Truy cập bị từ chối. Bản quyền có thể đã bị thu hồi hoặc không hợp lệ.';
+                    // Ưu tiên lý do từ máy chủ (vd. "Thiết bị đã bị gỡ bỏ... liên hệ Admin")
+                    message = serverMsg || 'Truy cập bị từ chối. Bản quyền có thể đã bị thu hồi hoặc không hợp lệ.';
                     break;
                 case 404:
                     message = 'Không tìm thấy thông tin yêu cầu trên hệ thống.';
@@ -130,7 +252,8 @@ class LicenseService {
                     uuid_desktop: uuid_desktop,
                     mac_address: mac_address,
                     app_version: require('../../../package.json').version,
-                    platform: process.platform
+                    platform: process.platform,
+                    hostname: require('os').hostname()
                 }
             }
             // Gọi API kích hoạt
@@ -173,8 +296,8 @@ class LicenseService {
                     deviceInfo: resultCheck.deviceInfo, // object
                     package_name: resultCheck.packageName || resultCheck.package_name || null,
                     max_devices: resultCheck.maxDevices || resultCheck.max_devices || 1,
-                    features: resultCheck.features || {},
-                    config_presets: resultCheck.config_presets || {}
+                    features: this._safeObject(resultCheck.features),
+                    config_presets: this._safeObject(resultCheck.config_presets)
                 }
 
                 // Lưu vào database với đầy đủ thông tin từ API
@@ -197,7 +320,7 @@ class LicenseService {
                         custom_event_name: licenseData.features.custom_event_name,
                         forced_keyboard_mode: licenseData.features.forced_keyboard_mode,
                         hiddenGroups: licenseData.features.hidden_groups,
-                        allowedOptions: licenseData.features.default_values.allowed_options,
+                        allowedOptions: licenseData.features?.default_values?.allowed_options,
                         config_presets: licenseData.config_presets
                     }),
                     api_response: JSON.stringify(response.data),
@@ -211,6 +334,19 @@ class LicenseService {
                 };
                 await this._syncLicenseFeaturesToSystemConfig(featuresToSync);
 
+                // Lưu deviceToken / heartbeat / offline grace / khách hàng (hợp đồng A0)
+                this._saveCloudExtras(resultCheck, { clearReactivation: true });
+
+                // Vừa kích hoạt → heartbeat sớm (không đợi chu kỳ 6 giờ): báo phiên bản/online lên quản trị,
+                // nhận lệnh đang chờ và tạo bản sao lưu tự động đầu tiên.
+                const kick = setTimeout(() => {
+                    try {
+                        require('../cloud/heartbeat.service').run('activated').catch((e) => console.error('[license] heartbeat sau kích hoạt:', e.message));
+                    } catch (e) {
+                        console.error('[license] heartbeat sau kích hoạt:', e.message);
+                    }
+                }, 3000);
+                if (kick.unref) kick.unref();
 
                 // Tính số ngày còn lại
                 const now = new Date();
@@ -254,25 +390,42 @@ class LicenseService {
                     (error.response.data.message.toLowerCase().includes('revoked') ||
                         error.response.data.message.toLowerCase().includes('thu hồi')))) {
 
-                console.log('  License revoked or Access Forbidden. Clearing local database...');
+                // Chỉ xoá license tại máy khi CHÍNH key đang dùng bị thu hồi/cấm.
+                // Nhập nhầm một key khác đã bị thu hồi không được làm mất license hợp lệ hiện tại.
+                let current = null;
                 try {
-                    await this.deleteAllLicenses();
+                    current = await this.getCurrentLicenseFromDB();
                 } catch (e) {
-                    console.error('  Failed to clear database:', e.message);
+                    console.error('  Không đọc được license hiện tại:', e.message);
+                }
+                const isCurrentKey = !current || current.license_key === license_key;
+                if (isCurrentKey) {
+                    console.log('  License revoked or Access Forbidden. Clearing local database...');
+                    try {
+                        await this.deleteAllLicenses();
+                    } catch (e) {
+                        console.error('  Failed to clear database:', e.message);
+                    }
+                } else {
+                    console.log('  Key vừa nhập bị từ chối – giữ nguyên license đang dùng.');
                 }
 
                 return {
                     success: false,
                     error: friendlyError,
                     code: status,
-                    revoked: true
+                    httpStatus: status,
+                    revoked: isCurrentKey
                 };
             }
 
+            // Không kết nối được máy chủ bản quyền → 503 (không phải lỗi hệ thống 500)
+            const networkError = !error.response && !!error.request;
             return {
                 success: false,
                 error: friendlyError,
-                code: status === 500 ? 'INTERNAL_ERROR' : status
+                code: networkError ? 'NETWORK_ERROR' : (status === 500 ? 'INTERNAL_ERROR' : status),
+                httpStatus: networkError ? 503 : status
             };
         }
     }
@@ -352,8 +505,10 @@ class LicenseService {
      * @returns {Promise<boolean>}
      */
     async checkInternetConnection() {
+        // Kiểm tra tới CHÍNH máy chủ bản quyền (không dùng google.com: mạng sân thi đấu có thể chặn/chậm
+        // Google trong khi máy chủ bản quyền vẫn truy cập được). Có phản hồi HTTP bất kỳ = kết nối được.
         try {
-            await axios.get('https://www.google.com', { timeout: 3000 });
+            await axios.get(cloudConfig.getApiBase(), { timeout: 5000, validateStatus: () => true });
             return true;
         } catch (error) {
             return false;
@@ -387,6 +542,8 @@ class LicenseService {
      * @returns {Promise<Object>}
      */
     async deleteAllLicenses() {
+        // deviceToken gắn với lần kích hoạt → không còn dùng được
+        try { cloudStore.del('deviceToken'); } catch (e) { /* ignore */ }
         return new Promise((resolve, reject) => {
             this.db.run(
                 'DELETE FROM license_activation',
@@ -422,7 +579,8 @@ class LicenseService {
                     uuid_desktop: device_uuid,
                     mac_address: mac_address,
                     app_version: require('../../../package.json').version,
-                    platform: process.platform
+                    platform: process.platform,
+                    hostname: require('os').hostname()
                 }
             };
 
@@ -446,7 +604,9 @@ class LicenseService {
                 if (API_ENCRYPTION_ENABLED && response.headers['x-encrypted'] === 'true') {
                     responseData = encryption.decryptPayload(responseData);
                 }
-                const resultCheck = responseData;
+                const resultCheck = responseData || {};
+                resultCheck.features = this._safeObject(resultCheck.features);
+                resultCheck.config_presets = this._safeObject(resultCheck.config_presets);
 
                 // Update database với thông tin mới nhất từ server
                 await this.saveLicenseToDatabase({
@@ -473,6 +633,9 @@ class LicenseService {
                     allowedOptions: resultCheck.features?.default_values?.allowed_options,
                 };
                 await this._syncLicenseFeaturesToSystemConfig(featuresToSync);
+
+                // Lưu deviceToken / heartbeat / offline grace / khách hàng (hợp đồng A0)
+                this._saveCloudExtras(resultCheck);
 
                 const now = new Date();
                 const expirationDate = new Date(resultCheck.expiredDate);
@@ -590,7 +753,17 @@ class LicenseService {
                     const expirationDate = new Date(row.expiration_date);
                     const daysRemaining = Math.ceil((expirationDate - now) / (1000 * 60 * 60 * 24));
                     console.log('daysRemaining: ', daysRemaining);
-                    const isValid = daysRemaining > 0 && row.status === 'active';
+                    const licenseOk = daysRemaining > 0 && row.status === 'active';
+
+                    // Giới hạn offline: quá hạn ân hạn hoặc đồng hồ bị lùi → cần xác thực online
+                    let offlineState = null;
+                    try {
+                        offlineState = cloudOffline.evaluate();
+                    } catch (e) {
+                        console.error('[license] offline evaluate error:', e.message);
+                    }
+                    const requireOnline = !!(licenseOk && offlineState?.requireOnline);
+                    const isValid = licenseOk && !requireOnline;
 
                     // Update last_check_date
                     this.db.run(
@@ -610,7 +783,12 @@ class LicenseService {
                         config_presets: row.features ? (JSON.parse(row.features).config_presets || {}) : {},
                         status: row.status,
                         licenseKey: row.license_key,
-                        requireActivation: !isValid
+                        requireActivation: !licenseOk,
+                        requireOnline,
+                        offlineReason: requireOnline ? offlineState.reason : null,
+                        lastOnlineAt: offlineState?.lastOnlineAt || null,
+                        offlineDaysLeft: offlineState?.daysLeft ?? null,
+                        error: requireOnline ? offlineState.message : undefined
                     });
                 }
             );
@@ -675,6 +853,23 @@ class LicenseService {
      * @param {string} license_key - License key (optional, nếu không có sẽ lấy từ DB)
      * @returns {Promise<Object>}
      */
+    /** Máy chủ từ chối deviceToken (401): bản quyền bị thu hồi hoặc máy bị gỡ → cần kích hoạt lại, KHÔNG tự kích hoạt lại */
+    _needReactivationResult(license_key, online) {
+        const revoked = cloudStore.get('needReactivationReason') === 'LICENSE_REVOKED';
+        return {
+            success: false,
+            valid: false,
+            online,
+            requireActivation: true,
+            deviceRemoved: !revoked,
+            revoked,
+            licenseKey: license_key,
+            error: revoked
+                ? 'Bản quyền đã bị thu hồi. Vui lòng liên hệ nhà cung cấp để được hỗ trợ.'
+                : 'Máy này đã bị gỡ khỏi bản quyền trên máy chủ. Vui lòng kích hoạt lại.'
+        };
+    }
+
     async checkLicenseWithPriority(license_key = null) {
         try {
             // Nếu không có license_key, lấy từ database
@@ -691,6 +886,10 @@ class LicenseService {
                 license_key = currentLicense.license_key;
             }
 
+            // Máy đã bị gỡ khỏi license trên máy chủ (heartbeat trả 401) → phải kích hoạt lại thủ công,
+            // không tự kích hoạt lại để tránh chiếm lại chỗ mà quản trị/khách vừa giải phóng.
+            if (cloudStore.get('needReactivation')) return this._needReactivationResult(license_key, false);
+
             // Lấy device info
             const uuid_desktop = await getUUID();
             const mac_address = await getMacAddress();
@@ -698,6 +897,33 @@ class LicenseService {
             // Kiểm tra kết nối internet
             const hasInternet = await this.checkInternetConnection();
             console.log('Internet connection:', hasInternet ? 'Available' : 'Not available');
+
+            // Máy đã có deviceToken: xác thực online bằng heartbeat (máy chủ trả trạng thái license mới nhất),
+            // KHÔNG gọi lại activate – activate sẽ tự kích hoạt lại một máy vừa bị gỡ (khách gỡ trên cổng / quản trị cấm)
+            // và chiếm lại chỗ vừa giải phóng. Heartbeat 401 → cần kích hoạt lại (lý do: gỡ máy / thu hồi).
+            if (hasInternet && cloudStore.get('deviceToken')) {
+                let hb = null;
+                // Vừa heartbeat thành công (< 60 giây) → dùng kết quả đó, tránh gọi máy chủ dồn dập (mỗi lần mở màn hình/điện thoại hỏi)
+                const lastOk = Date.parse(cloudStore.get('lastHeartbeatAt') || '') || 0;
+                if (lastOk > PROCESS_STARTED_AT && Date.now() - lastOk < 60 * 1000 && !cloudStore.get('lastHeartbeatError')) {
+                    hb = { ok: true, cached: true };
+                } else {
+                    try {
+                        hb = await require('../cloud/heartbeat.service').run('license-check');
+                    } catch (e) {
+                        console.error('  Heartbeat kiểm tra bản quyền lỗi:', e.message);
+                    }
+                }
+                if (cloudStore.get('needReactivation')) return this._needReactivationResult(license_key, true);
+                if (hb?.ok) {
+                    const fromServer = await this.checkLicenseOffline(license_key);
+                    return { ...fromServer, online: true };
+                }
+                // Lỗi mạng / máy chủ: xử lý như cũ bên dưới (activate rồi fallback offline)
+            }
+            // Một lần kiểm tra khác chạy song song có thể vừa nhận 401 (đã xoá deviceToken) trong lúc lần này chờ mạng
+            // → không được rơi xuống nhánh activate (sẽ tự kích hoạt lại máy vừa bị gỡ)
+            if (cloudStore.get('needReactivation')) return this._needReactivationResult(license_key, hasInternet);
 
             if (hasInternet) {
                 // Ưu tiên kiểm tra online

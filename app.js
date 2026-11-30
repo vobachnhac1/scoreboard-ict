@@ -25,8 +25,13 @@ const competitionMatchTeamRoutes = require('./server/routes/competition_match_te
 const licenseRoutes = require('./server/routes/license.routes');
 const syncRoutes = require('./server/routes/sync.routes');
 const refereeRoutes = require('./server/routes/referee.routes');
+const cloudRoutes = require('./server/routes/cloud.routes');
 
 
+// Gói Giải trực tuyến (nhập từ file USB) có thể lớn hơn giới hạn mặc định 100 KB
+app.use('/api/cloud/events', bodyParser.json({ limit: '50mb' }));
+// Đồng bộ LAN: mỗi phần gửi tối đa 100 bản ghi "Danh sách tổng" (cả sheet Excel) → vượt xa 100 KB mặc định (HTTP 413)
+app.use('/api/sync', bodyParser.json({ limit: '50mb' }));
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: false }));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -75,6 +80,7 @@ app.use((req, res, next) => {
 app.use('/api/config', configRoutes);
 app.use('/api/license', licenseRoutes);
 app.use('/api/sync', syncRoutes);
+app.use('/api/cloud', cloudRoutes);
 // app.use('/api', commonRoutes);
 // app.use('/api', championRoutes);
 // app.use('/api', athleteRoutes);
@@ -112,6 +118,15 @@ if (isDevelopment) {
     }, 1000);
   }
 }
-server.listen(6789, () => {
-  console.log(`Server đang chạy tại http://localhost:${6789}`);
+// Cổng mặc định 6789 (app Electron/renderer dùng cố định). Biến DESKTOP_PORT chỉ dùng khi chạy server
+// độc lập để kiểm thử song song (tools/e2e), không ảnh hưởng bản phát hành.
+const PORT = Number(process.env.DESKTOP_PORT) || 6789;
+server.listen(PORT, () => {
+  console.log(`Server đang chạy tại http://localhost:${PORT}`);
+  // Heartbeat + tự sao lưu đám mây (chạy sau 10 giây)
+  try {
+    require('./server/services/cloud').init();
+  } catch (error) {
+    console.error(' Không khởi động được dịch vụ đám mây:', error.message);
+  }
 });

@@ -2,31 +2,51 @@ import React, { useState, useEffect } from "react";
 import axios from "axios";
 import { useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import {
+  ClockIcon,
+  DocumentTextIcon,
+  ListBulletIcon,
+  PencilSquareIcon,
+  PlayIcon,
+  PrinterIcon,
+  Squares2X2Icon,
+  TableCellsIcon,
+  TrashIcon,
+  ArrowDownTrayIcon,
+} from "@heroicons/react/24/outline";
 import { Constants } from "../../../../common/Constants";
 import { useAppDispatch, useAppSelector } from "../../../../config/redux/store";
 import { fetchConfigSystem } from "../../../../config/redux/controller/configSystemSlice";
 import useConfirmModal from "../../../../hooks/useConfirmModal";
-
-// UI Components
-import SearchInput from "../../../../components/SearchInput";
 import ConfirmModal from "../../../../components/ConfirmModal";
+import { Btn, Card, cx, EmptyState, PageHeader, Pagination, Tabs, ui } from "../../../../components/ui";
 
 // Local Sub-components
-import ConfigSystem from "../ConfigSystem";
-import ConfigForm from "./components/ConfigForm";
-import RoundHistoryCard from "./components/RoundHistoryCard";
 import MatchCard from "./components/MatchCard";
 import DataForm from "./components/DataForm";
-import ResultForm from "./components/ResultForm";
 import DeleteConfirm from "./components/DeleteConfirm";
 import ActionConfirm from "./components/ActionConfirm";
 import MatchReportView from "./components/MatchReportView";
 import MatchLogsReportView from "./components/MatchLogsReportView";
 import HistoryView from "./components/HistoryView";
 import RefereeAllocationSection from "./components/RefereeAllocationSection";
+import ModalShell from "./components/shared/ModalShell";
+import RowActions from "./components/shared/RowActions";
+import { MatchFilterBar, StatusPill, useRememberedTab, ViewToggle } from "./components/shared/MatchListParts";
 
 // Helpers
 import { formatMatchName } from "../../../../utils/nameFormatter";
+
+const DATA_FORM_ID = "dk-match-data-form";
+// Thứ tự hiển thị hành động (giữ như danh sách hành động cũ)
+const ACTION_ORDER = [
+  Constants.ACTION_MATCH_START,
+  Constants.ACTION_MATCH_HISTORY,
+  Constants.ACTION_UPDATE,
+  Constants.ACTION_DELETE,
+  Constants.ACTION_MATCH_REPORT,
+  Constants.ACTION_MATCH_LOGS,
+];
 
 export default function CompetitionDataDetail() {
   const { t } = useTranslation();
@@ -43,11 +63,9 @@ export default function CompetitionDataDetail() {
 
   const [openActions, setOpenActions] = useState(null);
   const [filterStatus, setFilterStatus] = useState("ALL");
-  const [sortBy, setSortBy] = useState("match_no");
-  const [viewMode, setViewMode] = useState("list");
-  const [itemsPerPage, setItemsPerPage] = useState(12);
-  const [showScrollTop, setShowScrollTop] = useState(false);
-  const [activeTab, setActiveTab] = useState("matches");
+  const [viewMode, setViewMode] = useState("table");
+  const [itemsPerPage, setItemsPerPage] = useState(20);
+  const [activeTab, setActiveTab] = useRememberedTab("dk", id, "matches");
   const [availableReferees, setAvailableReferees] = useState([]);
 
   const { modalProps, showAlert, showError, showSuccess } = useConfirmModal();
@@ -55,16 +73,14 @@ export default function CompetitionDataDetail() {
   const configSystem = useAppSelector((state) => state.configSystem);
 
   useEffect(() => {
-    const handleScroll = () => setShowScrollTop(window.scrollY > 400);
-    window.addEventListener("scroll", handleScroll);
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
-
-  useEffect(() => {
     dispatch(fetchConfigSystem());
     fetchData();
     fetchAvailableReferees();
   }, [id]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [filterStatus, search]);
 
   const fetchAvailableReferees = async () => {
     try {
@@ -119,66 +135,17 @@ export default function CompetitionDataDetail() {
     }
   };
 
-  const handleSearch = (text) => fetchData();
+  const openAction = (key, row) => setOpenActions({ isOpen: true, key, row });
+  const closeModal = () => setOpenActions(null);
 
-  const listActions = [
-    {
-      key: Constants.ACTION_MATCH_START,
-      btnText: t("competition_detail.actions.start_match"),
-      color: "bg-blue-600 rounded text-white hover:bg-blue-700",
-      icon: <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clipRule="evenodd" /></svg>,
-      description: t("competition_detail.action_descriptions.start_match"),
-      callback: (row) => setOpenActions({ isOpen: true, key: Constants.ACTION_MATCH_START, row }),
-    },
-    {
-      key: Constants.ACTION_MATCH_CONFIG,
-      btnText: t("competition_detail.actions.config"),
-      color: "bg-purple-600 text-white hover:bg-purple-700",
-      icon: <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M11.49 3.17c-.38-1.56-2.6-1.56-2.98 0a1.532 1.532 0 01-2.286.948c-1.372-.836-2.942.734-2.106 2.106.54.886.061 2.042-.947 2.287-1.561.379-1.561 2.6 0 2.978a1.532 1.532 0 01.947 2.287c-.836 1.372.734 2.942 2.106 2.106a1.532 1.532 0 012.287.947c.379 1.561 2.6 1.561 2.978 0a1.533 1.533 0 012.287-.947c1.372.836 2.942-.734 2.106-2.106a1.533 1.533 0 01.947-2.287c1.561-.379 1.561-2.6 0-2.978a1.532 1.532 0 01-.947-2.287c.836-1.372-.734-2.942-2.106-2.106a1.532 1.532 0 01-2.287-.947zM10 13a3 3 0 100-6 3 3 0 000 6z" clipRule="evenodd" /></svg>,
-      description: t("competition_detail.action_descriptions.config"),
-      callback: (row) => setOpenActions({ isOpen: true, key: Constants.ACTION_MATCH_CONFIG, row }),
-    },
-    {
-      key: Constants.ACTION_MATCH_HISTORY,
-      btnText: t("competition_detail.actions.history"),
-      color: "bg-green-600 text-white hover:bg-green-700",
-      icon: <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z" clipRule="evenodd" /></svg>,
-      description: t("competition_detail.action_descriptions.history"),
-      callback: (row) => setOpenActions({ isOpen: true, key: Constants.ACTION_MATCH_HISTORY, row }),
-    },
-    {
-      key: Constants.ACTION_UPDATE,
-      btnText: t("competition_detail.actions.update"),
-      color: "bg-gray-600 text-white hover:bg-gray-700",
-      icon: <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" /></svg>,
-      description: t("competition_detail.action_descriptions.update"),
-      callback: (row) => setOpenActions({ isOpen: true, key: Constants.ACTION_UPDATE, row }),
-    },
-    {
-      key: Constants.ACTION_DELETE,
-      btnText: t("competition_detail.actions.delete"),
-      color: "bg-red-600 text-white hover:bg-red-700",
-      icon: <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" /></svg>,
-      description: t("competition_detail.action_descriptions.delete"),
-      callback: (row) => setOpenActions({ isOpen: true, key: Constants.ACTION_DELETE, row }),
-    },
-    {
-      key: Constants.ACTION_MATCH_REPORT,
-      btnText: t("competition_detail.actions.report"),
-      color: "bg-orange-600 text-white hover:bg-orange-700",
-      icon: <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>,
-      description: t("competition_detail.action_descriptions.report"),
-      callback: (row) => setOpenActions({ isOpen: true, key: Constants.ACTION_MATCH_REPORT, row }),
-    },
-    {
-      key: Constants.ACTION_MATCH_LOGS,
-      btnText: t("competition_detail.actions.logs"),
-      color: "bg-purple-600 text-white hover:bg-purple-700",
-      icon: <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>,
-      description: t("competition_detail.action_descriptions.logs"),
-      callback: (row) => setOpenActions({ isOpen: true, key: Constants.ACTION_MATCH_LOGS, row }),
-    },
-  ];
+  const ACTION_DEFS = {
+    [Constants.ACTION_MATCH_START]: { label: t("ui.matches.enter", "Vào trận"), icon: PlayIcon },
+    [Constants.ACTION_MATCH_HISTORY]: { label: t("competition_detail.actions.history"), icon: ClockIcon },
+    [Constants.ACTION_UPDATE]: { label: t("competition_detail.actions.update"), icon: PencilSquareIcon },
+    [Constants.ACTION_DELETE]: { label: t("competition_detail.actions.delete"), icon: TrashIcon, danger: true },
+    [Constants.ACTION_MATCH_REPORT]: { label: t("competition_detail.actions.report"), icon: DocumentTextIcon },
+    [Constants.ACTION_MATCH_LOGS]: { label: t("competition_detail.actions.logs"), icon: ListBulletIcon },
+  };
 
   const getActionsByStatus = (status) => {
     switch (status) {
@@ -187,6 +154,25 @@ export default function CompetitionDataDetail() {
       case "WAI": return [Constants.ACTION_MATCH_START, Constants.ACTION_UPDATE, Constants.ACTION_DELETE];
       default: return [Constants.ACTION_UPDATE, Constants.ACTION_DELETE];
     }
+  };
+
+  /** Hành động của 1 dòng + hành động chính (Vào trận khi Chờ/Đang đấu, Biên bản khi Kết thúc) */
+  const rowActionProps = (row) => {
+    const allowed = getActionsByStatus(row.match_status);
+    const actions = ACTION_ORDER.filter((k) => allowed.includes(k)).map((key) => ({
+      key,
+      ...ACTION_DEFS[key],
+      onClick: () => openAction(key, row),
+    }));
+    const primaryKey = allowed.includes(Constants.ACTION_MATCH_START)
+      ? Constants.ACTION_MATCH_START
+      : allowed.includes(Constants.ACTION_MATCH_REPORT)
+        ? Constants.ACTION_MATCH_REPORT
+        : null;
+    const primaryVariant = primaryKey === Constants.ACTION_MATCH_START
+      ? (row.match_status === "IN" ? "primary" : "soft")
+      : "secondary";
+    return { actions, primaryKey, primaryVariant };
   };
 
   const tableData = rows.map((row, index) => {
@@ -198,6 +184,7 @@ export default function CompetitionDataDetail() {
       match_id: row.match_id || null,
       config_system: row.config_system || {},
       winner: row.winner || null,
+      winner_text: row.winner_text || "",
     };
   });
 
@@ -210,16 +197,7 @@ export default function CompetitionDataDetail() {
     return true;
   });
 
-  const sortedData = [...filteredData].sort((a, b) => {
-    if (sortBy === "match_no") return Number(a.data[0] || 0) - Number(b.data[0] || 0);
-    if (sortBy === "status") {
-      const order = { IN: 0, WAI: 1, FIN: 2, CAN: 3 };
-      return (order[a.match_status] || 99) - (order[b.match_status] || 99);
-    }
-    return 0;
-  });
-
-  const totalPages = Math.ceil(sortedData.length / itemsPerPage);
+  const sortedData = [...filteredData].sort((a, b) => Number(a.data[0] || 0) - Number(b.data[0] || 0));
   const paginatedData = sortedData.slice((page - 1) * itemsPerPage, page * itemsPerPage);
 
   const saveDataToServer = async (newData) => {
@@ -325,147 +303,248 @@ export default function CompetitionDataDetail() {
     } catch (e) { showError(t("competition_detail.messages.save_referees_error", { error: e.message })); }
   };
 
-  const handleResult = async (formData) => {
-    try {
-      const row = openActions.row;
-      if (row.match_id) {
-        await axios.post(`http://localhost:6789/api/competition-match/${row.match_id}/history`, {
-          red_score: formData.red_score, blue_score: formData.blue_score, notes: formData.notes, status: "FIN"
-        });
-        await axios.put(`http://localhost:6789/api/competition-match/${row.match_id}/winner`, { winner: formData.winner });
-      }
-      const count = await updateWinnerToNextMatches(row, formData.winner);
-      setOpenActions(null);
-      await fetchData();
-      showSuccess(count > 0 ? `${t("competition_detail.messages.save_result_success")} ${count} ${t("competition_detail.stats.matches")}.` : t("competition_detail.messages.save_result_success"));
-    } catch (e) { showError(t("competition_detail.messages.save_result_error") + ": " + (e.response?.data?.message || e.message)); }
-  };
-
-  const renderModalContent = () => {
-    if (!openActions) return null;
+  /* ---------------------------------------------------------------- */
+  /* Modal                                                              */
+  /* ---------------------------------------------------------------- */
+  const renderModal = () => {
+    if (!openActions?.isOpen) return null;
     const { key, row } = openActions;
-    if (key === Constants.ACTION_MATCH_START) return <ActionConfirm message={t("competition_detail.messages.start_match_confirm", { match: row.data[0] })} onConfirm={handleMatchStart} onCancel={() => setOpenActions(null)} />;
-    if (key === Constants.ACTION_MATCH_RESULT) return <ResultForm row={row} onSubmit={handleResult} onCancel={() => setOpenActions(null)} showAlert={showAlert} />;
-    if (key === Constants.ACTION_MATCH_CONFIG) return <ConfigForm row={row} onSubmit={handleUpdate} onCancel={() => setOpenActions(null)} />;
-    if (key === Constants.ACTION_MATCH_HISTORY) return <HistoryView row={row} onClose={() => setOpenActions(null)} exportToExcelRef={exportToExcelRef} showError={showError} modalProps={modalProps} setOpenActions={setOpenActions} openActions={openActions} />;
-    if (key === Constants.ACTION_UPDATE) return <DataForm headers={headers} data={row.data} row={row} onSubmit={handleUpdate} onCancel={() => setOpenActions(null)} showAlert={showAlert} />;
-    if (key === Constants.ACTION_DELETE) return <DeleteConfirm onConfirm={handleDelete} onCancel={() => setOpenActions(null)} />;
-    if (key === Constants.ACTION_MATCH_REPORT) return <MatchReportView row={row} onClose={() => setOpenActions(null)} />;
-    if (key === Constants.ACTION_MATCH_LOGS) return <MatchLogsReportView row={row} onClose={() => setOpenActions(null)} />;
-    return null;
+    const matchLabel = `${t("ui.matches.match", "Trận")} ${row.data[0]}`;
+    const cancelBtn = (
+      <Btn onClick={closeModal}>{t("competition_detail.buttons.cancel")}</Btn>
+    );
+    const closeBtn = <Btn onClick={closeModal}>{t("ui.matches.close", "Đóng")}</Btn>;
+
+    switch (key) {
+      case Constants.ACTION_MATCH_START:
+        return (
+          <ModalShell
+            size="sm"
+            title={t("ui.matches.enter", "Vào trận")}
+            onClose={closeModal}
+            footer={<>{cancelBtn}<Btn variant="primary" icon={PlayIcon} onClick={handleMatchStart}>{t("ui.matches.enter", "Vào trận")}</Btn></>}
+          >
+            <ActionConfirm message={t("competition_detail.messages.start_match_confirm", { match: row.data[0] })} />
+          </ModalShell>
+        );
+      case Constants.ACTION_UPDATE:
+        return (
+          <ModalShell
+            size="md"
+            title={`${t("competition_detail.actions.update")} · ${matchLabel}`}
+            onClose={closeModal}
+            closeOnBackdrop={false}
+            footer={<>{cancelBtn}<Btn variant="primary" type="submit" form={DATA_FORM_ID}>{t("competition_detail.confirm.update")}</Btn></>}
+          >
+            <DataForm formId={DATA_FORM_ID} headers={headers} data={row.data} row={row} onSubmit={handleUpdate} showAlert={showAlert} />
+          </ModalShell>
+        );
+      case Constants.ACTION_DELETE:
+        return (
+          <ModalShell
+            size="sm"
+            title={t("competition_detail.confirm.delete_title")}
+            onClose={closeModal}
+            footer={<>{cancelBtn}<Btn variant="danger" icon={TrashIcon} onClick={handleDelete}>{t("competition_detail.actions.delete")}</Btn></>}
+          >
+            <DeleteConfirm />
+          </ModalShell>
+        );
+      case Constants.ACTION_MATCH_HISTORY:
+        return (
+          <ModalShell
+            size="full"
+            title={`${t("competition_detail.actions.history")} · ${matchLabel}`}
+            onClose={closeModal}
+            footer={<>
+              <Btn icon={ArrowDownTrayIcon} onClick={() => exportToExcelRef.current?.()}>{t("ui.matches.export_excel", "Xuất Excel")}</Btn>
+              {closeBtn}
+            </>}
+          >
+            <HistoryView row={row} exportToExcelRef={exportToExcelRef} showError={showError} />
+          </ModalShell>
+        );
+      case Constants.ACTION_MATCH_REPORT:
+        return (
+          <ModalShell
+            size="xl"
+            title={`${t("competition_detail.modals.result_report")} · ${matchLabel}`}
+            onClose={closeModal}
+            bodyClassName="bg-slate-100 dark:bg-slate-900"
+            footer={<>{closeBtn}<Btn variant="primary" icon={PrinterIcon} onClick={() => window.print()}>{t("competition_detail.modals.print_report")}</Btn></>}
+          >
+            <MatchReportView row={row} onClose={closeModal} />
+          </ModalShell>
+        );
+      case Constants.ACTION_MATCH_LOGS:
+        return (
+          <ModalShell
+            size="xl"
+            title={`${t("competition_detail.modals.match_log")} · ${matchLabel}`}
+            onClose={closeModal}
+            bodyClassName="bg-slate-100 dark:bg-slate-900"
+            footer={<>{closeBtn}<Btn variant="primary" icon={PrinterIcon} onClick={() => window.print()}>{t("competition_detail.modals.print_log")}</Btn></>}
+          >
+            <MatchLogsReportView row={row} onClose={closeModal} />
+          </ModalShell>
+        );
+      default:
+        return null;
+    }
   };
 
-  if (loading) return <div className="p-12 text-center"><div className="animate-spin h-8 w-8 border-b-2 border-blue-500 mx-auto mb-4"></div>{t("competition_detail.messages.loading_data")}</div>;
-  if (!sheetData) return <div className="p-12 text-center">{t("competition_detail.messages.no_data_found")}</div>;
+  /* ---------------------------------------------------------------- */
+  /* Render                                                             */
+  /* ---------------------------------------------------------------- */
+  const breadcrumb = [
+    { label: t("ui.nav.competition", "Giải & nội dung"), to: "/management/general-setting/competition-management" },
+    { label: t("ui.matches.type_dk", "Đối kháng") },
+    ...(sheetData?.sheet_name ? [{ label: sheetData.sheet_name }] : []),
+  ];
+
+  if (loading) {
+    return (
+      <>
+        <PageHeader breadcrumb={breadcrumb} title={t("competition_detail.messages.loading_data")} />
+        <Card className={cx("text-center text-sm", ui.muted)}>{t("competition_detail.messages.loading_data")}</Card>
+        <ConfirmModal {...modalProps} />
+      </>
+    );
+  }
+  if (!sheetData) {
+    return (
+      <>
+        <PageHeader breadcrumb={breadcrumb} />
+        <Card padded={false}><EmptyState icon={TableCellsIcon} title={t("competition_detail.messages.no_data_found")} /></Card>
+        <ConfirmModal {...modalProps} />
+      </>
+    );
+  }
+
+  const finishedRows = tableData.filter((r) => r.match_status === "FIN");
+
+  const renderWinner = (row) => {
+    const w = (row.winner || "").toUpperCase();
+    if (w === "RED") return <span className="font-semibold text-red-700 dark:text-red-400">{t("ui.matches.red_wins", "Đỏ thắng")}</span>;
+    if (w === "BLUE") return <span className="font-semibold text-blue-700 dark:text-blue-400">{t("ui.matches.blue_wins", "Xanh thắng")}</span>;
+    return <span className={ui.muted}>—</span>;
+  };
+
+  const renderSide = (name, unit, side) => (
+    <div className="min-w-0">
+      <div className={cx("truncate font-semibold", side === "red" ? "text-red-700 dark:text-red-400" : "text-blue-700 dark:text-blue-400")}>
+        {formatMatchName(name, t) || "—"}
+      </div>
+      <div className={cx("truncate text-xs", ui.muted)}>{unit || "—"}</div>
+    </div>
+  );
 
   return (
-    <div className="p-6 bg-white dark:bg-gray-900 min-h-screen">
-      <div className="flex items-center justify-between mb-8">
-        <div>
-          <button onClick={() => navigate("/management/general-setting/competition-management")} className="text-blue-600 mb-4 flex items-center gap-2 font-bold text-xs uppercase tracking-widest"><svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M15 19l-7-7 7-7" /></svg>{t("competition_detail.buttons.back")}</button>
-          <h2 className="text-3xl font-black text-gray-900 dark:text-white uppercase">{sheetData.sheet_name}</h2>
-        </div>
-        <div className="flex items-center gap-1 bg-blue-50/50 dark:bg-blue-900/10 p-1.5 rounded border border-blue-100 dark:border-blue-800/30">
-          <button
-            onClick={() => setActiveTab("matches")}
-            className={`py-2.5 px-6 text-xs font-black uppercase tracking-widest rounded transition-all duration-300 ${activeTab === "matches"
-              ? "bg-blue-600 text-white shadow-lg shadow-blue-500/20"
-              : "text-blue-400 hover:text-blue-600 hover:bg-white dark:hover:bg-blue-900/30"
-              }`}
-          >
-            {t("competition_detail.tabs.matches")}
-          </button>
-          <button
-            onClick={() => setActiveTab("referrers")}
-            className={`py-2.5 px-6 text-xs font-black uppercase tracking-widest rounded transition-all duration-300 ${activeTab === "referrers"
-              ? "bg-blue-600 text-white shadow-lg shadow-blue-500/20"
-              : "text-blue-400 hover:text-blue-600 hover:bg-white dark:hover:bg-blue-900/30"
-              }`}
-          >
-            {t("competition_detail.tabs.referees")}
-          </button>
-          <button
-            onClick={() => setActiveTab("results")}
-            className={`py-2.5 px-6 text-xs font-black uppercase tracking-widest rounded transition-all duration-300 ${activeTab === "results"
-              ? "bg-blue-600 text-white shadow-lg shadow-blue-500/20"
-              : "text-blue-400 hover:text-blue-600 hover:bg-white dark:hover:bg-blue-900/30"
-              }`}
-          >
-            {t("competition_detail.tabs.results")}
-          </button>
-        </div>
-      </div>
+    <div>
+      <PageHeader
+        breadcrumb={breadcrumb}
+        title={sheetData.sheet_name}
+        subtitle={t("ui.matches.count_dk", "{{count}} trận", { count: tableData.length })}
+        tabs={
+          <Tabs
+            value={activeTab}
+            onChange={setActiveTab}
+            items={[
+              { key: "matches", label: t("ui.matches.tab_list_dk", "Danh sách trận") },
+              { key: "referrers", label: t("ui.matches.tab_alloc", "Phân bổ giám định") },
+              { key: "results", label: t("ui.matches.tab_results", "Kết quả & biên bản"), count: finishedRows.length },
+            ]}
+          />
+        }
+      />
 
       {activeTab === "matches" && (
         <>
-          <div className="grid grid-cols-3 gap-4 mb-8">
-            {["WAI", "IN", "FIN"].map(s => {
-              const statusColors = {
-                WAI: "bg-amber-50/50 border-amber-100 dark:bg-amber-500/5 dark:border-amber-500/20 text-amber-600",
-                IN: "bg-blue-50/50 border-blue-100 dark:bg-blue-500/5 dark:border-blue-500/20 text-blue-600",
-                FIN: "bg-emerald-50/50 border-emerald-100 dark:bg-emerald-500/5 dark:border-emerald-500/20 text-emerald-600"
-              };
-              const labelColors = {
-                WAI: "text-amber-500/70",
-                IN: "text-blue-500/70",
-                FIN: "text-emerald-500/70"
-              };
-              return (
-                <div key={s} className={`p-4 rounded border transition-all duration-300 ${statusColors[s]}`}>
-                  <p className={`text-[10px] font-black uppercase tracking-[0.2em] mb-1 ${labelColors[s]}`}>
-                    {t(`competition_detail.match_status.${s === "WAI" ? "waiting" : s === "IN" ? "ongoing" : "finished"}`)}
-                  </p>
-                  <p className="text-3xl font-black">{tableData.filter(r => r.match_status === s).length}</p>
-                </div>
-              );
-            })}
-          </div>
+          <MatchFilterBar
+            rows={tableData}
+            status={filterStatus}
+            onStatus={setFilterStatus}
+            search={search}
+            onSearch={setSearch}
+            searchPlaceholder={t("competition_detail.form.search_placeholder")}
+            extra={
+              <ViewToggle
+                label={t("ui.matches.view_mode", "Chế độ xem")}
+                value={viewMode}
+                onChange={setViewMode}
+                items={[
+                  { key: "table", label: t("ui.matches.view_table", "Bảng"), icon: TableCellsIcon },
+                  { key: "grid", label: t("ui.matches.view_grid", "Lưới"), icon: Squares2X2Icon },
+                ]}
+              />
+            }
+          />
 
-          <div className="flex flex-wrap gap-4 mb-6 items-center justify-between bg-white dark:bg-gray-800 p-4 rounded shadow-sm border border-gray-100 dark:border-gray-700">
-            <div className="flex flex-1 min-w-[300px] gap-3">
-              <SearchInput value={search} onChange={setSearch} placeholder={t("competition_detail.form.search_placeholder")} />
-              <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)} className="px-4 py-2 min-w-[250px] bg-gray-50 dark:bg-gray-900 border-none rounded text-xs font-bold"><option value="ALL">{t("competition_detail.filters.all_status")}</option><option value="WAI">Chờ</option><option value="IN">Đang đấu</option><option value="FIN">Kết thúc</option></select>
+          {sortedData.length === 0 ? (
+            <Card padded={false}>
+              <EmptyState icon={TableCellsIcon} title={t("ui.matches.empty_title", "Không có trận phù hợp")} description={t("ui.matches.empty_desc", "Thử đổi bộ lọc trạng thái hoặc từ khoá tìm kiếm.")} />
+            </Card>
+          ) : viewMode === "grid" ? (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {paginatedData.map((row) => (
+                <MatchCard key={row.key} row={row} {...rowActionProps(row)} onDoubleClick={(r) => openAction(Constants.ACTION_UPDATE, r)} />
+              ))}
             </div>
-            <div className="flex bg-gray-50 dark:bg-gray-900 p-1.5 rounded border border-gray-100 dark:border-gray-700">
-              <button onClick={() => setViewMode("grid")} className={`flex items-center gap-1.5 px-4 py-2 rounded text-[10px] font-black uppercase tracking-widest transition-all ${viewMode === "grid" ? "bg-blue-600 text-white shadow-md" : "text-gray-400"}`}>
-                <svg
-                  className="w-4 h-4"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2.5}
-                    d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"
-                  />
-                </svg>
-                <span>{t("competition_management.grid_view")}</span>
-              </button>
-              <button onClick={() => setViewMode("list")} className={`flex items-center gap-1.5 px-4 py-2 rounded text-[10px] font-black uppercase tracking-widest transition-all ${viewMode === "list" ? "bg-blue-600 text-white shadow-md" : "text-gray-400"}`}>
-                <svg
-                  className="w-4 h-4"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2.5}
-                    d="M4 6h16M4 12h16M4 18h16"
-                  />
-                </svg>
-                <span>{t("competition_management.list_view")}</span>
-              </button>
+          ) : (
+            <div className={ui.tableWrap}>
+              <table className={cx(ui.table, "min-w-[860px]")}>
+                <thead>
+                  <tr>
+                    <th scope="col" className={cx(ui.th, "w-24")}>{t("ui.matches.col_match", "Trận")}</th>
+                    <th scope="col" className={ui.th}>{t("ui.matches.col_red", "Giáp đỏ")}</th>
+                    <th scope="col" className={ui.th}>{t("ui.matches.col_blue", "Giáp xanh")}</th>
+                    <th scope="col" className={ui.th}>{t("ui.matches.col_status", "Trạng thái")}</th>
+                    <th scope="col" className={ui.th}>{t("ui.matches.col_result", "Kết quả")}</th>
+                    <th scope="col" className={cx(ui.th, "text-right")}>{t("ui.matches.col_actions", "Thao tác")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {paginatedData.map((row) => (
+                    <tr
+                      key={row.key}
+                      className={cx(ui.tr, "cursor-default hover:bg-slate-50 dark:hover:bg-slate-700/40")}
+                      onDoubleClick={() => openAction(Constants.ACTION_UPDATE, row)}
+                    >
+                      <td className={ui.td}>
+                        <div className={cx("font-bold tabular-nums", ui.text)}>{row.data[0]}</div>
+                        {(row.data[1] || row.data[2]) && (
+                          <div className={cx("max-w-[160px] truncate text-xs", ui.muted)}>
+                            {[row.data[1], row.data[2]].filter(Boolean).join(" · ")}
+                          </div>
+                        )}
+                      </td>
+                      <td className={cx(ui.td, "max-w-[240px]")}>{renderSide(row.data[3], row.data[4], "red")}</td>
+                      <td className={cx(ui.td, "max-w-[240px]")}>{renderSide(row.data[6], row.data[7], "blue")}</td>
+                      <td className={ui.td}><StatusPill status={row.match_status} /></td>
+                      <td className={ui.td}>{renderWinner(row)}</td>
+                      <td className={cx(ui.td, "whitespace-nowrap")}><RowActions {...rowActionProps(row)} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          </div>
+          )}
 
-          <div className={viewMode === "grid" ? "grid grid-cols-1 lg:grid-cols-2 gap-4" : "space-y-3"}>
-            {paginatedData.map(row => <MatchCard key={row.key} row={row} listActions={listActions} getActionsByStatus={getActionsByStatus} viewMode={viewMode} onDoubleClick={r => setOpenActions({ isOpen: true, key: Constants.ACTION_UPDATE, row: r })} />)}
-          </div>
-          {totalPages > 1 && <div className="mt-8 flex justify-center gap-2">{[...Array(totalPages)].map((_, i) => <button key={i} onClick={() => setPage(i + 1)} className={`w-10 h-10 rounded font-bold transition-all ${page === i + 1 ? "bg-blue-600 text-white shadow-lg scale-110" : "bg-white dark:bg-gray-800 text-gray-500"}`}>{i + 1}</button>)}</div>}
+          {sortedData.length > 0 && (
+            <Pagination
+              page={page}
+              pageSize={itemsPerPage}
+              total={sortedData.length}
+              onPage={setPage}
+              onPageSize={(n) => { setItemsPerPage(n); setPage(1); }}
+              labels={{
+                showing: (from, to, total) => t("ui.matches.showing", "Hiển thị {{from}}–{{to}} / {{total}}", { from, to, total }),
+                perPage: t("ui.matches.per_page", "Mỗi trang"),
+                prev: t("ui.matches.prev", "Trước"),
+                next: t("ui.matches.next", "Sau"),
+              }}
+            />
+          )}
         </>
       )}
 
@@ -474,90 +553,53 @@ export default function CompetitionDataDetail() {
       )}
 
       {activeTab === "results" && (
-        <div className="bg-white dark:bg-gray-800 rounded shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
-          <table className="w-full text-left">
-            <thead className="bg-gray-50 dark:bg-gray-900/50">
-              <tr className="text-[10px] font-black uppercase tracking-widest text-gray-400 border-b border-gray-100 dark:border-gray-700">
-                <th className="px-6 py-4 w-20">Trận</th>
-                <th className="px-6 py-4">Nội dung</th>
-                <th className="px-6 py-4">Đối đầu</th>
-                <th className="px-6 py-4 text-center">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-              {tableData.filter(r => r.match_status === "FIN").map(row => (
-                <tr key={row.key} className="hover:bg-blue-50/30 dark:hover:bg-blue-900/5 transition-colors">
-                  <td className="px-6 py-4 font-black">{row.data[0]}</td>
-                  <td className="px-6 py-4 text-xs font-bold text-gray-600 dark:text-gray-400">{row.data[2]}</td>
-                  <td className="px-6 py-4">
-                    <div className="flex items-center gap-2 text-[11px] font-black uppercase">
-                      <span className="text-red-600">{row.data[3]}</span>
-                      <span className="text-gray-300">vs</span>
-                      <span className="text-blue-600">{row.data[6]}</span>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="flex items-center justify-center gap-2">
-                      <button
-                        onClick={() => setOpenActions({ isOpen: true, key: Constants.ACTION_MATCH_LOGS, row })}
-                        className="px-4 py-2 bg-blue-600 text-white text-[10px] font-black uppercase rounded shadow-lg shadow-blue-500/20 hover:scale-105 active:scale-95 transition-all inline-flex items-center gap-2"
-                      >
-                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}><path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                        {t("competition_detail.modals.match_log")}
-                      </button>
-                      <button
-                        onClick={() => setOpenActions({ isOpen: true, key: Constants.ACTION_MATCH_REPORT, row })}
-                        className="px-4 py-2 bg-emerald-600 text-white text-[10px] font-black uppercase rounded shadow-lg shadow-emerald-500/20 hover:scale-105 active:scale-95 transition-all inline-flex items-center gap-2"
-                      >
-                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}><path strokeLinecap="round" strokeLinejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
-                        {t("competition_detail.modals.result_report")}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {tableData.filter(r => r.match_status === "FIN").length === 0 && (
+        finishedRows.length === 0 ? (
+          <Card padded={false}>
+            <EmptyState icon={DocumentTextIcon} title={t("ui.matches.results_empty", "Chưa có trận nào kết thúc")} description={t("ui.matches.results_empty_desc", "Biên bản và nhật ký sẽ có ở đây khi trận đấu kết thúc.")} />
+          </Card>
+        ) : (
+          <div className={ui.tableWrap}>
+            <table className={cx(ui.table, "min-w-[760px]")}>
+              <thead>
                 <tr>
-                  <td colSpan={4} className="px-6 py-12 text-center text-gray-400 font-bold uppercase text-xs">
-                    Chưa có trận đấu nào kết thúc để xem kết quả
-                  </td>
+                  <th scope="col" className={cx(ui.th, "w-24")}>{t("ui.matches.col_match", "Trận")}</th>
+                  <th scope="col" className={ui.th}>{t("ui.matches.col_content", "Nội dung")}</th>
+                  <th scope="col" className={ui.th}>{t("ui.matches.col_versus", "Đối đầu")}</th>
+                  <th scope="col" className={ui.th}>{t("ui.matches.col_result", "Kết quả")}</th>
+                  <th scope="col" className={cx(ui.th, "text-right")}>{t("ui.matches.col_actions", "Thao tác")}</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-
-      {openActions?.isOpen && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-blue-950/40 backdrop-blur-md transition-all duration-500">
-          <div className={`bg-white dark:bg-gray-900 rounded shadow-[0_40px_100px_-20px_rgba(0,0,0,0.3)] w-full ${[Constants.ACTION_MATCH_START, Constants.ACTION_DELETE, Constants.ACTION_MATCH_RESULT].includes(openActions?.key) ? "max-w-md" : [Constants.ACTION_UPDATE, Constants.ACTION_MATCH_CONFIG].includes(openActions?.key) ? "max-w-2xl" : "max-w-7xl"} max-h-[94vh] overflow-hidden flex flex-col border border-white/20`}>
-            <div className="px-8 py-6 bg-blue-600 text-white flex justify-between items-center shrink-0">
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 bg-white/20 rounded flex items-center justify-center backdrop-blur-md"><svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" /></svg></div>
-                <div><p className="text-[10px] font-black uppercase tracking-[0.3em] opacity-60 mb-0.5">{t("competition_detail.modals.subtitle") || "Competition Management"}</p><h3 className="text-2xl font-black uppercase tracking-tight">{listActions.find(a => a.key === openActions.key)?.btnText || "Action"}</h3></div>
-              </div>
-              <div className="flex items-center gap-3">
-                {[Constants.ACTION_MATCH_REPORT, Constants.ACTION_MATCH_LOGS].includes(openActions?.key) && (
-                  <button
-                    onClick={() => window.print()}
-                    className="flex items-center gap-2 px-4 py-2 bg-white/20 hover:bg-white/30 text-white rounded font-bold transition-all active:scale-95 uppercase tracking-widest text-xs backdrop-blur-md border border-white/10"
-                  >
-                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
-                    </svg>
-                    {openActions?.key === Constants.ACTION_MATCH_REPORT ? t("competition_detail.modals.print_report") : t("competition_detail.modals.print_log")}
-                  </button>
-                )}
-                <button onClick={() => setOpenActions(null)} className="w-10 h-10 flex items-center justify-center hover:bg-white/20 rounded-full transition-all active:scale-90 font-bold">✕</button>
-              </div>
-            </div>
-            <div className="flex-1 overflow-y-auto p-8 bg-gray-50/50 dark:bg-gray-950/50 custom-scrollbar">{renderModalContent()}</div>
+              </thead>
+              <tbody>
+                {finishedRows.map((row) => (
+                  <tr key={row.key} className={ui.tr}>
+                    <td className={cx(ui.td, "font-bold tabular-nums")}>{row.data[0]}</td>
+                    <td className={ui.td}>{row.data[2] || "—"}</td>
+                    <td className={ui.td}>
+                      <span className="font-semibold text-red-700 dark:text-red-400">{formatMatchName(row.data[3], t) || "—"}</span>
+                      <span className={cx("mx-2", ui.muted)}>–</span>
+                      <span className="font-semibold text-blue-700 dark:text-blue-400">{formatMatchName(row.data[6], t) || "—"}</span>
+                    </td>
+                    <td className={ui.td}>{renderWinner(row)}</td>
+                    <td className={cx(ui.td, "whitespace-nowrap text-right")}>
+                      <div className="inline-flex gap-2">
+                        <Btn size="sm" icon={ListBulletIcon} onClick={() => openAction(Constants.ACTION_MATCH_LOGS, row)}>
+                          {t("competition_detail.actions.logs")}
+                        </Btn>
+                        <Btn size="sm" variant="soft" icon={DocumentTextIcon} onClick={() => openAction(Constants.ACTION_MATCH_REPORT, row)}>
+                          {t("competition_detail.actions.report")}
+                        </Btn>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        </div>
+        )
       )}
+
+      {renderModal()}
       <ConfirmModal {...modalProps} />
-      {showScrollTop && <button onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} className="fixed bottom-8 right-8 w-14 h-14 bg-blue-600 text-white rounded shadow-2xl flex items-center justify-center hover:scale-110 active:scale-95 transition-all z-50"><svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 15l7-7 7 7" /></svg></button>}
     </div>
   );
 }

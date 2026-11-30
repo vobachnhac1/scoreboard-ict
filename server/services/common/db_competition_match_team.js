@@ -1,6 +1,48 @@
 const { BetterSQLiteWrapper } = require('./db_better_sqlite3');
 const { DB_SCHEME } = require('./constant_sql');
 
+/** Số thứ tự đọc từ Excel có thể là 1.0 / "1.0" → "1" (giữ nguyên giá trị không phải số) */
+const normalizeTeamNo = (v) => (v === null || v === undefined ? v : String(v).trim().replace(/^(\d+)\.0+$/, '$1'));
+
+/**
+ * Ghi 1 đội/bài (competition_match_team) kèm VĐV – đồng bộ, trên kết nối better-sqlite3 `rawDb` bất kỳ
+ * (chạy được trong transaction của nơi gọi). Trả về id đội.
+ */
+function insertTeamSync(rawDb, body) {
+    const { competition_dk_id, match_no, row_index, match_name, team_name, match_type, config_system, athletes, referrers } = body;
+    const info = rawDb
+        .prepare(`
+            INSERT INTO competition_match_team (competition_dk_id, match_no, row_index, match_name, team_name, match_type, config_system, referrers)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `)
+        .run(
+            competition_dk_id,
+            normalizeTeamNo(match_no),
+            row_index,
+            match_name,
+            team_name,
+            match_type,
+            JSON.stringify(config_system || {}),
+            JSON.stringify(referrers || [])
+        );
+    const teamId = Number(info.lastInsertRowid);
+    if (athletes && athletes.length > 0) {
+        insertTeamAthletesSync(rawDb, teamId, athletes);
+    }
+    return teamId;
+}
+
+/** Ghi danh sách VĐV của 1 đội (thứ tự = athlete_order 1..n) */
+function insertTeamAthletesSync(rawDb, teamId, athletes) {
+    const stmt = rawDb.prepare(`
+        INSERT INTO competition_match_team_athlete (team_id, athlete_name, athlete_unit, athlete_order)
+        VALUES (?, ?, ?, ?)
+    `);
+    athletes.forEach((athlete, index) => {
+        stmt.run(teamId, athlete.name || '', athlete.unit || '', index + 1);
+    });
+}
+
 /**
  * Service quản lý team matches (SOL/TUV/DAL/DOL/ORTHER)
  * - Lưu thông tin team
@@ -82,59 +124,12 @@ class DBCompetitionMatchTeamService {
     // Tạo team với athletes
     createTeam(body) {
         return new Promise((resolve, reject) => {
-            const { competition_dk_id, match_no, row_index, match_name, team_name, match_type, config_system, athletes, referrers } = body;
-            const db = this.db; // Lưu reference
-            const query = `
-                INSERT INTO competition_match_team (competition_dk_id, match_no, row_index, match_name, team_name, match_type, config_system, referrers)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            `;
-
-            db.run(query, [
-                competition_dk_id,
-                match_no,
-                row_index,
-                match_name,
-                team_name,
-                match_type,
-                JSON.stringify(config_system || {}),
-                JSON.stringify(referrers || [])
-            ], function (err) {
-                if (err) {
-                    console.error('Error creating team:', err);
-                    return reject(err);
-                }
-
-                const teamId = this.lastID;
-
-                // Thêm athletes nếu có
-                if (athletes && athletes.length > 0) {
-                    const athleteQuery = `
-                        INSERT INTO competition_match_team_athlete (team_id, athlete_name, athlete_unit, athlete_order)
-                        VALUES (?, ?, ?, ?)
-                    `;
-
-                    try {
-                        const stmt = db.prepare(athleteQuery);
-
-                        athletes.forEach((athlete, index) => {
-                            stmt.run(
-                                teamId,
-                                athlete.name || '',
-                                athlete.unit || '',
-                                index + 1
-                            );
-                        });
-
-                        stmt.finalize();
-                        resolve(teamId);
-                    } catch (err) {
-                        console.error('Error inserting athletes:', err);
-                        return reject(err);
-                    }
-                } else {
-                    resolve(teamId);
-                }
-            });
+            try {
+                resolve(insertTeamSync(this.db.getRawDB(), body));
+            } catch (err) {
+                console.error('Error creating team:', err);
+                reject(err);
+            }
         });
     }
 
@@ -285,6 +280,83 @@ class DBCompetitionMatchTeamService {
         });
     }
 
+    /**
+     * Xoá 1 đội/VĐV KÈM các dòng của nó trong sheet (competition_dk.data) và dồn row_index của các đội phía sau
+     * – trong 1 transaction. Số dòng của đội = từ row_index của nó tới row_index của đội kế tiếp (hoặc hết sheet),
+     * đúng với mọi định dạng (DOL 1 dòng, SOL/TUV 2, DAL/VON theo số người).
+     * Trả { changes, removedRows } (changes = 0 nếu không có đội).
+     */
+    deleteTeamWithSheetRows(id) {
+        const raw = this.db.getRawDB();
+        const run = raw.transaction(() => {
+            const team = raw.prepare('SELECT id, competition_dk_id, row_index FROM competition_match_team WHERE id = ?').get(id);
+            if (!team) return { changes: 0, removedRows: 0 };
+            let removedRows = 0;
+            const start = Number(team.row_index);
+            const dk = raw.prepare('SELECT id, data FROM competition_dk WHERE id = ?').get(team.competition_dk_id);
+            if (dk && Number.isInteger(start) && start >= 0) {
+                let rows = [];
+                try { rows = typeof dk.data === 'string' ? JSON.parse(dk.data) : dk.data; } catch { rows = []; }
+                if (Array.isArray(rows) && rows.length > 1 + start) {
+                    const next = raw.prepare('SELECT MIN(row_index) AS n FROM competition_match_team WHERE competition_dk_id = ? AND row_index > ? AND id <> ?')
+                        .get(team.competition_dk_id, start, team.id)?.n;
+                    const end = next != null ? Number(next) : rows.length - 1;
+                    removedRows = Math.max(1, end - start);
+                    rows.splice(1 + start, removedRows);
+                    raw.prepare('UPDATE competition_dk SET data = ? WHERE id = ?').run(JSON.stringify(rows), dk.id);
+                    raw.prepare('UPDATE competition_match_team SET row_index = row_index - ? WHERE competition_dk_id = ? AND row_index > ? AND id <> ?')
+                        .run(removedRows, team.competition_dk_id, start, team.id);
+                }
+            }
+            raw.prepare('DELETE FROM competition_match_team_athlete WHERE team_id = ?').run(team.id);
+            const info = raw.prepare('DELETE FROM competition_match_team WHERE id = ?').run(team.id);
+            return { changes: info.changes, removedRows };
+        });
+        return run();
+    }
+
+    /**
+     * Thay các dòng của 1 đội trong sheet (competition_dk.data) bằng `rows` và thay danh sách VĐV của đội – trong 1 transaction.
+     * Số dòng cũ = từ row_index của đội tới đội kế tiếp (như deleteTeamWithSheetRows); số dòng đổi → dồn row_index các đội sau.
+     * `teamName` (tuỳ chọn) ghi vào team_name. Trả { changes, delta } (changes = 0 nếu không có đội).
+     */
+    replaceTeamSheetRows(id, rows, athletes, teamName) {
+        const raw = this.db.getRawDB();
+        const run = raw.transaction(() => {
+            const team = raw.prepare('SELECT id, competition_dk_id, row_index FROM competition_match_team WHERE id = ?').get(id);
+            if (!team) return { changes: 0, delta: 0 };
+            const start = Number(team.row_index);
+            let delta = 0;
+            const dk = raw.prepare('SELECT id, data FROM competition_dk WHERE id = ?').get(team.competition_dk_id);
+            if (dk && Number.isInteger(start) && start >= 0) {
+                let sheet = [];
+                try { sheet = typeof dk.data === 'string' ? JSON.parse(dk.data) : dk.data; } catch { sheet = []; }
+                if (Array.isArray(sheet) && sheet.length > start) {
+                    const next = raw.prepare('SELECT MIN(row_index) AS n FROM competition_match_team WHERE competition_dk_id = ? AND row_index > ? AND id <> ?')
+                        .get(team.competition_dk_id, start, team.id)?.n;
+                    const end = next != null ? Number(next) : Math.max(start + 1, sheet.length - 1);
+                    const oldCount = Math.max(1, end - start);
+                    sheet.splice(1 + start, oldCount, ...rows);
+                    delta = rows.length - oldCount;
+                    raw.prepare('UPDATE competition_dk SET data = ? WHERE id = ?').run(JSON.stringify(sheet), dk.id);
+                    if (delta !== 0) {
+                        raw.prepare('UPDATE competition_match_team SET row_index = row_index + ? WHERE competition_dk_id = ? AND row_index > ? AND id <> ?')
+                            .run(delta, team.competition_dk_id, start, team.id);
+                    }
+                }
+            }
+            if (Array.isArray(athletes)) {
+                raw.prepare('DELETE FROM competition_match_team_athlete WHERE team_id = ?').run(team.id);
+                insertTeamAthletesSync(raw, team.id, athletes);
+            }
+            const info = typeof teamName === 'string'
+                ? raw.prepare("UPDATE competition_match_team SET team_name = ?, updated_at = datetime('now') WHERE id = ?").run(teamName, team.id)
+                : { changes: 1 };
+            return { changes: info.changes, delta };
+        });
+        return run();
+    }
+
     // Xóa tất cả teams theo competition_dk_id
     deleteTeamsByCompetitionDKId(competition_dk_id) {
         return new Promise((resolve, reject) => {
@@ -360,4 +432,6 @@ class DBCompetitionMatchTeamService {
 }
 
 const instance = new DBCompetitionMatchTeamService();
+instance.insertTeamSync = insertTeamSync;
+instance.insertTeamAthletesSync = insertTeamAthletesSync;
 module.exports = instance;

@@ -1,4 +1,6 @@
 const dbCompetitionMatchTeamService = require('../services/common/db_competition_match_team');
+// Bài của nội dung Giải trực tuyến chuyển FIN → hẹn sao lưu kết quả lên cổng (không chặn phản hồi)
+const onlineResults = require('../services/online/result-backup');
 
 class CompetitionMatchTeamController {
 
@@ -143,6 +145,7 @@ class CompetitionMatchTeamController {
             }
 
             const result = await dbCompetitionMatchTeamService.updateTeamStatus(id, status);
+            if (status === 'FIN' && result?.changes) onlineResults.notifyFinished('team', id);
 
             res.json({
                 success: true,
@@ -254,6 +257,42 @@ class CompetitionMatchTeamController {
         }
     }
 
+    // DELETE /api/competition-match-team/:id/with-rows - Xoá đội + các dòng của đội trong sheet, dồn row_index đội sau
+    async deleteTeamWithRows(req, res) {
+        try {
+            const result = dbCompetitionMatchTeamService.deleteTeamWithSheetRows(req.params.id);
+            if (!result.changes) {
+                return res.status(404).json({ success: false, message: "Không tìm thấy đội/VĐV cần xoá." });
+            }
+            res.json({ success: true, message: "Xóa thành công.", data: result });
+        } catch (error) {
+            console.error('Error deleteTeamWithRows:', error);
+            res.status(500).json({ success: false, message: "Hệ thống xử lý lỗi.", error: error.message });
+        }
+    }
+
+    // PUT /api/competition-match-team/:id/with-rows { rows: [[...]], athletes: [{name, unit}], team_name? }
+    // Sửa đội: thay các dòng của đội trong sheet + danh sách VĐV, dồn row_index các đội sau nếu số dòng đổi
+    async replaceTeamWithRows(req, res) {
+        try {
+            const { rows, athletes, team_name } = req.body || {};
+            if (!Array.isArray(rows) || rows.length === 0 || !rows.every(Array.isArray)) {
+                return res.status(400).json({ success: false, message: "Danh sách dòng (rows) không hợp lệ." });
+            }
+            if (athletes !== undefined && (!Array.isArray(athletes) || athletes.some((a) => !a || typeof a !== 'object'))) {
+                return res.status(400).json({ success: false, message: "Danh sách VĐV (athletes) không hợp lệ." });
+            }
+            const result = dbCompetitionMatchTeamService.replaceTeamSheetRows(req.params.id, rows, athletes, typeof team_name === 'string' ? team_name : undefined);
+            if (!result.changes) {
+                return res.status(404).json({ success: false, message: "Không tìm thấy đội/VĐV cần sửa." });
+            }
+            res.json({ success: true, message: "Cập nhật thành công.", data: result });
+        } catch (error) {
+            console.error('Error replaceTeamWithRows:', error);
+            res.status(500).json({ success: false, message: "Hệ thống xử lý lỗi.", error: error.message });
+        }
+    }
+
     // DELETE /api/competition-match-team/by-dk/:competition_dk_id - Xóa tất cả teams
     async deleteTeamsByCompetitionDKId(req, res) {
         try {
@@ -285,6 +324,10 @@ class CompetitionMatchTeamController {
                 });
             }
             const result = await dbCompetitionMatchTeamService.saveResultTeam(match_id, scores, config_system, referrers);
+            if (!result) {
+                return res.status(404).json({ success: false, message: "Không tìm thấy đội/bài thi để lưu kết quả." });
+            }
+            onlineResults.notifyFinished('team', match_id);
             res.json({
                 success: true,
                 message: "Lưu kết quả thành công.",

@@ -1,456 +1,336 @@
-import React from 'react';
-import { useTranslation } from 'react-i18next';
-// import classNames from 'classnames';
-import { TabPanel } from "@headlessui/react";
+import React, { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
+import {
+  ArrowPathIcon,
+  ArrowUpTrayIcon,
+  EllipsisHorizontalIcon,
+  ListBulletIcon,
+  MagnifyingGlassIcon,
+  RectangleStackIcon,
+  Squares2X2Icon,
+  TrashIcon,
+} from "@heroicons/react/24/outline";
+import { Btn, Card, EmptyState, EVENT_TYPE_TONE, FilterChips, IconBtn, Pill, cx, ui } from "../../../../../components/ui";
+import { getEventKind, getEventKindLabel, getHeaderCode, isAutoSheet } from "./eventKind";
+
+const rowCount = (item) => (Array.isArray(item?.data) && item.data.length > 0 ? item.data.length - 1 : 0);
+
+const formatDate = (value) => {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+};
+
+/** Menu "⋯" của 1 nội dung */
+const RowMenu = ({ onDelete, label }) => {
+  const { t } = useTranslation();
+  return (
+    <Menu as="div" className="relative inline-block text-left">
+      <MenuButton
+        aria-label={label}
+        title={label}
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+      >
+        <EllipsisHorizontalIcon className="h-4 w-4" />
+      </MenuButton>
+      <MenuItems
+        anchor="bottom end"
+        className="z-50 mt-1 w-44 rounded-lg border border-slate-200 bg-white p-1 shadow-lg focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+      >
+        <MenuItem>
+          <button
+            type="button"
+            onClick={onDelete}
+            className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-medium text-red-700 data-[focus]:bg-red-50 dark:text-red-300 dark:data-[focus]:bg-red-950/40"
+          >
+            <TrashIcon className="h-4 w-4" />
+            {t("competition_management.delete")}
+          </button>
+        </MenuItem>
+      </MenuItems>
+    </Menu>
+  );
+};
 
 export default function DataManagementPanel(props) {
   const { t } = useTranslation();
-  const { viewMode, setViewMode, dataTypeFilter, setDataTypeFilter, savedData, memoizedSavedData, loadingData, fetchSavedData, handleDelete, handleReset, handleViewDetail } = props;
+  const {
+    viewMode,
+    setViewMode,
+    dataTypeFilter,
+    setDataTypeFilter,
+    savedData,
+    loadingData,
+    fetchSavedData,
+    handleDelete,
+    handleViewDetail,
+    refereeCount,
+    onOpenImport,
+  } = props;
+
+  const [kindFilter, setKindFilter] = useState("all");
+  const [query, setQuery] = useState("");
+
+  // Gắn sẵn loại / nguồn / số dòng cho từng nội dung
+  const items = useMemo(
+    () =>
+      (savedData || []).map((item) => ({
+        item,
+        kind: getEventKind(item.sheet_name || "", item.data),
+        code: getHeaderCode(item.data),
+        auto: isAutoSheet(item.sheet_name || ""),
+        rows: rowCount(item),
+      })),
+    [savedData]
+  );
+
+  // Bộ lọc nguồn (Thủ công / Tự động) giữ như cũ
+  const bySource = useMemo(() => {
+    if (dataTypeFilter === "excel") return items.filter((x) => !x.auto);
+    if (dataTypeFilter === "auto") return items.filter((x) => x.auto);
+    return items;
+  }, [items, dataTypeFilter]);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return bySource.filter((x) => {
+      if (kindFilter !== "all" && x.kind !== kindFilter) return false;
+      if (!q) return true;
+      return `${x.item.sheet_name || ""} ${x.item.file_name || ""}`.toLowerCase().includes(q);
+    });
+  }, [bySource, kindFilter, query]);
+
+  const countKind = (k) => bySource.filter((x) => x.kind === k).length;
+  const kindChips = [
+    { key: "all", label: t("competition_management.filter_all"), count: bySource.length },
+    { key: "DK", label: getEventKindLabel("DK", t), count: countKind("DK") },
+    { key: "QUYEN", label: getEventKindLabel("QUYEN", t), count: countKind("QUYEN") },
+    { key: "VONHAC", label: getEventKindLabel("VONHAC", t), count: countKind("VONHAC") },
+  ];
+  const sourceOptions = [
+    { key: "all", label: t("competition_management.filter_all") },
+    { key: "excel", label: t("competition_management.filter_manual") },
+    { key: "auto", label: t("competition_management.filter_auto") },
+  ];
+
+  const totalRows = items.reduce((s, x) => s + x.rows, 0);
+  const sourceLabel = (auto) =>
+    auto ? t("ui.competition.source_auto", "Sơ đồ tự động") : t("ui.competition.source_excel", "Nhập Excel");
+  const unitLabel = (kind) =>
+    kind === "DK" ? t("ui.competition.unit_matches", "trận") : t("ui.competition.unit_rows", "dòng");
+
   return (
-    <>
-      <TabPanel>
-        {/* Header với button refresh */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 mb-8">
-          <div className="flex items-center gap-6">
-            <div>
-              <h2 className="text-xl font-black text-blue-900 dark:text-blue-100 uppercase tracking-tight">
-                {t("competition_management.saved_data")}
-              </h2>
-              <p className="text-xs text-blue-500 dark:text-blue-400 mt-1 font-bold italic">
-                {t("competition_management.saved_data_desc")}
-              </p>
-            </div>
-
-            {/* Badge số lượng */}
-            {!loadingData && savedData.length > 0 && (
-              <div className="flex items-center gap-3 px-2 py-2 bg-blue-600 rounded shadow-lg   ">
-                <svg
-                  className="w-5 h-5 text-white/80"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2.5}
-                    d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-                  />
-                </svg>
-                <div>
-                  <p className="text-[10px] text-white/70 font-black uppercase leading-none">
-                    {t("competition_management.total_files")}
-                  </p>
-                  <p className="text-xl font-black text-white leading-tight">
-                    {savedData.length}
-                  </p>
-                </div>
-              </div>
-            )}
+    <div className="flex flex-col gap-4">
+      {/* Dải tóm tắt – chỉ số thật */}
+      {!loadingData && items.length > 0 && (
+        <Card className="flex flex-wrap items-center gap-x-8 gap-y-3">
+          <div className="min-w-[96px]">
+            <div className={cx("text-2xl font-extrabold leading-tight", ui.text)}>{items.length}</div>
+            <div className={cx("text-[13px]", ui.muted)}>{t("ui.competition.stat_events", "nội dung")}</div>
           </div>
-
-          <div className="flex items-center gap-3">
-            {/* Data Type Filter Toggle */}
-            <div className="flex items-center bg-blue-50 dark:bg-blue-900/10 p-1 rounded border border-blue-100 dark:border-blue-800">
-              <button
-                onClick={() => setDataTypeFilter("all")}
-                className={`flex items-center gap-1.5 px-4 py-2 rounded text-[10px] font-black uppercase tracking-widest transition-all duration-300 ${dataTypeFilter === "all"
-                  ? "bg-blue-600 text-white shadow-md "
-                  : "text-blue-400 hover:text-blue-600"
-                  }`}
-              >
-                <span>{t("competition_management.filter_all")}</span>
-              </button>
-              <button
-                onClick={() => setDataTypeFilter("excel")}
-                className={`flex items-center gap-1.5 px-4 py-2 rounded text-[10px] font-black uppercase tracking-widest transition-all duration-300 ${dataTypeFilter === "excel"
-                  ? "bg-blue-600 text-white shadow-md "
-                  : "text-blue-400 hover:text-blue-600"
-                  }`}
-              >
-                <span>{t("competition_management.filter_manual")}</span>
-              </button>
-              <button
-                onClick={() => setDataTypeFilter("auto")}
-                className={`flex items-center gap-1.5 px-4 py-2 rounded text-[10px] font-black uppercase tracking-widest transition-all duration-300 ${dataTypeFilter === "auto"
-                  ? "bg-blue-600 text-white shadow-md "
-                  : "text-blue-400 hover:text-blue-600"
-                  }`}
-              >
-                <span>{t("competition_management.filter_auto")}</span>
-              </button>
-            </div>
-
-            {/* View Mode Toggle */}
-            <div className="flex items-center bg-blue-50 dark:bg-blue-900/10 p-1 rounded border border-blue-100 ">
-              <button
-                onClick={() => setViewMode("grid")}
-                className={`flex items-center gap-1.5 px-4 py-2 rounded text-[10px] font-black uppercase tracking-widest transition-all duration-300 ${viewMode === "grid"
-                  ? "bg-blue-600 text-white shadow-md "
-                  : "text-blue-400 hover:text-blue-600"
-                  }`}
-              >
-                <svg
-                  className="w-4 h-4"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2.5}
-                    d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"
-                  />
-                </svg>
-                <span>{t("competition_management.grid_view")}</span>
-              </button>
-              <button
-                onClick={() => setViewMode("list")}
-                className={`flex items-center gap-1.5 px-4 py-2 rounded text-[10px] font-black uppercase tracking-widest transition-all duration-300 ${viewMode === "list"
-                  ? "bg-blue-600 text-white shadow-md "
-                  : "text-blue-400 hover:text-blue-600"
-                  }`}
-              >
-                <svg
-                  className="w-4 h-4"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2.5}
-                    d="M4 6h16M4 12h16M4 18h16"
-                  />
-                </svg>
-                <span>{t("competition_management.list_view")}</span>
-              </button>
-            </div>
-
-            <button
-              onClick={fetchSavedData}
-              disabled={loadingData}
-              className="flex items-center gap-2 px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-black uppercase tracking-widest rounded shadow-lg  transition-all duration-300 active:scale-95 disabled:opacity-50  "
-            >
-              <svg
-                className={`w-4 h-4 ${loadingData ? "animate-spin" : ""}`}
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2.5}
-                  d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                />
-              </svg>
-              <span>
-                {loadingData ? t("common.loading") : t("common.refresh")}
-              </span>
-            </button>
+          <div className="min-w-[96px]">
+            <div className={cx("text-2xl font-extrabold leading-tight", ui.text)}>{totalRows}</div>
+            <div className={cx("text-[13px]", ui.muted)}>{t("ui.competition.stat_rows", "dòng dữ liệu (trận / lượt)")}</div>
           </div>
-        </div>
-
-        <div className="space-y-4">
-          {loadingData ? (
-            <div className="text-center py-8">
-              <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500 dark:border-blue-400"></div>
-              <p className="mt-2 text-gray-600 dark:text-gray-400">
-                {t("competition_management.loading_data")}
-              </p>
-            </div>
-          ) : savedData.length === 0 ? (
-            <div className="relative text-center py-16 bg-blue-50 dark:bg-blue-900 rounded border-2 border-dashed border-blue-200 dark:border-blue-700 overflow-hidden">
-              {/* Animated background circles */}
-              <div className="absolute top-0 left-0 w-32 h-32 bg-blue-200 dark:bg-blue-700 rounded-full mix-blend-multiply filter blur-xl opacity-30 animate-pulse"></div>
-              <div
-                className="absolute bottom-0 right-0 w-32 h-32 bg-blue-200 dark:bg-blue-700 rounded-full mix-blend-multiply filter blur-xl opacity-30 animate-pulse"
-                style={{ animationDelay: "1s" }}
-              ></div>
-
-              <div className="relative z-10">
-                <div className="inline-flex items-center justify-center w-20 h-20 bg-blue-500 dark:bg-blue-600 rounded-full mb-4 shadow-lg">
-                  <svg
-                    className="h-10 w-10 text-white"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"
-                    />
-                  </svg>
-                </div>
-                <p className="mt-4 text-xl font-bold text-gray-800 dark:text-white">
-                  {t("competition_management.no_data")}
-                </p>
-                <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
-                  {t("competition_management.no_data_desc")}
-                </p>
-              </div>
-            </div>
-          ) : viewMode === "grid" ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 gap-6">
-              {memoizedSavedData.map((item) => (
-                <div
-                  key={item.id}
-                  className="group bg-white dark:bg-gray-800 rounded overflow-hidden shadow-xl shadow-blue-500/5 border border-blue-50 dark:border-blue-900/30 hover:border-blue-500 transition-all duration-300 transform hover:-translate-y-1"
-                >
-                  {/* Card Header */}
-                  <div className="p-5 border-b border-blue-50 dark:border-blue-900/10 bg-blue-50/30 dark:bg-blue-900/10">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex-1 min-w-0">
-                        <h2 className="text-lg font-black text-blue-900 dark:text-blue-100 uppercase leading-tight mb-2 break-words">
-                          {item.sheet_name}
-                        </h2>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-[10px] font-black text-white px-2 py-0.5 bg-blue-600 rounded uppercase tracking-tighter">
-                            ID: #{item.id}
-                          </span>
-                          <span className="text-[10px] font-bold text-blue-500 truncate max-w-[150px]">
-                            {item.file_name}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="flex-shrink-0 w-12 h-12 bg-white dark:bg-blue-900 rounded shadow-sm border border-blue-100 dark:border-blue-700 flex flex-col items-center justify-center">
-                        <span className="text-lg font-black text-blue-600 leading-none">
-                          {item.data?.length > 0
-                            ? item.data?.length - 1
-                            : 0}
-                        </span>
-                        <span className="text-[8px] font-black text-blue-400 uppercase tracking-tighter">
-                          {t("competition_management.rows")}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Card Body */}
-                  <div className="p-5">
-                    <div className="flex items-center gap-3 mb-4">
-                      <div className="w-8 h-8 rounded bg-blue-50 dark:bg-blue-950 flex items-center justify-center text-blue-500">
-                        <svg
-                          className="w-4 h-4"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={2.5}
-                            d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-                          />
-                        </svg>
-                      </div>
-                      <div>
-                        <p className="text-[9px] font-black text-blue-400 uppercase tracking-widest leading-none">
-                          {t("competition_management.updated_at")}
-                        </p>
-                        <p className="text-xs font-bold text-blue-900 dark:text-blue-200">
-                          {new Date(item.created_at).toLocaleString(
-                            "vi-VN",
-                            {
-                              day: "2-digit",
-                              month: "2-digit",
-                              year: "numeric",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            },
-                          )}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Actions */}
-                    <div className="grid grid-cols-2 gap-3 mt-4">
-                      <button
-                        onClick={() => handleViewDetail(item)}
-                        className="flex items-center justify-center gap-2 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-black uppercase tracking-widest rounded shadow hover:shadow-lg transition-all active:scale-95"
-                      >
-                        <svg
-                          className="w-3.5 h-3.5"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={3}
-                            d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-                          />
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={3}
-                            d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
-                          />
-                        </svg>
-                        {t("competition_management.view_detail")}
-                      </button>
-                      <button
-                        onClick={() => handleDelete(item.id)}
-                        className="flex items-center justify-center gap-2 py-2.5 bg-red-50 hover:bg-red-600 text-red-600 hover:text-white text-[10px] font-black uppercase tracking-widest rounded border border-red-200 hover:border-red-600 transition-all active:scale-95"
-                      >
-                        <svg
-                          className="w-3.5 h-3.5"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={3}
-                            d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                          />
-                        </svg>
-                        {t("competition_management.delete_data")}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-4">
-              {memoizedSavedData.map((item) => (
-                <div
-                  key={item.id}
-                  className="group bg-white dark:bg-gray-800 rounded overflow-hidden shadow-xl shadow-blue-500/5 border border-blue-50 dark:border-blue-900/30 hover:border-blue-500 transition-all duration-300"
-                >
-                  <div className="flex items-center gap-6 p-5">
-                    <div className="flex-shrink-0 w-14 h-14 bg-blue-50 dark:bg-blue-900/20 rounded flex items-center justify-center text-blue-600 shadow-inner">
-                      <svg
-                        className="w-8 h-8"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-                        />
-                      </svg>
-                    </div>
-
-                    <div className="flex-1 min-w-0 grid grid-cols-1 md:grid-cols-3 gap-6">
-                      <div>
-                        <p className="text-[10px] font-black text-blue-400 uppercase tracking-widest leading-none mb-1.5">
-                          {t("competition_management.competition_content")}
-                        </p>
-                        <h3 className="text-base font-black text-blue-900 dark:text-blue-100 uppercase truncate">
-                          {item.sheet_name}
-                        </h3>
-                        <span className="inline-block mt-1 text-[9px] font-black text-white px-2 py-0.5 bg-blue-500 rounded uppercase tracking-tighter">
-                          ID: #{item.id}
-                        </span>
-                      </div>
-
-                      <div>
-                        <p className="text-[10px] font-black text-blue-400 uppercase tracking-widest leading-none mb-1.5">
-                          {t("competition_management.file_info")}
-                        </p>
-                        <p className="text-sm font-bold text-blue-900 dark:text-blue-200 truncate">
-                          {item.file_name}
-                        </p>
-                        <div className="flex items-center gap-2 mt-1">
-                          <span className="text-xs font-black text-blue-600">
-                            {item.data?.length > 0
-                              ? item.data?.length - 1
-                              : 0}
-                          </span>
-                          <span className="text-[10px] font-black text-blue-400 uppercase tracking-tighter">
-                            {t("competition_management.data_rows")}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div>
-                        <p className="text-[10px] font-black text-blue-400 uppercase tracking-widest leading-none mb-1.5">
-                          {t("competition_management.last_updated")}
-                        </p>
-                        <p className="text-sm font-bold text-blue-900 dark:text-blue-200">
-                          {new Date(item.created_at).toLocaleString(
-                            "vi-VN",
-                            {
-                              day: "2-digit",
-                              month: "2-digit",
-                              year: "numeric",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            },
-                          )}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex-shrink-0 flex gap-2">
-                      <button
-                        onClick={() => handleViewDetail(item)}
-                        className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded shadow-md transition-all active:scale-95"
-                      >
-                        <svg
-                          className="w-4 h-4"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={3}
-                            d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-                          />
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={3}
-                            d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
-                          />
-                        </svg>
-                        <span className="text-[10px] font-black uppercase tracking-widest">
-                          {t("competition_management.view")}
-                        </span>
-                      </button>
-                      <button
-                        onClick={() => handleDelete(item.id)}
-                        className="flex items-center gap-2 px-4 py-2 bg-red-50 hover:bg-red-600 text-red-600 hover:text-white rounded border border-red-200 hover:border-red-600 transition-all active:scale-95"
-                      >
-                        <svg
-                          className="w-4 h-4"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={3}
-                            d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                          />
-                        </svg>
-                        <span className="text-[10px] font-black uppercase tracking-widest">
-                          {t("competition_management.delete")}
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))}
+          <div className="min-w-[96px]">
+            <div className={cx("text-2xl font-extrabold leading-tight", ui.text)}>{items.filter((x) => x.auto).length}</div>
+            <div className={cx("text-[13px]", ui.muted)}>{t("ui.competition.stat_auto", "sơ đồ tự động")}</div>
+          </div>
+          {refereeCount != null && (
+            <div className="min-w-[96px]">
+              <div className={cx("text-2xl font-extrabold leading-tight", ui.text)}>{refereeCount}</div>
+              <div className={cx("text-[13px]", ui.muted)}>{t("ui.competition.stat_referees", "trọng tài")}</div>
             </div>
           )}
+        </Card>
+      )}
+
+      {/* Bộ lọc */}
+      <div className="flex flex-wrap items-center gap-2">
+        <FilterChips items={kindChips} value={kindFilter} onChange={setKindFilter} />
+        <span className="flex-1" />
+        <label htmlFor="cm-source-filter" className="sr-only">
+          {t("ui.competition.source", "Nguồn")}
+        </label>
+        <select
+          id="cm-source-filter"
+          value={dataTypeFilter}
+          onChange={(e) => setDataTypeFilter(e.target.value)}
+          className={cx(ui.select, "!w-auto")}
+        >
+          {sourceOptions.map((o) => (
+            <option key={o.key} value={o.key}>
+              {t("ui.competition.source", "Nguồn")}: {o.label}
+            </option>
+          ))}
+        </select>
+        <div className="relative w-64 max-w-full">
+          <label htmlFor="cm-search" className="sr-only">
+            {t("ui.competition.search_event", "Tìm nội dung")}
+          </label>
+          <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+          <input
+            id="cm-search"
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t("ui.competition.search_event_ph", "Tìm nội dung, tên file…")}
+            className={cx(ui.input, "pl-9")}
+          />
         </div>
-      </TabPanel>
-    </>
+        <div className="inline-flex rounded-lg border border-slate-300 p-0.5 dark:border-slate-600" role="group" aria-label={t("ui.competition.view_mode", "Kiểu hiển thị")}>
+          <button
+            type="button"
+            aria-pressed={viewMode === "list"}
+            title={t("competition_management.list_view")}
+            aria-label={t("competition_management.list_view")}
+            onClick={() => setViewMode("list")}
+            className={cx(
+              "inline-flex h-8 w-8 items-center justify-center rounded-md",
+              viewMode === "list" ? "bg-blue-600 text-white" : "text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
+            )}
+          >
+            <ListBulletIcon className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            aria-pressed={viewMode === "grid"}
+            title={t("competition_management.grid_view")}
+            aria-label={t("competition_management.grid_view")}
+            onClick={() => setViewMode("grid")}
+            className={cx(
+              "inline-flex h-8 w-8 items-center justify-center rounded-md",
+              viewMode === "grid" ? "bg-blue-600 text-white" : "text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
+            )}
+          >
+            <Squares2X2Icon className="h-4 w-4" />
+          </button>
+        </div>
+        <IconBtn
+          icon={ArrowPathIcon}
+          label={loadingData ? t("common.loading") : t("common.refresh")}
+          onClick={fetchSavedData}
+          disabled={loadingData}
+          className={loadingData ? "[&>svg]:animate-spin" : ""}
+        />
+      </div>
+
+      {/* Nội dung */}
+      {loadingData ? (
+        <Card>
+          <div className={cx("flex items-center justify-center gap-2 py-10 text-sm", ui.muted)}>
+            <ArrowPathIcon className="h-5 w-5 animate-spin" aria-hidden="true" />
+            {t("competition_management.loading_data")}
+          </div>
+        </Card>
+      ) : items.length === 0 ? (
+        <Card padded={false}>
+          <EmptyState
+            icon={RectangleStackIcon}
+            title={t("competition_management.no_data")}
+            description={t("competition_management.no_data_desc")}
+            action={
+              onOpenImport && (
+                <Btn variant="primary" icon={ArrowUpTrayIcon} onClick={onOpenImport}>
+                  {t("ui.competition.import_excel", "Nhập từ Excel")}
+                </Btn>
+              )
+            }
+          />
+        </Card>
+      ) : visible.length === 0 ? (
+        <Card padded={false}>
+          <EmptyState
+            icon={MagnifyingGlassIcon}
+            title={t("ui.competition.no_match_title", "Không có nội dung phù hợp")}
+            description={t("ui.competition.no_match_desc", "Thử đổi bộ lọc hoặc từ khoá tìm kiếm.")}
+          />
+        </Card>
+      ) : viewMode === "grid" ? (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {visible.map(({ item, kind, code, auto, rows }) => (
+            <Card key={item.id} className="flex flex-col gap-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className={cx("truncate font-semibold", ui.text)} title={item.sheet_name}>
+                    {item.sheet_name}
+                  </div>
+                  <div className={cx("truncate text-xs", ui.muted)} title={item.file_name}>
+                    {item.file_name || "—"}
+                  </div>
+                </div>
+                <Pill tone={EVENT_TYPE_TONE[kind]}>{getEventKindLabel(kind, t)}</Pill>
+              </div>
+              <div className={cx("flex flex-wrap gap-x-4 gap-y-1 text-[13px]", ui.muted)}>
+                <span>{sourceLabel(auto)}</span>
+                <span>
+                  <b className={ui.text}>{rows}</b> {unitLabel(kind)}
+                </span>
+                {code && <span>{code}</span>}
+                <span>{formatDate(item.updated_at || item.created_at)}</span>
+              </div>
+              <div className="mt-auto flex items-center justify-end gap-1">
+                <Btn variant="soft" size="sm" onClick={() => handleViewDetail(item)}>
+                  {t("ui.competition.open_list", "Mở danh sách")}
+                </Btn>
+                <RowMenu label={t("ui.competition.more_actions", "Thao tác khác")} onDelete={() => handleDelete(item.id)} />
+              </div>
+            </Card>
+          ))}
+        </div>
+      ) : (
+        <div className={ui.tableWrap}>
+          <table className={cx(ui.table, "min-w-[760px]")}>
+            <thead>
+              <tr>
+                <th scope="col" className={ui.th}>{t("ui.competition.col_event", "Nội dung")}</th>
+                <th scope="col" className={ui.th}>{t("ui.competition.col_kind", "Loại")}</th>
+                <th scope="col" className={ui.th}>{t("ui.competition.source", "Nguồn")}</th>
+                <th scope="col" className={cx(ui.th, "text-right")}>{t("ui.competition.col_rows", "Số dòng")}</th>
+                <th scope="col" className={ui.th}>{t("competition_management.updated_at")}</th>
+                <th scope="col" className={cx(ui.th, "text-right")}>{t("competition_management.actions")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map(({ item, kind, code, auto, rows }) => (
+                <tr key={item.id} className={cx(ui.tr, "hover:bg-slate-50 dark:hover:bg-slate-700/40")}>
+                  <td className={ui.td}>
+                    <button
+                      type="button"
+                      onClick={() => handleViewDetail(item)}
+                      className={cx("text-left font-semibold hover:text-blue-700 dark:hover:text-blue-300", ui.text)}
+                    >
+                      {item.sheet_name}
+                    </button>
+                    <div className={cx("text-xs", ui.muted)}>
+                      {item.file_name || "—"}
+                      {code ? ` · ${code}` : ""}
+                    </div>
+                  </td>
+                  <td className={ui.td}>
+                    <Pill tone={EVENT_TYPE_TONE[kind]}>{getEventKindLabel(kind, t)}</Pill>
+                  </td>
+                  <td className={cx(ui.td, "whitespace-nowrap")}>{sourceLabel(auto)}</td>
+                  <td className={cx(ui.td, "whitespace-nowrap text-right tabular-nums")}>
+                    <b>{rows}</b> <span className={ui.muted}>{unitLabel(kind)}</span>
+                  </td>
+                  <td className={cx(ui.td, "whitespace-nowrap")}>{formatDate(item.updated_at || item.created_at)}</td>
+                  <td className={cx(ui.td, "whitespace-nowrap text-right")}>
+                    <div className="inline-flex items-center gap-1">
+                      <Btn variant="soft" size="sm" onClick={() => handleViewDetail(item)}>
+                        {t("ui.competition.open_list", "Mở danh sách")}
+                      </Btn>
+                      <RowMenu label={t("ui.competition.more_actions", "Thao tác khác")} onDelete={() => handleDelete(item.id)} />
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
   );
 }

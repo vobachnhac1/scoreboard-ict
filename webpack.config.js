@@ -48,6 +48,17 @@ module.exports = {
         ]
       },
       {
+        // Font đóng gói sẵn (@fontsource) – dùng offline tại nhà thi đấu
+        test: /\.css$/,
+        include: path.resolve(__dirname, 'node_modules/@fontsource'),
+        use: ['style-loader', 'css-loader']
+      },
+      {
+        test: /\.(woff2?|ttf|otf)$/,
+        type: 'asset/resource',
+        generator: { filename: 'fonts/[name][ext]' }
+      },
+      {
         test: /\.(png|jpg|jpeg|gif|svg)$/,
         // use: {
         //   loader: 'file-loader',

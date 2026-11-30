@@ -14,6 +14,7 @@ const CONSTANT = {
     SCORE_RED: 'SCORE_RED',
     SCORE_BLUE: 'SCORE_BLUE',
     SCORE_QUYEN: 'SCORE_QUYEN',
+    SCORE_VONHAC: 'SCORE_VONHAC',
     DK_INFO: 'DK_INFO',
     QUYEN_INFO: 'QUYEN_INFO',
     INFO_REF: 'INFO_REF', // gửi thông tin Giám định về cho các thiết bị khác trong cùng phòng thi đấu

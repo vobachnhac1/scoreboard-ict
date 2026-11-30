@@ -1,10 +1,12 @@
 // @ts-nocheck
-import React, { Fragment } from "react";
+import React from "react";
 import { useForm } from "react-hook-form";
-import Button from "../../../../components/Button";
+import { useTranslation } from "react-i18next";
 import { LIST_APPROVAL_STATUS, LIST_JUDGE_PRORMISSION, LIST_STATUS } from "../../../../common/Constants";
+import { Btn, Field, cx, ui } from "../../../../components/ui";
 
 export default function UpdateForm({ data, onAgree, onGoBack }) {
+  const { t } = useTranslation();
   const {
     register,
     handleSubmit,
@@ -17,117 +19,97 @@ export default function UpdateForm({ data, onAgree, onGoBack }) {
   const acceptedValue = watch("accepted");
 
   const onSubmit = (formData) => {
-    // Xử lý dữ liệu gửi đi
     console.log("Dữ liệu gửi đi:", formData);
     onAgree(formData);
   };
 
   return (
-    <div className="p-2 pt-4">
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
-        {/* Tên thiết bị */}
-        <div className="space-y-2">
-          <label htmlFor="device_name" className="text-[10px] font-black text-blue-900 dark:text-blue-300 uppercase tracking-widest block px-1">
-            Tên thiết bị <span className="text-rose-500">*</span>
-          </label>
-          <input
-            id="device_name"
-            {...register("device_name", { required: "Tên thiết bị là bắt buộc" })}
-            type="text"
-            className="w-full px-4 py-3 bg-blue-50/50 dark:bg-blue-900/10 border-2 border-blue-100 dark:border-blue-800 focus:border-blue-500 outline-none rounded text-sm font-bold text-blue-900 dark:text-blue-100 transition-all shadow-inner"
-            placeholder="Nhập tên thiết bị"
-          />
-          {errors.device_name && <p className="text-rose-500 text-[10px] font-bold px-1">{errors.device_name.message}</p>}
-        </div>
-
-        {/* IP */}
-        <div className="space-y-2">
-          <label htmlFor="device_ip" className="text-[10px] font-black text-blue-900 dark:text-blue-300 uppercase tracking-widest block px-1">
-            Địa chỉ IP <span className="text-rose-500">*</span>
-          </label>
-          <input
-            id="device_ip"
-            {...register("device_ip", { required: "IP là bắt buộc" })}
-            type="text"
-            className="w-full px-4 py-3 bg-blue-50/50 dark:bg-blue-900/10 border-2 border-blue-100 dark:border-blue-800 focus:border-blue-500 outline-none rounded text-sm font-bold text-blue-900 dark:text-blue-100 transition-all shadow-inner font-mono"
-            placeholder="Nhập địa chỉ IP"
-          />
-          {errors.device_ip && <p className="text-rose-500 text-[10px] font-bold px-1">{errors.device_ip.message}</p>}
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Quyền giám định */}
-          <div className="space-y-2">
-            <label htmlFor="judge_permission" className="text-[10px] font-black text-blue-900 dark:text-blue-300 uppercase tracking-widest block px-1">
-              Quyền giám định
-            </label>
-            <select
-              id="judge_permission"
-              {...register("judge_permission", { required: "Quyền giám định là bắt buộc" })}
-              className="w-full px-4 py-3 bg-blue-50/50 dark:bg-blue-900/10 border-2 border-blue-100 dark:border-blue-800 focus:border-blue-500 outline-none rounded text-sm font-bold text-blue-900 dark:text-blue-100 appearance-none transition-all shadow-inner"
-            >
-              {LIST_JUDGE_PRORMISSION.map((item) => (
-                <option key={item.key} value={item.key}>
-                  {item.label.toUpperCase()}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Trạng thái */}
-          <div className="space-y-2">
-            <label htmlFor="status" className="text-[10px] font-black text-blue-900 dark:text-blue-300 uppercase tracking-widest block px-1">
-              Trạng thái kết nối
-            </label>
-            <select
-              id="status"
-              {...register("status", { required: "Trạng thái là bắt buộc" })}
-              className="w-full px-4 py-3 bg-blue-50/50 dark:bg-blue-900/10 border-2 border-blue-100 dark:border-blue-800 focus:border-blue-500 outline-none rounded text-sm font-bold text-blue-900 dark:text-blue-100 appearance-none transition-all shadow-inner"
-            >
-              {LIST_STATUS.map((item) => (
-                <option key={item.key} value={item.key}>
-                  {item.label.toUpperCase()}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Chấp thuận */}
-        <div className="space-y-2">
-          <label htmlFor="accepted" className="text-[10px] font-black text-blue-900 dark:text-blue-300 uppercase tracking-widest block px-1">
-            Mức độ phê duyệt
-          </label>
-          <div className="flex flex-wrap gap-3 p-1">
-            {LIST_APPROVAL_STATUS.map((item) => (
-              <label key={item.key} className="flex-1 min-w-[120px] cursor-pointer group">
-                <input
-                  type="radio"
-                  value={item.key}
-                  {...register("accepted")}
-                  className="hidden"
-                />
-                <div className={`px-4 py-3 rounded border-2 text-center transition-all duration-300 font-black text-[10px] uppercase tracking-widest shadow-sm
-                  ${acceptedValue === item.key
-                    ? 'bg-blue-600 border-blue-700 text-white shadow-blue-500/20 scale-105'
-                    : 'bg-white dark:bg-gray-800 border-blue-50 dark:border-blue-900/30 text-blue-400 dark:text-blue-600 hover:border-blue-200'}
-                `}>
-                  {item.label}
-                </div>
-              </label>
+    <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field label={t("ui.connect.seat_col", { defaultValue: "Vị trí" })} htmlFor="judge_permission" required>
+          <select
+            id="judge_permission"
+            {...register("judge_permission", { required: true })}
+            className={ui.select}
+          >
+            {LIST_JUDGE_PRORMISSION.map((item) => (
+              <option key={item.key} value={item.key}>
+                {item.label}
+              </option>
             ))}
-          </div>
-        </div>
+          </select>
+        </Field>
+        <Field label={t("connection.connection_status")} htmlFor="status" required>
+          <select id="status" {...register("status", { required: true })} className={ui.select}>
+            {LIST_STATUS.map((item) => (
+              <option key={item.key} value={item.key}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
 
-        <div className="flex items-center justify-end gap-3 mt-8 pt-6 border-t border-blue-50 dark:border-blue-900/30">
-          <Button type="button" className="min-w-32 py-3.5 !rounded" variant="secondary" onClick={onGoBack}>
-            <span className="text-[10px] font-black uppercase tracking-widest">Hủy bỏ</span>
-          </Button>
-          <Button type="submit" className="min-w-48 py-3.5 !rounded shadow-xl shadow-blue-500/20" variant="primary">
-            <span className="text-[10px] font-black uppercase tracking-widest">Lưu thay đổi</span>
-          </Button>
+      <Field
+        label={t("connection.device_name")}
+        htmlFor="device_name"
+        required
+        error={errors.device_name && t("ui.connect.device_name_required", { defaultValue: "Tên thiết bị là bắt buộc" })}
+      >
+        <input
+          id="device_name"
+          {...register("device_name", { required: true })}
+          type="text"
+          className={ui.input}
+          placeholder={t("ui.connect.device_name_ph", { defaultValue: "Nhập tên thiết bị" })}
+        />
+      </Field>
+
+      <Field
+        label={t("ui.connect.ip_address", { defaultValue: "Địa chỉ IP" })}
+        htmlFor="device_ip"
+        required
+        error={errors.device_ip && t("ui.connect.ip_required", { defaultValue: "IP là bắt buộc" })}
+      >
+        <input
+          id="device_ip"
+          {...register("device_ip", { required: true })}
+          type="text"
+          className={cx(ui.input, "font-mono")}
+        />
+      </Field>
+
+      <fieldset className="flex flex-col gap-1">
+        <legend className="mb-1 text-sm font-semibold text-slate-700 dark:text-slate-300">
+          {t("connection.approval_status")}
+        </legend>
+        <div className="flex flex-wrap gap-2">
+          {LIST_APPROVAL_STATUS.map((item) => {
+            const active = acceptedValue === item.key;
+            return (
+              <label
+                key={item.key}
+                className={cx(
+                  "inline-flex h-9 min-w-[110px] flex-1 cursor-pointer items-center justify-center rounded-lg border px-3 text-sm font-semibold transition-colors",
+                  active
+                    ? "border-blue-600 bg-blue-600 text-white"
+                    : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                )}
+              >
+                <input type="radio" value={item.key} {...register("accepted")} className="sr-only" />
+                {item.label}
+              </label>
+            );
+          })}
         </div>
-      </form>
-    </div>
+      </fieldset>
+
+      <div className="-mx-5 -mb-4 mt-2 flex justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3 dark:border-slate-700 dark:bg-slate-900/40">
+        <Btn onClick={onGoBack}>{t("common.cancel")}</Btn>
+        <Btn type="submit" variant="primary">
+          {t("ui.connect.save_changes", { defaultValue: "Lưu thay đổi" })}
+        </Btn>
+      </div>
+    </form>
   );
 }

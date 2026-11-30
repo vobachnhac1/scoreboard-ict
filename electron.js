@@ -1,4 +1,4 @@
-const { app, globalShortcut, BrowserWindow, ipcMain, dialog, Menu } = require('electron');
+const { app, globalShortcut, BrowserWindow, ipcMain, dialog, Menu, shell } = require('electron');
 // const { default: installExtension, REACT_DEVELOPER_TOOLS } = require('electron-devtools-assembler');
 const { fork } = require('child_process');
 const { autoUpdater } = require('electron-updater');
@@ -120,6 +120,21 @@ if (!gotTheLock) {
     const version = app.getVersion();
     log.info('Current version:', version);
     return version;
+  });
+
+  // Mở liên kết ngoài bằng trình duyệt mặc định (vd. Cổng khách hàng) – chỉ http/https
+  ipcMain.handle('shell:open-external', async (event, targetUrl) => {
+    try {
+      const parsed = new URL(String(targetUrl));
+      if (!['http:', 'https:'].includes(parsed.protocol)) {
+        return { success: false, error: 'URL không hợp lệ' };
+      }
+      await shell.openExternal(parsed.toString());
+      return { success: true };
+    } catch (error) {
+      log.error('Open external error:', error);
+      return { success: false, error: error.message };
+    }
   });
 
   // License IPC Handlers

@@ -1,5 +1,5 @@
 GIẤY PHÉP SỬ DỤNG PHẦN MỀM
-PHẦN MỀM THI ĐẤU - DIGISPORTS
+Phần mềm thi đấu DigiSports
 
 Bản quyền © 2026 DigiSports
 Mọi quyền được bảo lưu.
@@ -8,7 +8,7 @@ Mọi quyền được bảo lưu.
 
 1. QUYỀN SỞ HỮU TRÍ TUỆ
 
-Phần mềm "PHẦN MỀM THI ĐẤU - DIGISPORTS" (sau đây gọi là "Phần mềm")
+Phần mềm "Phần mềm thi đấu DigiSports" (sau đây gọi là "Phần mềm")
 là tài sản trí tuệ độc quyền của DigiSports.
 
 Tất cả mã nguồn, thiết kế, giao diện, logo, tài liệu và các thành phần khác

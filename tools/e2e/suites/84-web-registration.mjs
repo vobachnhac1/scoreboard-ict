@@ -257,8 +257,10 @@ export default defineSuite({ id: 'web-registration', area: '86-registration', ti
     await p.fill('#password', 'KhacMatKhau@1');
     await p.fill('#confirm', 'KhacMatKhau@1');
     await p.click('button[type=submit]');
-    await p.waitForSelector('.ant-alert-error', { timeout: 10000 });
-    c.check(/mã mời/i.test(await p.locator('.ant-alert-error').innerText()), 'thông báo');
+    // Figma U2: lỗi mã mời hiện dưới trường Mã mời (bản cũ: dải lỗi trên form)
+    const err = p.locator('.ant-form-item-explain-error, .ant-alert-error').filter({ hasText: /mã mời/i }).first();
+    await err.waitFor({ timeout: 10000 });
+    c.check(/mã mời/i.test(await err.innerText()), 'thông báo');
     c.eq(pathOf(p), '/don-vi/kich-hoat', 'đường dẫn');
     c.eq(await p.evaluate(() => localStorage.getItem('dgs_web_token')), null, 'không được lưu phiên');
     await p.context().close();

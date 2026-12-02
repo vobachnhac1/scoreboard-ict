@@ -249,7 +249,8 @@ export default defineSuite({ id: 'web-manual', area: '80-admin', title: 'Trang q
     await sec.locator('#unit').fill(S.R.unit);
     await sec.locator('#notes').fill('Đăng ký từ kiểm thử tự động');
     await sec.locator('button[type=submit]').click();
-    await w.locator('.ant-message-success').first().waitFor({ timeout: 15000 });
+    // Figma W8: gửi xong thì form được thay bằng lời xác nhận (bản cũ: thông báo nổi)
+    await w.locator('[data-testid=consult-sent], .ant-message-success').first().waitFor({ timeout: 15000 });
     await w.context().close();
     const p = await adminPage();
     await p.goto(`${A_URL}/admin/registrations`);
@@ -560,7 +561,7 @@ export default defineSuite({ id: 'web-manual', area: '80-admin', title: 'Trang q
     const p = await newPage();
     await webLogin(p, S.U1.email, S.U1.pass);
     await p.waitForURL((u) => u.pathname === '/khach-hang', { timeout: 15000 });
-    await p.waitForSelector('text=Liên kết license', { timeout: 15000 });
+    await p.waitForSelector('text=/Liên kết (license|bản quyền)/', { timeout: 15000 });
     await p.fill('input[placeholder="LIC-XXXX-XXXX-XXXX"]', S.K_free.licenseKey.toLowerCase());
     await p.click('button:has-text("Liên kết")');
     await toast(p, /Đã liên kết license với tài khoản/);
@@ -579,19 +580,20 @@ export default defineSuite({ id: 'web-manual', area: '80-admin', title: 'Trang q
     await be.post('/auth/register', { email, password: 'TuDangKy@456' });
     const p = await newPage();
     await webLogin(p, email, 'TuDangKy@456');
-    await p.waitForSelector('text=Liên kết license', { timeout: 15000 });
+    await p.waitForSelector('text=/Liên kết (license|bản quyền)/', { timeout: 15000 });
     const tryKey = async (key, re, label) => {
       await p.fill('input[placeholder="LIC-XXXX-XXXX-XXXX"]', key);
       await p.click('button:has-text("Liên kết")');
-      const e = p.locator('.ant-message-error').filter({ hasText: re }).first();
+      // Figma P2: lỗi hiện ngay dưới trường mã bản quyền (bản cũ: thông báo nổi)
+      const e = p.locator('.ant-form-item-explain-error, .ant-message-error').filter({ hasText: re }).first();
       await e.waitFor({ timeout: 10000 }).catch(async () => {
-        throw new Error(`${label}: không thấy thông báo ${re} (có: ${await p.locator('.ant-message').innerText().catch(() => '')})`);
+        throw new Error(`${label}: không thấy thông báo ${re} (có: ${await p.locator('.ant-form-item-explain-error, .ant-message').first().innerText().catch(() => '')})`);
       });
       await p.locator('.ant-message-notice').first().waitFor({ state: 'detached', timeout: 10000 }).catch(() => {});
     };
-    await tryKey(S.K_free.licenseKey, /License này đã thuộc một tài khoản khác/, 'key của khách khác');
-    await tryKey('LIC-00000000-00000000-0000NOPE', /License key không tồn tại/, 'key không tồn tại');
-    c.check(await p.locator('text=Liên kết license').isVisible(), 'rời màn liên kết sau khi lỗi');
+    await tryKey(S.K_free.licenseKey, /đã gắn với tài khoản khác|đã thuộc một tài khoản khác/, 'key của khách khác');
+    await tryKey('LIC-00000000-00000000-0000NOPE', /Không tìm thấy mã|không tồn tại/, 'key không tồn tại');
+    c.check(await p.locator('text=/Liên kết (license|bản quyền)/').first().isVisible(), 'rời màn liên kết sau khi lỗi');
     const tok = await login(S.U1.email, S.U1.pass);
     const ov = await be.get('/portal/overview', { token: tok });
     c.check((ov.body?.licenses || []).some((l) => l.licenseKey === S.K_free.licenseKey), 'key bị chuyển khỏi chủ cũ');

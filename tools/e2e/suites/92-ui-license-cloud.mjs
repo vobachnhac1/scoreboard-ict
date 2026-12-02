@@ -231,6 +231,21 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
     };
   };
 
+  /** Cổng khách hàng › Thiết bị › Thao tác › Gỡ máy › xác nhận (Figma P4, Q4) */
+  const portalRemoveDevice = async (p, uuid) => {
+    await p.goto(`${WEB}/khach-hang/thiet-bi`);
+    const row = p.locator('tr', { hasText: uuid }).first();
+    await row.waitFor({ timeout: 15000 });
+    const direct = row.locator('button', { hasText: 'Gỡ máy' });
+    if (await direct.count()) await direct.first().click();
+    else {
+      await row.locator('button', { hasText: 'Thao tác' }).click();
+      await p.locator('.ant-dropdown:visible .ant-dropdown-menu-item', { hasText: 'Gỡ máy' }).click();
+    }
+    await p.locator('.ant-modal-confirm:visible .ant-modal-confirm-btns button, .ant-popconfirm:visible button', { hasText: 'Gỡ máy' }).first().click();
+    await p.waitForSelector('text=/Đã gỡ máy/', { timeout: 15000 });
+  };
+
   // ════════════════════ Môi trường & bảo mật bản cài ════════════════════
   t.test({
     id: 'ENV-M-02', area: '00-env', title: 'Mở app desktop thật trỏ vào backend local bằng ./stack.sh desktop',
@@ -842,7 +857,8 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
   }, async (c) => {
     const p = S.portal;
     c.check(p, 'Thiếu phiên cổng');
-    const storage = () => p.locator('.ant-card', { hasText: 'Dung lượng đã dùng' }).first().innerText();
+    // Ô thống kê "Dung lượng đã dùng" trên trang Sao lưu (Figma P5)
+    const storage = () => p.locator('.pt-stat, .ant-card', { hasText: 'Dung lượng đã dùng' }).first().innerText();
     await p.goto(`${WEB}/khach-hang/sao-luu`);
     await p.waitForSelector('text=/MB|KB/', { timeout: 15000 });
     await sleep(800);
@@ -1000,12 +1016,7 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
     const d = await open(S.M1);
     const before = await names(S.M1);
     const p = S.portal;
-    await p.goto(`${WEB}/khach-hang`);
-    const row = p.locator('tr', { hasText: S.M1.uuid }).first();
-    await row.waitFor({ timeout: 15000 });
-    await row.locator('button', { hasText: 'Gỡ máy' }).click();
-    await p.locator('.ant-popconfirm button', { hasText: 'Gỡ máy' }).click();
-    await p.waitForSelector('text=/Đã gỡ máy/', { timeout: 15000 });
+    await portalRemoveDevice(p, S.M1.uuid);
     S.proxy.hits.length = 0;
     await refreshLicense(S.M1);
     await U.waitText(d.page, 'Máy này đã bị gỡ khỏi bản quyền', { timeout: 20000 })
@@ -1140,12 +1151,7 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
     await waitFor(async () => (await alert.count()) && /hết số máy|tối đa 2 máy/i.test(await alert.innerText()), { timeout: 30000, label: 'máy 3 bị từ chối vì hết chỗ' });
     await shut(S.M3);
     const p = S.portal;
-    await p.goto(`${WEB}/khach-hang`);
-    const row = p.locator('tr', { hasText: S.M2.uuid }).first();
-    await row.waitFor({ timeout: 15000 });
-    await row.locator('button', { hasText: 'Gỡ máy' }).click();
-    await p.locator('.ant-popconfirm button', { hasText: 'Gỡ máy' }).click();
-    await p.waitForSelector('text=/Đã gỡ máy/', { timeout: 15000 });
+    await portalRemoveDevice(p, S.M2.uuid);
     const d2 = await open(S.M2);
     const lp2 = await licensePage(S.M2);
     await U.waitText(lp2, 'Máy này đã bị gỡ khỏi bản quyền', { timeout: 30000 })

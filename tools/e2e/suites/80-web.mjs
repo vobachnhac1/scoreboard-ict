@@ -113,60 +113,34 @@ export default defineSuite({ id: 'web', area: '80-admin', title: 'Giao diện tr
   });
 
   // ── Cổng khách hàng ──
-  T({ id: 'POR-W-01', area: '85-portal', title: 'Bấm "Cổng khách hàng" trên desktop → trình duyệt tự đăng nhập', priority: 'P0',
-    steps: ['Desktop xin link (POST /client/v1/portal-link)', 'Mở link trong trình duyệt'], expected: 'Vào /portal, thấy đơn vị, máy, điện thoại; token không còn trên thanh địa chỉ' }, async (c) => {
-    const link = await be.post('/client/v1/portal-link', undefined, { token: S.dev });
-    S.link = link.body.url.replace(/^https?:\/\/[^/]+/, W);
-    const p = await newPage();
-    await p.goto(S.link);
-    await p.waitForURL(/\/portal/, { timeout: 15000 });
-    await p.waitForSelector(`text=${S.org}`, { timeout: 15000 });
-    const body = await p.innerText('body');
-    c.check(body.includes(S.host), 'không thấy máy');
-    c.check(body.includes(`GĐ Web`), 'không thấy điện thoại giám định');
-    c.check(!p.url().includes('token='), 'token còn trên URL');
-    S.portalPage = p;
-  });
-
-  T({ id: 'POR-W-02', area: '85-portal', title: 'Mở lại link đã dùng → về trang đăng nhập kèm thông báo', kind: 'error', priority: 'P0' }, async (c) => {
-    const p = await newPage();
-    await p.goto(S.link);
-    await sleep(3000);
-    c.check(!p.url().includes('/portal'), 'vẫn vào được cổng bằng link cũ');
-    await p.context().close();
-  });
-
-  T({ id: 'POR-W-03', area: '85-portal', title: 'Trang Sao lưu & Tài khoản của cổng hiển thị', expected: 'Danh sách bản sao lưu; form thông tin + đổi mật khẩu' }, async (c) => {
-    const p = S.portalPage;
-    await p.goto(`${W}/portal/backups`);
-    await p.waitForSelector('text=/MB|KB/', { timeout: 15000 });
-    await p.goto(`${W}/portal/account`);
-    await p.waitForSelector('text=/mật khẩu/i', { timeout: 15000 });
-  });
-
-  T({ id: 'POR-W-04', area: '90-security', title: 'Tài khoản khách không vào được trang quản trị (bị đưa về /portal)', kind: 'error', priority: 'P0' }, async (c) => {
-    const p = S.portalPage;
-    await p.goto(`${W}/admin/customers`);
-    await sleep(2000);
-    c.check(p.url().includes('/portal'), 'USER vào được trang quản trị: ' + p.url());
-  });
-
-  T({ id: 'POR-W-05', area: '85-portal', title: 'Khách đăng nhập bằng form → vào /portal', expected: 'Đăng nhập tài khoản USER chuyển tới cổng' }, async (c) => {
-    // đặt mật khẩu trong phiên SSO mới rồi đăng nhập bằng form
+  // Cổng khách hàng đã chuyển sang web khách hàng (Figma P1–P17): đăng nhập tự động, sao lưu, tài khoản, đăng nhập bằng form
+  // được kiểm ở suite web-customer (WCU-03/04/05/09). Ở đây chỉ còn kiểm trang quản trị chặn tài khoản khách (Figma A1).
+  T({ id: 'POR-W-04', area: '90-security', title: 'Tài khoản khách đăng nhập trang quản trị → cảnh báo, dẫn sang trang khách hàng, không vào được trang quản trị', kind: 'error', priority: 'P0',
+    steps: ['Đặt mật khẩu cho tài khoản khách', 'Đăng nhập bằng tài khoản đó ở /admin', 'Gõ thẳng /admin/customers'],
+    expected: 'Hiện cảnh báo "Đây là tài khoản khách hàng / đơn vị" kèm nút "Trang khách hàng"; không vào được trang quản trị' }, async (c) => {
     const link = await be.post('/client/v1/portal-link', undefined, { token: S.dev });
     const sso = await be.post('/auth/portal-sso', { token: new URL(link.body.url).searchParams.get('token') });
     await be.post('/portal/account/password', { newPassword: 'KhachWeb@123' }, { token: sso.body.access_token });
     const p = await newPage();
     await uiLogin(p, sso.body.user.username, 'KhachWeb@123');
-    await p.waitForURL(/\/portal/, { timeout: 15000 });
+    const alert = p.locator('.ant-alert-warning', { hasText: 'tài khoản khách hàng' });
+    await alert.waitFor({ timeout: 15000 });
+    const href = await alert.locator('a, button').filter({ hasText: 'Trang khách hàng' }).first().getAttribute('href');
+    c.check(href && href.endsWith('/khach-hang/dang-nhap'), 'nút "Trang khách hàng" trỏ sai: ' + href);
+    await p.goto(`${W}/admin/customers`);
+    await sleep(2000);
+    c.check(!/\/admin\/customers/.test(new URL(p.url()).pathname), 'USER vào được trang quản trị: ' + p.url());
+    c.eq(await p.locator('aside.pt-sider, .ant-layout-sider').count(), 0, 'thấy menu quản trị');
     await p.context().close();
   });
 
-  T({ id: 'POR-W-06', area: '90-security', title: 'ADMIN mở /portal → về trang quản trị', kind: 'error' }, async (c) => {
+  T({ id: 'POR-W-06', area: '90-security', title: 'Đường dẫn cũ /portal trên trang quản trị → chuyển sang trang đăng nhập web khách hàng', kind: 'error' }, async (c) => {
     const p = S.adminPage;
     await p.goto(`${W}/portal`);
     await sleep(2000);
-    c.check(p.url().includes('/admin/'), 'ADMIN vào cổng khách hàng: ' + p.url());
+    const u = p.url();
+    c.check(u.startsWith(env.WEB_URL + '/khach-hang') || /\/admin\//.test(u), 'ADMIN mở /portal không bị chuyển đi: ' + u);
+    c.check(!(await p.innerText('body')).includes('Yêu cầu sao lưu ngay'), 'ADMIN thấy nội dung cổng khách hàng');
   });
 
   T({ id: 'WEB-99', title: 'Không có lỗi JavaScript trong suốt phiên', priority: 'P1' }, async (c) => {

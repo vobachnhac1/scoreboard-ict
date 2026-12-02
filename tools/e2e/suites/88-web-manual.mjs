@@ -386,6 +386,9 @@ export default defineSuite({ id: 'web-manual', area: '80-admin', title: 'Trang q
         // Trình duyệt gọi backend riêng thay cho backend của stack (cùng bí mật JWT, DB là bản sao)
         const q = await newPage();
         await q.route(`${BE_ORIGIN}/**`, (route) => route.continue({ url: route.request().url().replace(BE_ORIGIN, b2.base) }));
+        // Trang quản trị chạy bằng Vite gọi /api/v1 trên chính địa chỉ của nó (Vite chuyển tiếp tới backend) → chuyển cả đường này
+        const A_ORIGIN = new URL(A_URL).origin;
+        await q.route(`${A_ORIGIN}/api/**`, (route) => route.continue({ url: route.request().url().replace(A_ORIGIN, b2.base) }));
         await adminLogin(q, S.A.email, ADMIN_PASS);
         await q.goto(`${A_URL}/admin/customers/${S.P.customerId}`);
         await q.waitForSelector(`text=${S.P.org}`, { timeout: 15000 });
@@ -439,13 +442,15 @@ export default defineSuite({ id: 'web-manual', area: '80-admin', title: 'Trang q
     const menuBtn = p.locator('button[aria-label="Mở menu"]');
     c.check(await menuBtn.isVisible(), 'không có nút mở menu trên màn hình nhỏ');
     await menuBtn.click();
-    const item = p.locator('.ant-layout-sider .ant-menu-item', { hasText: 'License Keys' });
+    // Điện thoại: thanh bên mở dạng ngăn kéo (aside.pt-sider.is-open) – bản cũ là Sider của antd
+    const item = p.locator('aside.pt-sider.is-open .pt-nav-item, .ant-layout-sider .ant-menu-item', { hasText: 'License Keys' }).first();
     await item.waitFor({ state: 'visible', timeout: 5000 });
     await item.click();
     await p.waitForURL(/\/admin\/license-keys/, { timeout: 10000 });
     await sleep(800);
-    const sider = await p.locator('.ant-layout-sider').boundingBox();
-    c.check(!sider || sider.width < 5, 'menu không tự đóng sau khi chọn');
+    const open = await p.locator('aside.pt-sider.is-open').count();
+    const sider = await p.locator('.ant-layout-sider').boundingBox().catch(() => null);
+    c.check(!open && (!sider || sider.width < 5), 'menu không tự đóng sau khi chọn');
     over = await hScroll(p);
     c.check(over <= 2, `License Keys: trang rộng hơn màn hình ${over}px`);
     await p.context().close();
@@ -453,19 +458,20 @@ export default defineSuite({ id: 'web-manual', area: '80-admin', title: 'Trang q
 
   T({ id: 'SEC-M-03', area: '90-security', kind: 'error', title: 'Tài khoản khách không thấy menu quản trị', priority: 'P1',
     steps: ['Đăng nhập tài khoản khách (USER) ở /admin', 'Gõ thẳng /admin/license-keys, /admin/customers, /admin/users, /admin/dashboard', 'Gọi API quản trị bằng token khách'],
-    expected: 'Luôn bị đưa về /portal, không thấy menu quản trị; API quản trị trả 403' }, async (c) => {
+    expected: 'Trang đăng nhập báo đây là tài khoản khách hàng và dẫn sang trang khách hàng (Figma A1); không thấy menu quản trị; API quản trị trả 403' }, async (c) => {
     c.check(S.C1?.username, 'thiếu tài khoản khách từ ADM-M-01');
-    // Đổi mật khẩu lần đầu (giữ mật khẩu tạm) để đăng nhập bằng form được
     const tok = await login(S.C1.username, S.C1.temp);
     const p = await newPage();
-    await adminLogin(p, S.C1.username, S.C1.temp, /\/portal/);
+    await p.goto(`${A_URL}/admin`);
+    await p.fill('#login_email', S.C1.username);
+    await p.fill('#login_password', S.C1.temp);
+    await p.click('button[type=submit]');
+    await p.locator('.ant-alert-warning', { hasText: 'tài khoản khách hàng' }).waitFor({ timeout: 15000 });
     for (const u of ['/admin/license-keys', '/admin/customers', '/admin/users', '/admin/dashboard', '/admin/registrations']) {
       await p.goto(A_URL + u);
-      await p.waitForURL(/\/portal/, { timeout: 10000 }).catch(() => {});
-      c.check(pathOf(p).startsWith('/portal'), `${u}: không bị đưa về /portal (đang ở ${pathOf(p)})`);
-      await sleep(300);
-      const menu = await p.locator('.ant-layout-sider').count();
-      c.eq(menu, 0, `${u}: thấy menu quản trị`);
+      await sleep(800);
+      c.check(!pathOf(p).startsWith(u), `${u}: vào được trang quản trị`);
+      c.eq(await p.locator('aside.pt-sider, .ant-layout-sider').count(), 0, `${u}: thấy menu quản trị`);
       const body = await p.innerText('body');
       c.check(!/License Pools|Kích hoạt thiết bị|Yêu cầu đăng ký/.test(body), `${u}: thấy mục menu quản trị`);
     }
@@ -602,10 +608,10 @@ export default defineSuite({ id: 'web-manual', area: '80-admin', title: 'Trang q
     c.check(await hScroll(p) <= 2, `tổng quan rộng hơn màn hình ${await hScroll(p)}px`);
     // Mở mục menu bằng tay: mục hiện sẵn trên đầu trang thì chạm; không thì chạm nút menu (☰ / "…") rồi chạm mục trong danh sách thả xuống
     const go = async (label, pathname) => {
-      const direct = p.locator('header .ant-menu-item:visible', { hasText: label });
+      const direct = p.locator('.pt-nav-item:visible, header .ant-menu-item:visible', { hasText: label });
       if (await direct.count()) await direct.first().tap();
       else {
-        const opener = p.locator('header button[aria-label="Menu cổng khách hàng"]:visible, header .ant-menu-overflow-item-rest:visible .ant-menu-submenu-title').first();
+        const opener = p.locator('header button.customer-mobile-menu:visible, header button[aria-label="Menu trang khách hàng"]:visible, header button[aria-label="Menu cổng khách hàng"]:visible, header .ant-menu-overflow-item-rest:visible .ant-menu-submenu-title').first();
         c.check(await opener.count(), `không có mục "${label}" cũng không có nút mở menu trên đầu trang`);
         const item = p.locator('.ant-dropdown:visible .ant-dropdown-menu-item, .ant-menu-submenu-popup:visible .ant-menu-item').filter({ hasText: label }).first();
         await opener.tap();

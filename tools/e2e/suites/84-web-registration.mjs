@@ -127,9 +127,10 @@ export default defineSuite({ id: 'web-registration', area: '86-registration', ti
     await p.keyboard.type(text.split(' ').slice(0, 3).join(' '));
     await p.locator('.ant-select-dropdown:visible .ant-select-item-option', { hasText: text }).first().click();
   };
-  /** Mục menu cổng đơn vị (menu ngang trên máy tính, thanh nút trên điện thoại) */
+  /** Mục menu cổng đơn vị (menu trái trên máy tính, thanh nút trên điện thoại) */
   const unitGo = async (p, label) => {
-    await p.locator('header .ant-menu-item:visible, header .dgs-unit-nav button:visible').filter({ hasText: label }).first().click();
+    // Máy tính: menu trái (.pt-nav-item) – bản cũ là menu ngang; điện thoại: thanh nút .dgs-unit-nav
+    await p.locator('.pt-nav-item:visible, header .ant-menu-item:visible, header .dgs-unit-nav button:visible').filter({ hasText: label }).first().click();
     await sleep(200);
   };
   const overflow = (p) => p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -145,7 +146,8 @@ export default defineSuite({ id: 'web-registration', area: '86-registration', ti
     const p = await newPage();
     await uiLogin(p, '/khach-hang/dang-nhap', S.C.username, CUSTOMER_PASS);
     await p.waitForURL((u) => u.pathname === '/khach-hang', { timeout: 15000 });
-    await p.locator('header .ant-menu-item', { hasText: 'Giải đấu' }).click();
+    // Menu trang khách hàng: thanh bên trái (.pt-nav-item) – bản cũ là menu ngang trên đầu trang
+    await p.locator('.pt-nav-item:visible, header .ant-menu-item:visible', { hasText: 'Giải đấu' }).first().click();
     await p.waitForURL((u) => u.pathname === '/khach-hang/giai-dau', { timeout: 10000 });
     await p.getByRole('button', { name: /Tạo giải/ }).first().click();
     await p.fill('#event-name', S.eventName);
@@ -280,8 +282,8 @@ export default defineSuite({ id: 'web-registration', area: '86-registration', ti
     await p.waitForSelector('.ant-modal-wrap:visible .ant-alert-success', { timeout: 15000 });
     await p.locator('.ant-modal-wrap:visible .ant-modal-footer button', { hasText: 'Đóng' }).click();
     await p.waitForSelector('.ant-modal-wrap:visible', { state: 'detached', timeout: 5000 }).catch(() => {});
-    for (const n of [...S.valid, S.badAge]) await p.locator('.ant-layout-content tr', { hasText: n }).waitFor({ timeout: 10000 });
-    const row = await p.locator('.ant-layout-content tr', { hasText: S.valid[0] }).innerText();
+    for (const n of [...S.valid, S.badAge]) await p.locator('main tr, .ant-layout-content tr', { hasText: n }).waitFor({ timeout: 10000 });
+    const row = await p.locator('main tr, .ant-layout-content tr', { hasText: S.valid[0] }).innerText();
     c.check(row.includes('0101') && !row.includes(S.idNumbers[0]), 'số định danh phải chỉ hiện 4 số cuối: ' + row.replace(/\s+/g, ' '));
     const list = (await p.evaluate(async () => {
       const r = await fetch('/api/v1/unit/athletes', { headers: { Authorization: `Bearer ${localStorage.getItem('dgs_web_token')}` } });
@@ -304,7 +306,7 @@ export default defineSuite({ id: 'web-registration', area: '86-registration', ti
     await p.fill('#athlete-weightKg', '43');
     await p.fill('#athlete-idNumber', '079212009999');
     await p.locator('.ant-modal-wrap:visible .ant-modal-footer .ant-btn-primary').click();
-    const row = p.locator('.ant-layout-content tr', { hasText: S.formName });
+    const row = p.locator('main tr, .ant-layout-content tr', { hasText: S.formName });
     await row.waitFor({ timeout: 10000 });
     const txt = (await row.innerText()).replace(/\s+/g, ' ');
     c.check(txt.includes('05/09/2012') && txt.includes('43 kg'), 'ngày sinh / cân: ' + txt);
@@ -389,7 +391,8 @@ export default defineSuite({ id: 'web-registration', area: '86-registration', ti
     await unitGo(p, 'Đăng ký');
     await p.waitForSelector('[data-testid=submit-button]:not([disabled])', { timeout: 10000 });
     await p.click('[data-testid=submit-button]');
-    await p.waitForSelector('header >> text=Đã nộp – chờ duyệt', { timeout: 10000 });
+    // Trạng thái hồ sơ nằm ở khối thông tin giải (thanh bên trên máy tính, đầu trang trên điện thoại) – Figma V5/V7
+    await p.locator('.ut-event, .ut-event-m, header').filter({ hasText: 'Đã nộp – chờ duyệt' }).first().waitFor({ timeout: 10000 });
     const eu = (await be.get(`/portal/events/${S.eventId}/units`, { token: S.C.token })).body.items[0];
     c.eq(eu.status, 'SUBMITTED', 'trạng thái hồ sơ');
     S.eventUnitId = eu.id;
@@ -415,8 +418,11 @@ export default defineSuite({ id: 'web-registration', area: '86-registration', ti
     await b.waitForSelector('[data-testid=event-unit-status] >> text=Đã duyệt', { timeout: 10000 });
     const p = S.unit;
     await p.reload();
-    await p.waitForSelector('header >> text=Đã duyệt', { timeout: 10000 });
-    c.check(await p.locator('text=/đã được duyệt/i').count() > 0, 'thông báo đã duyệt');
+    await p.locator('.ut-event, .ut-event-m, header').filter({ hasText: 'Đã duyệt' }).first().waitFor({ timeout: 10000 });
+    // Thông báo "đã được duyệt" nằm ở trang Đăng ký (Figma V5)
+    await unitGo(p, 'Đăng ký');
+    await p.waitForSelector('text=/đã được .*duyệt/i', { timeout: 10000 }).catch(() => {});
+    c.check(await p.locator('text=/đã được .*duyệt/i').count() > 0, 'thông báo đã duyệt');
     c.eq(await p.locator('.dgs-athlete-select').count(), 0, 'vẫn còn ô chọn VĐV sau khi duyệt');
   });
 
@@ -465,7 +471,8 @@ export default defineSuite({ id: 'web-registration', area: '86-registration', ti
     const p = await newPage();
     await p.goto(W + '/');
     await p.waitForSelector('#giai-dau', { timeout: 15000 });
-    const ph = await p.locator('#giai-dau .ant-segmented-item', { hasText: 'Sắp diễn ra' });
+    // Bộ lọc giai đoạn: nút .pev-tab (bản cũ là Segmented của antd)
+    const ph = await p.locator('#giai-dau .pev-tab, #giai-dau .ant-segmented-item', { hasText: 'Sắp diễn ra' });
     if (await ph.count()) await ph.click();
     await p.locator(`#giai-dau a[data-event-slug="${S.slug}"]`).click();
     await p.waitForURL((u) => u.pathname === `/giai/${S.slug}`, { timeout: 15000 });
@@ -537,7 +544,7 @@ export default defineSuite({ id: 'web-registration', area: '86-registration', ti
     await q.waitForSelector('text=/tài khoản đơn vị/i', { timeout: 10000 });
     c.eq(pathOf(q), '/khach-hang/dang-nhap', 'đường dẫn');
     c.eq(await q.evaluate(() => localStorage.getItem('dgs_web_token')), null, 'đã lưu phiên UNIT ở cổng khách hàng');
-    c.check(await q.getByRole('button', { name: /Cổng đơn vị/ }).count() > 0, 'thiếu nút sang cổng đơn vị');
+    c.check(await q.getByRole('button', { name: /Cổng đơn vị|Trang đơn vị/i }).count() > 0, 'thiếu nút sang cổng đơn vị');
     await q.context().close();
     await p.goto(W + '/don-vi');
     await p.waitForSelector('[data-testid=unit-event-name]', { timeout: 10000 });

@@ -393,9 +393,12 @@ export default defineSuite({ id: 'backend', area: '10-license', title: 'Backend 
     c.eq((await be.patch(`/portal/backups/${id}`, { pinned: true }, { token: S.kt })).body?.pinned, true, 'ghim');
   });
 
-  t.test(P({ id: 'POR-08', title: 'Khách yêu cầu "Sao lưu ngay"; không được gửi MESSAGE', kind: 'happy' }), async (c) => {
+  // Figma Q3 "Gửi thông báo tới máy": khách được gửi thông báo tới máy của mình (tiêu đề ≤ 200, nội dung ≤ 2000, không trống)
+  t.test(P({ id: 'POR-08', title: 'Khách yêu cầu "Sao lưu ngay" và gửi thông báo tới máy; nội dung trống / loại lệnh lạ bị từ chối', kind: 'happy' }), async (c) => {
     c.eq((await be.post('/portal/commands', { type: 'BACKUP_NOW' }, { token: S.kt })).status, 201, 'BACKUP_NOW');
-    c.eq((await be.post('/portal/commands', { type: 'MESSAGE', payload: { body: 'x' } }, { token: S.kt })).status, 400, 'MESSAGE');
+    c.eq((await be.post('/portal/commands', { type: 'MESSAGE', payload: { title: 'Thông báo', body: 'Kiểm tra máy trước giờ thi đấu' } }, { token: S.kt })).status, 201, 'MESSAGE');
+    c.eq((await be.post('/portal/commands', { type: 'MESSAGE', payload: { body: '   ' } }, { token: S.kt })).status, 400, 'MESSAGE trống');
+    c.eq((await be.post('/portal/commands', { type: 'DELETE_DATA' }, { token: S.kt })).status, 400, 'loại lệnh lạ');
   });
 
   t.test(P({ id: 'POR-09', title: 'Sửa thông tin đơn vị từ cổng' }), async (c) => {

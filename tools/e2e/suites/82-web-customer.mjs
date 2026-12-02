@@ -139,8 +139,13 @@ export default defineSuite({ id: 'web-customer', area: '85-portal', title: 'Tran
     const p = S.page;
     await p.goto(W + '/khach-hang');
     await p.waitForSelector(`text=${S.org}`, { timeout: 15000 });
-    await p.locator('header .ant-dropdown-trigger, header .ant-avatar').first().click();
-    await p.click('text=Đăng xuất');
+    // Máy tính: nút đăng xuất ở cuối thanh bên (Figma P3 "Thoát"); điện thoại: menu tài khoản trên đầu trang
+    const side = p.locator('aside button[aria-label="Đăng xuất"]:visible');
+    if (await side.count()) await side.first().click();
+    else {
+      await p.locator('header .ant-avatar:visible').first().click();
+      await p.locator('.ant-dropdown:visible .ant-dropdown-menu-item', { hasText: 'Đăng xuất' }).click();
+    }
     await p.waitForURL((u) => u.pathname === LOGIN, { timeout: 10000 });
     await p.goto(W + '/khach-hang');
     await p.waitForURL((u) => u.pathname === LOGIN, { timeout: 10000 });

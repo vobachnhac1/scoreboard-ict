@@ -94,6 +94,8 @@ const DataSync = () => {
   const [activeTab, setActiveTab] = React.useState("cloud"); // cloud | local | receive
   const [showConnectDialog, setShowConnectDialog] = React.useState(false);
   const [isExporting, setIsExporting] = React.useState(false);
+  // Figma S2b: màn chờ khi khôi phục xong và phần mềm đang khởi động lại
+  const [restarting, setRestarting] = React.useState(false);
   const restoreInputRef = React.useRef(null);
   const cloud = useCloudBackup();
   const cloudEnabled = cloud.status?.backupEnabled !== false;
@@ -142,8 +144,10 @@ const DataSync = () => {
     try {
       const res = await fetch(`${API_BASE}/restore`, { method: "POST", body: formData });
       const data = await res.json();
-      if (data.success) showSuccess(data.message);
-      else showError(t("common.error", "Lỗi") + ": " + data.message);
+      if (data.success) {
+        showSuccess(data.message);
+        setRestarting(true);
+      } else showError(t("common.error", "Lỗi") + ": " + data.message);
     } catch (err) {
       showError(t("common.error", "Lỗi") + ": " + err.message);
     }
@@ -685,6 +689,19 @@ const DataSync = () => {
 
       {/* ===== XÁC NHẬN / THÔNG BÁO ===== */}
       <ConfirmModal {...modalProps} />
+      {restarting && (
+        <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-950/80 p-6" role="alertdialog" aria-live="assertive" data-testid="restore-restarting">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-2xl dark:bg-slate-800">
+            <ArrowPathIcon className="mx-auto h-8 w-8 animate-spin text-blue-600" aria-hidden="true" />
+            <h2 className="mt-3 text-base font-semibold text-slate-900 dark:text-slate-100">
+              {t("data_sync.restarting_title", "Đã khôi phục dữ liệu")}
+            </h2>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+              {t("data_sync.restarting_desc", "Phần mềm đang khởi động lại để nạp dữ liệu mới. Cửa sổ sẽ đóng và mở lại trong vài giây – không cần thao tác gì.")}
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

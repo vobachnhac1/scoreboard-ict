@@ -342,6 +342,76 @@ if (!gotTheLock) {
     });
   }
 
+  // ===== Figma M17/M18: màn khởi động / không khởi động được =====
+  const APP_URL = 'http://localhost:6789/';
+  const STARTUP_TIMEOUT_MS = 20000;
+  let bootTimer = null;
+  const escapeHtml = (v) => String(v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const startupPage = ({ failed = false, detail = '' } = {}) => {
+    const body = failed
+      ? `<h1>Không khởi động được DigiSports</h1>
+         <p>Máy chủ nội bộ chưa chạy được sau 20 giây. Thường do một trong hai lý do:</p>
+         <ul>
+           <li><b>Cổng 6789 đang bị chương trình khác dùng</b> – thường là bản DigiSports cũ chưa tắt hẳn. Tắt nó (hoặc khởi động lại máy) rồi bấm Thử lại.</li>
+           <li><b>Tệp dữ liệu bị hỏng</b> – mở lại được thì vào Đồng bộ &amp; sao lưu để khôi phục bản sao lưu gần nhất.</li>
+         </ul>
+         <pre>${escapeHtml(detail)}</pre>
+         <div class="row">
+           <button class="primary" onclick="window.electron && window.electron.startupRetry()">Thử lại</button>
+           <button onclick="window.electron && window.electron.startupOpenLogs()">Mở thư mục nhật ký</button>
+           <button onclick="window.electron && window.electron.startupCopyInfo()">Sao chép thông tin lỗi</button>
+         </div>`
+      : `<div class="spin" aria-hidden="true"></div>
+         <h1>Đang khởi động DigiSports</h1>
+         <p>Đang chạy máy chủ nội bộ và mở dữ liệu giải. Thường mất vài giây.</p>`;
+    const html = `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>DigiSports</title><style>
+      body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#011856;color:#fff;font-family:'Be Vietnam Pro',system-ui,sans-serif}
+      main{max-width:560px;padding:32px;text-align:${failed ? 'left' : 'center'}}
+      h1{font-size:22px;font-weight:600;margin:16px 0 8px}p,li{color:#c9d6f5;font-size:14px;line-height:1.6}
+      pre{background:rgba(255,255,255,.08);border-radius:8px;padding:10px;font-size:12px;white-space:pre-wrap;color:#e3e9f8}
+      .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+      button{height:36px;padding:0 14px;border-radius:8px;border:1px solid rgba(255,255,255,.3);background:transparent;color:#fff;font-size:14px;cursor:pointer}
+      button.primary{background:#2563eb;border-color:#2563eb}
+      .spin{width:36px;height:36px;margin:0 auto;border:3px solid rgba(255,255,255,.25);border-top-color:#fff;border-radius:50%;animation:s 1s linear infinite}
+      @keyframes s{to{transform:rotate(360deg)}}</style></head><body><main data-startup="${failed ? 'failed' : 'loading'}">${body}</main></body></html>`;
+    return 'data:text/html;charset=utf-8,' + encodeURIComponent(html);
+  };
+  let lastStartupError = '';
+  const serverReady = () => new Promise((resolve) => {
+    const http = require('http');
+    const req = http.get(APP_URL, { timeout: 1500 }, (res) => { res.resume(); resolve(res.statusCode < 500); });
+    req.on('error', (e) => { lastStartupError = e.message; resolve(false); });
+    req.on('timeout', () => { lastStartupError = 'timeout'; req.destroy(); resolve(false); });
+  });
+  function bootMainWindow() {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    clearTimeout(bootTimer);
+    const started = Date.now();
+    mainWindow.loadURL(startupPage());
+    const tick = async () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (await serverReady()) {
+        mainWindow.loadURL(APP_URL);
+        return;
+      }
+      if (Date.now() - started > STARTUP_TIMEOUT_MS) {
+        log.error('Startup failed: ' + lastStartupError);
+        mainWindow.loadURL(startupPage({ failed: true, detail: `Cổng 6789: ${lastStartupError || 'không phản hồi'}\nPhiên bản: ${app.getVersion()}\nHệ điều hành: ${process.platform} ${process.arch}` }));
+        return;
+      }
+      bootTimer = setTimeout(tick, 400);
+    };
+    tick();
+  }
+  ipcMain.on('startup:retry', () => bootMainWindow());
+  ipcMain.on('startup:open-logs', () => {
+    try { shell.openPath(path.dirname(log.transports.file.getFile().path)); } catch (e) { log.error(e); }
+  });
+  ipcMain.on('startup:copy-info', () => {
+    const { clipboard } = require('electron');
+    clipboard.writeText(`DigiSports ${app.getVersion()} · ${process.platform} ${process.arch}\nLỗi khởi động: ${lastStartupError || 'không phản hồi'}\nThời điểm: ${new Date().toISOString()}`);
+  });
+
   function createWindow() {
     // Thay đổi icon trên thanh Dock của macOS nếu đây là máy Mac
     if (process.platform === 'darwin') {
@@ -369,7 +439,9 @@ if (!gotTheLock) {
     // Vô hiệu hóa tiếp tục Menu nếu vẫn lỡ bị kích hoạt
     mainWindow.setMenu(null);
 
-    mainWindow.loadURL('http://localhost:6789/');
+    // Figma M17/M18: hiện màn khởi động ngay (thay cho cửa sổ trắng), chờ máy chủ nội bộ trả lời rồi mới tải app;
+    // quá 20 giây thì hiện màn "Không khởi động được" kèm cách xử lý.
+    bootMainWindow();
     // mainWindow.loadURL(url.format({
     //     pathname: path.join(__dirname, 'index.html'),
     //     protocol: 'file:',
@@ -532,7 +604,8 @@ if (!gotTheLock) {
 
       socket.on('error', (err) => {
         log.error(`⚠️ Server watchdog: Cổng 6789 không phản hồi (${err.message}). Đang reload lại ứng dụng...`);
-        if (mainWindow && !mainWindow.isDestroyed()) {
+        // Đang ở màn khởi động / không khởi động được thì để màn đó tự xử lý
+        if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.getURL().startsWith(APP_URL)) {
           mainWindow.reload();
         }
         socket.destroy();
@@ -540,7 +613,7 @@ if (!gotTheLock) {
 
       socket.on('timeout', () => {
         log.warn('⚠️ Server watchdog: Cổng 6789 bị timeout. Đang reload...');
-        if (mainWindow && !mainWindow.isDestroyed()) {
+        if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.getURL().startsWith(APP_URL)) {
           mainWindow.reload();
         }
         socket.destroy();

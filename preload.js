@@ -53,6 +53,11 @@ contextBridge.exposeInMainWorld('electron', {
     ipcRenderer.removeAllListeners('license-status');
   },
 
+  // Figma M18: màn không khởi động được
+  startupRetry: () => ipcRenderer.send('startup:retry'),
+  startupOpenLogs: () => ipcRenderer.send('startup:open-logs'),
+  startupCopyInfo: () => ipcRenderer.send('startup:copy-info'),
+
   // Figma M19: bảng điểm báo việc đang dở để hỏi lại khi đóng cửa sổ ({ active, title, detail } | null)
   setCloseGuard: (info) => ipcRenderer.send('app:close-guard', info || null),
 

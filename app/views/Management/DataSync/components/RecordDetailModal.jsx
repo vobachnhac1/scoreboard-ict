@@ -399,17 +399,22 @@ const RecordDetailModal = ({ show, record, onClose }) => {
     return <span className={cx("break-all text-sm font-semibold", ui.text)}>{str}</span>;
   };
 
+  // Figma M15: tab nghiệp vụ trước, Dữ liệu gốc (JSON, cho kỹ thuật) để cuối
   const tabItems = [
     hasData && { key: "table", label: t("data_sync.data") },
     hasScores && { key: "scores", label: t("data_sync.scores") },
     hasReferrers && { key: "referrers", label: t("data_sync.referees") },
+    hasConfig && { key: "config", label: t("data_sync.config_tab", "Cấu hình") },
+    { key: "json", label: t("data_sync.raw_json_tab", "Dữ liệu gốc (JSON)") },
   ].filter(Boolean);
+  const currentTab = tabItems.some((x) => x.key === activeTab) ? activeTab : tabItems[0].key;
 
   return (
     <PanelModal
       open={show}
       onClose={onClose}
-      size="2xl"
+      drawer
+      size="xl"
       title={
         <span className="inline-flex flex-wrap items-center gap-2">
           {t("data_sync.system_record_detail")}
@@ -432,7 +437,7 @@ const RecordDetailModal = ({ show, record, onClose }) => {
       }
     >
       {/* Cột thông tin */}
-      <aside className="flex w-72 shrink-0 flex-col overflow-hidden border-r border-slate-200 dark:border-slate-700">
+      <aside className="flex w-64 shrink-0 flex-col overflow-hidden border-r border-slate-200 dark:border-slate-700">
         <div className={cx("border-b border-slate-200 px-4 py-2.5 text-sm font-semibold dark:border-slate-700", ui.text)}>
           {t("data_sync.metadata")}
         </div>
@@ -453,7 +458,7 @@ const RecordDetailModal = ({ show, record, onClose }) => {
         {(hasData || hasConfig || hasScores || hasReferrers) ? (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-2">
-              {tabItems.length > 0 && <Tabs items={tabItems} value={activeTab} onChange={setActiveTab} className="flex-1" />}
+              {tabItems.length > 0 && <Tabs items={tabItems} value={currentTab} onChange={setActiveTab} className="flex-1" />}
               {record.file_name && (
                 <span className={cx("text-sm", ui.muted)}>
                   <b className={ui.text}>{record.file_name}</b> · {record.sheet_name || t("data_sync.master_sheet")}
@@ -462,15 +467,15 @@ const RecordDetailModal = ({ show, record, onClose }) => {
             </div>
 
             <div className="flex-1 overflow-auto p-4">
-              {activeTab === "table" && hasData ? (
+              {currentTab === "table" && hasData ? (
                 <CompDKDataTable value={dataValue} fileName={record.file_name} />
-              ) : activeTab === "config" && hasConfig ? (
+              ) : currentTab === "config" && hasConfig ? (
                 <KVObjectDisplay data={configValue} type="blue" />
-              ) : activeTab === "scores" && hasScores ? (
+              ) : currentTab === "scores" && hasScores ? (
                 <KVObjectDisplay data={scoresValue} type="blue" />
-              ) : activeTab === "referrers" && hasReferrers ? (
+              ) : currentTab === "referrers" && hasReferrers ? (
                 <ReferrersTable value={referrersValue} />
-              ) : activeTab === "json" ? (
+              ) : currentTab === "json" ? (
                 <pre className="h-full overflow-auto rounded-lg bg-slate-900 p-4 font-mono text-xs leading-relaxed text-slate-100">
                   {JSON.stringify(record, null, 2)}
                 </pre>

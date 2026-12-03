@@ -29,13 +29,15 @@ const PanelModal = ({
   closeLabel = "Đóng",
   hideClose = false,
   bodyClassName = "",
+  drawer = false, // Figma M15: ngăn kéo bên phải, giữ danh sách phía sau trong tầm mắt
 }) => (
   <Dialog open={!!open} onClose={() => {}} className="relative z-[100]">
     <div className="fixed inset-0 bg-slate-900/50" aria-hidden="true" />
-    <div className="fixed inset-0 flex items-center justify-center p-4">
+    <div className={cx("fixed inset-0 flex", drawer ? "justify-end" : "items-center justify-center p-4")}>
       <DialogPanel
         className={cx(
-          "flex max-h-[90vh] w-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-800",
+          "flex w-full flex-col overflow-hidden border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-800",
+          drawer ? "h-full border-l" : "max-h-[90vh] rounded-xl border",
           SIZES[size] || SIZES.md
         )}
       >

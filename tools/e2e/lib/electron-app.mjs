@@ -95,6 +95,8 @@ export async function launchDesktopApp(o = {}) {
   app.process().stderr?.on('data', (d) => log.write(d));
   await waitFor(async () => !(await portFree(APP_PORT)), { timeout: 60000, label: 'server desktop :6789' });
   const page = await app.firstWindow();
+  // Cửa sổ hiện màn khởi động (data:) trước rồi mới chuyển sang app – chờ tới app thật (Figma M17)
+  await page.waitForURL(/^http:\/\/localhost:6789\//, { timeout: 30000 }).catch(() => {});
   await page.waitForLoadState('domcontentloaded');
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));

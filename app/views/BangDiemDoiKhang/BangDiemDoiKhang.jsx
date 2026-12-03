@@ -784,7 +784,10 @@ const BangDiemDoiKhang = () => {
       },
       onError: (error) => {
         console.error(" Socket initialization failed:", error);
-        showError(t("scoreboard.doikhang.socket_connection_error"));
+        // Figma C4: lỗi mất kết nối không tự tắt, có nút Kết nối lại
+        showError(t("scoreboard.doikhang.socket_connection_error"), {
+          action: { label: t("scoreboard.reconnect", "Kết nối lại"), onClick: () => initSocket(true) },
+        });
       },
       forceReConnection: forceReConnection,
       disconnectSocket: disconnectSocket,

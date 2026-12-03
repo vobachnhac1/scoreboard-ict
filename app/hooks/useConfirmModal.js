@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { message } from 'antd';
 
@@ -134,11 +134,36 @@ const useConfirmModal = () => {
    * @param {Object} options - Tùy chọn
    * @returns {Promise<void>}
    */
+  /**
+   * Figma C4: lỗi có thể kèm nút hành động (options.action = { label, onClick }).
+   * Có nút hành động thì thông báo không tự tắt (bản cũ: mọi lỗi tự tắt sau 5 giây, kể cả mất kết nối).
+   */
   const showError = (msg, options = {}) => {
     return new Promise((resolve) => {
+      const { action, key } = options;
+      const k = key || (action ? `err-${action.label}` : undefined);
       message.error({
-        content: msg,
-        duration: options.duration || 5,
+        key: k,
+        content: action
+          ? React.createElement(
+              'span',
+              { className: 'inline-flex flex-wrap items-center gap-2' },
+              React.createElement('span', null, msg),
+              React.createElement(
+                'button',
+                {
+                  type: 'button',
+                  className: 'rounded-md border border-current px-2 py-0.5 text-xs font-semibold',
+                  onClick: () => {
+                    message.destroy(k);
+                    action.onClick?.();
+                  },
+                },
+                action.label,
+              ),
+            )
+          : msg,
+        duration: options.duration ?? (action ? 0 : 5),
       });
       resolve();
     });

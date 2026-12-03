@@ -1272,7 +1272,7 @@
     "records_count": "{{count}} bản ghi",
     "overwrite_warning": "CẢNH BÁO: Dữ liệu hiện tại sẽ bị ghi đè. Hãy đảm bảo bạn đã sao lưu dữ liệu trước khi chấp nhận.",
     "accept_sync": "Chấp nhận đồng bộ",
-    "system_record_detail": "CHI TIẾT BẢN GHI HỆ THỐNG",
+    "system_record_detail": "Chi tiết bản ghi",
     "metadata": "THÔNG TIN META",
     "fields_detected": "trường dữ liệu được phát hiện",
     "items_selected": "{{count}} mục được chọn",

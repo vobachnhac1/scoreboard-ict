@@ -85,7 +85,8 @@ const DataSync = () => {
     handleOpenSession, handleCloseReview, handleDeleteSession, handleApplyStaging,
     handleUpdateMapping,
     handleOpenCleanupModal, handleTableDeleteToggle, handleDeleteTables,
-    modalProps, showAlert, showConfirm, showError, showSuccess
+    connectError, setConnectError, scanError,
+    modalProps, showAlert, showConfirm, showDanger, showError, showSuccess
   } = useDataSync();
 
   const navigate = useNavigate();
@@ -123,7 +124,18 @@ const DataSync = () => {
     const input = e.target;
     const file = input.files[0];
     if (!file) return;
-    const confirm = await showConfirm(t("data_sync.confirm_reset_app", "CẢNH BÁO: Ghi đè dữ liệu & Reset ứng dụng?"));
+    // Figma M9: hộp Nguy hiểm chuẩn, nói rõ hậu quả và cách giữ dữ liệu hiện tại
+    const confirm = await showDanger(
+      t("data_sync.restore_file_body", {
+        name: file.name,
+        defaultValue: "Dữ liệu giải đấu trên máy này sẽ được thay bằng dữ liệu trong tệp {{name}}. Bản quyền của máy được giữ nguyên. Phần mềm tự khởi động lại sau khi xong.",
+      }),
+      {
+        title: t("data_sync.restore_file_title", "Khôi phục từ tệp sao lưu?"),
+        note: t("data_sync.restore_file_note", "Muốn giữ dữ liệu hiện tại: bấm Sao lưu trên máy trước khi khôi phục."),
+        confirmText: t("data_sync.restore_file_ok", "Khôi phục"),
+      },
+    );
     if (!confirm) { input.value = null; return; }
     const formData = new FormData();
     formData.append("db_file", file);
@@ -526,6 +538,7 @@ const DataSync = () => {
           t={t}
           cloud={cloud}
           showConfirm={showConfirm}
+          showDanger={showDanger}
           showAlert={showAlert}
           showSuccess={showSuccess}
           showError={showError}
@@ -587,6 +600,9 @@ const DataSync = () => {
           handleScanNetwork={handleScanNetwork}
           handleConnectScanned={handleConnectScanned}
           showAlert={showAlert}
+          connectError={connectError}
+          setConnectError={setConnectError}
+          scanError={scanError}
         />
       </PanelModal>
 

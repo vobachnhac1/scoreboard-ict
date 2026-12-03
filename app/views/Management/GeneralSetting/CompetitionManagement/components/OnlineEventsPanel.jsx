@@ -39,6 +39,8 @@ export default function OnlineEventsPanel({ onImported, showError, showSuccess }
   const [busy, setBusy] = useState(null); // 'preview' | 'import' | 'file'
   const [preview, setPreview] = useState(null); // { source: 'server'|'file', data, fileText?, fileName? }
   const [expanded, setExpanded] = useState({});
+  // Figma S6b: kết quả nạp ở lại trên màn, danh sách bị bỏ qua không bị cắt (bản cũ: thông báo nổi tự tắt)
+  const [lastImport, setLastImport] = useState(null);
 
   const MODE_LABEL = {
     new: t("ui.online.mode_new", "Thêm mới"),
@@ -124,13 +126,9 @@ export default function OnlineEventsPanel({ onImported, showError, showSuccess }
       `${t("ui.online.imported", "Đã nạp gói")} v${data.packageVersion} – ${data.event?.name || ""}`,
       `${ACTION_LABEL.add}: ${tt.add || 0} · ${ACTION_LABEL.update}: ${tt.update || 0} · ${ACTION_LABEL.skip}: ${tt.skip || 0}`,
     ];
-    if (data.skipped?.length) {
-      lines.push(t("ui.online.skipped_list", "Bị bỏ qua vì đã thi:"));
-      data.skipped.slice(0, 10).forEach((s) => lines.push(`• ${s.divisionName} – ${t("ui.online.match", "trận/bài")} ${s.matchNo} (${s.status})`));
-      if (data.skipped.length > 10) lines.push(`… +${data.skipped.length - 10}`);
-    }
     if (data.ack && data.ack.ok === false) lines.push(t("ui.online.ack_failed", "Chưa báo được cho máy chủ (sẽ không ảnh hưởng dữ liệu trên máy)."));
     showSuccess(lines.join("\n"));
+    setLastImport(data);
   };
 
   const doImport = async () => {
@@ -179,6 +177,33 @@ export default function OnlineEventsPanel({ onImported, showError, showSuccess }
 
   return (
     <div className="flex flex-col gap-4">
+      {lastImport && (
+        <Card data-testid="online-import-result">
+          <SectionTitle
+            title={`${t("ui.online.imported", "Đã nạp gói")} v${lastImport.packageVersion} – ${lastImport.event?.name || ""}`}
+            description={`${ACTION_LABEL.add}: ${lastImport.totals?.add || 0} · ${ACTION_LABEL.update}: ${lastImport.totals?.update || 0} · ${ACTION_LABEL.skip}: ${lastImport.totals?.skip || 0}`}
+            actions={
+              <Btn size="sm" variant="ghost" onClick={() => setLastImport(null)}>
+                {t("common.close", "Đóng")}
+              </Btn>
+            }
+          />
+          {lastImport.skipped?.length ? (
+            <div className="mt-3">
+              <p className={cx("text-sm font-semibold", ui.text)}>
+                {t("ui.online.skipped_list", "Bị bỏ qua vì đã thi:")} {lastImport.skipped.length}
+              </p>
+              <ul className={cx("mt-1 max-h-48 overflow-auto text-sm", ui.muted)}>
+                {lastImport.skipped.map((s, i) => (
+                  <li key={i}>
+                    • {s.divisionName} – {t("ui.online.match", "trận/bài")} {s.matchNo} ({s.status})
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </Card>
+      )}
       {/* Danh sách giải từ máy chủ */}
       <Card>
         <SectionTitle

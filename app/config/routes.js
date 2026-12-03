@@ -76,7 +76,8 @@ const Routers = () => {
 
   const renderElement = (route) => {
     // Các trang không cần lock (Dashboard, hướng dẫn, giới thiệu, kích hoạt)
-    const publicRoutes = ['/', '/license-activation', '/user-guide', '/about-us'];
+    // Figma M11: Cập nhật phần mềm luôn mở được – cập nhật có thể là cách sửa lỗi kích hoạt
+    const publicRoutes = ['/', '/license-activation', '/user-guide', '/about-us', '/update-manager'];
 
     if (publicRoutes.includes(route.path)) {
       return route.element;

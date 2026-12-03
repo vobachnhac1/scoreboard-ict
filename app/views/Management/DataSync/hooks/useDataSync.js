@@ -19,7 +19,7 @@ export const useDataSync = () => {
   const socketState = useSelector((state) => state.socket);
 
   // --- Confirm/Alert Modal chung ---
-  const { modalProps, showAlert, showConfirm, showError, showSuccess, showWarning } = useConfirmModal();
+  const { modalProps, showAlert, showConfirm, showDanger, showError, showSuccess, showWarning } = useConfirmModal();
 
   // --- Tables & Sync ---
   const [availableTables, setAvailableTables] = useState([]);
@@ -64,6 +64,9 @@ export const useDataSync = () => {
   const [isScanning, setIsScanning] = useState(false);
   const [scannedServers, setScannedServers] = useState([]);
   const [scanDone, setScanDone] = useState(false);
+  // Figma S1a: lỗi kết nối nằm dưới ô nhập; quét lỗi có dòng riêng và nút Quét lại
+  const [connectError, setConnectError] = useState(null);
+  const [scanError, setScanError] = useState(null);
 
   // --- Staging ---
   const [stagingSessions, setStagingSessions] = useState([]);
@@ -383,15 +386,16 @@ export const useDataSync = () => {
   };
 
   const handleManualConnect = async () => {
+    setConnectError(null);
     if (!manualServerIP.trim()) {
-      showAlert(t("data_sync.enter_ip_or_hash_alert"), { title: t("data_sync.missing_info") });
+      setConnectError(t("data_sync.enter_ip_or_hash_alert"));
       return;
     }
     try {
       setLoading(true);
       const { ip: resolvedIP, port: resolvedPort, wasEncoded } = resolveIP(manualServerIP);
       if (!resolvedIP) {
-        showAlert(t("data_sync.invalid_address_alert"), { title: t("data_sync.invalid_address") });
+        setConnectError(t("data_sync.invalid_address_alert"));
         return;
       }
       const targetURL = `http://${resolvedIP}:${resolvedPort || 6789}`;
@@ -408,9 +412,9 @@ export const useDataSync = () => {
         showSuccess(t("data_sync.connect_success_msg", { label }), { title: t("data_sync.connect_success") });
       }
     } catch (error) {
-      if (error.code === "ECONNABORTED") showError(t("data_sync.connection_timeout_msg"), { title: t("data_sync.timeout") });
-      else if (error.code === "ERR_NETWORK") showError(t("data_sync.connection_error_msg"), { title: t("data_sync.network_error") });
-      else showError(t("data_sync.connect_error_fmt", { error: error.message }), { title: t("data_sync.connect_error") });
+      if (error.code === "ECONNABORTED") setConnectError(t("data_sync.connection_timeout_msg"));
+      else if (error.code === "ERR_NETWORK") setConnectError(t("data_sync.connection_error_msg"));
+      else setConnectError(t("data_sync.connect_error_fmt", { error: error.message }));
     } finally {
       setLoading(false);
     }
@@ -426,11 +430,14 @@ export const useDataSync = () => {
     setIsScanning(true);
     setScanDone(false);
     setScannedServers([]);
+    setScanError(null);
     try {
       const res = await axios.get(`${API}/scan-network`, { timeout: 60000 });
+      if (!res.data.success) setScanError(res.data.message || t("data_sync.scan_failed", "Không quét được mạng"));
       setScannedServers(res.data.success ? res.data.data.servers || [] : []);
-    } catch {
+    } catch (e) {
       setScannedServers([]);
+      setScanError(t("data_sync.scan_failed_fmt", { error: e.message, defaultValue: "Không quét được mạng: {{error}}" }));
     } finally {
       setIsScanning(false);
       setScanDone(true);
@@ -842,6 +849,22 @@ export const useDataSync = () => {
         // Server trả { inserted, updated, skipped, errors } (không có "applied")
         const r = res.data.data || {};
         const count = r.applied ?? (Number(r.inserted) || 0) + (Number(r.updated) || 0);
+        // Figma S1h: bắt buộc hiện lỗi máy chủ trả về (bản cũ luôn báo "Áp dụng thành công!")
+        const errs = Array.isArray(r.errors) ? r.errors : [];
+        if (errs.length) {
+          const lines = errs.slice(0, 20).map((x) => `• ${typeof x === "string" ? x : x?.message || x?.error || JSON.stringify(x)}`);
+          if (errs.length > 20) lines.push(`… ${errs.length - 20} lỗi khác`);
+          await showAlert(
+            t("data_sync.apply_partial_msg", {
+              count,
+              errors: lines.join("\n"),
+              defaultValue: "Đã áp dụng {{count}} mục. Các mục sau chưa áp dụng được:\n{{errors}}",
+            }),
+            { title: t("data_sync.apply_partial_title", "Áp dụng chưa trọn vẹn") },
+          );
+          await loadStagingSessions();
+          return;
+        }
         showSuccess(t("data_sync.apply_success_msg", { count }), { title: t("data_sync.apply_success") });
         await loadStagingSessions();
         handleCloseReview();
@@ -868,7 +891,21 @@ export const useDataSync = () => {
 
   const handleDeleteTables = async () => {
     if (selectedTablesToDelete.length === 0) { showAlert(t("data_sync.select_at_least_one_table_to_delete"), { title: t("data_sync.no_table_selected") }); return; }
-    const confirmed = await showConfirm(t("data_sync.confirm_delete_tables_msg", { count: selectedTablesToDelete.length }), { title: t("data_sync.confirm_delete_tables_title"), confirmText: t("common.delete"), cancelText: t("common.cancel") });
+    // Figma S2f: một hộp Nguy hiểm, liệt kê tên dễ hiểu thay cho tên bảng SQL
+    const labelOf = (name) => allDatabaseTables.find((x) => x.name === name)?.label || name;
+    const confirmed = await showDanger(
+      t("data_sync.cleanup_danger_body", {
+        count: selectedTablesToDelete.length,
+        list: selectedTablesToDelete.map((n) => `• ${labelOf(n)}`).join("\n"),
+        defaultValue: "Xoá toàn bộ dữ liệu của {{count}} mục sau trên máy này:\n{{list}}",
+      }),
+      {
+        title: t("data_sync.cleanup_danger_title", "Dọn dữ liệu?"),
+        note: t("data_sync.cleanup_danger_note", "Không khôi phục được. Muốn giữ lại: sao lưu trên máy trước khi dọn."),
+        confirmText: t("data_sync.cleanup_danger_ok", { count: selectedTablesToDelete.length, defaultValue: "Xoá {{count}} mục" }),
+        cancelText: t("common.cancel"),
+      },
+    );
     if (!confirmed) return;
     try {
       setLoadingCleanup(true);
@@ -971,7 +1008,8 @@ export const useDataSync = () => {
     // Redux
     configSystem, socketState,
     // Modal
-    modalProps, showAlert, showConfirm, showError, showSuccess, showWarning
+    connectError, setConnectError, scanError,
+    modalProps, showAlert, showConfirm, showDanger, showError, showSuccess, showWarning
   };
 };
 

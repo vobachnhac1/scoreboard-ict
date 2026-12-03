@@ -142,6 +142,7 @@ export const CenterControls = ({ primary, items = [] }) => {
             variant={it.variant || "default"}
             active={it.active}
             disabled={it.disabled}
+            title={it.disabled && it.disabledHint ? it.disabledHint : undefined}
             onClick={it.onClick}
             className="h-12"
           />

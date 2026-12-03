@@ -107,9 +107,6 @@ const DatabaseCleanupModal = ({
                         <td className={ui.td}>
                           <label htmlFor={table.isSyncable ? undefined : id} className={cx("block", !table.isSyncable && "cursor-pointer")}>
                             <span className={cx("font-semibold", ui.text)}>{table.label}</span>
-                            {table.label !== table.name && (
-                              <span className={cx("block font-mono text-xs", ui.muted)}>{table.name}</span>
-                            )}
                           </label>
                         </td>
                         <td className={cx(ui.td, "text-right")}>

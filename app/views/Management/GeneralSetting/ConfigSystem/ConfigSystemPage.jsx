@@ -8,6 +8,8 @@ import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import axios from 'axios';
 import { message } from 'antd';
+import useConfirmModal from '../../../../hooks/useConfirmModal';
+import ConfirmModal from '../../../../components/ConfirmModal';
 import { ArrowPathIcon, MagnifyingGlassIcon } from '@heroicons/react/24/outline';
 import { useAppDispatch, useAppSelector } from '../../../../config/redux/store';
 import { fetchConfigSystem, updateConfigSystem } from '../../../../config/redux/controller/configSystemSlice';
@@ -60,6 +62,7 @@ const NUMBER_RULES = {
 const valueKey = (v) => (v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
 export default function ConfigSystem() {
+  const { modalProps, showConfirm } = useConfirmModal();
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   // @ts-ignore
@@ -167,7 +170,8 @@ export default function ConfigSystem() {
         ...(typeof data?.allowedOptions === 'object' ? data.allowedOptions : {}),
       };
 
-  const lockText = t('ui.config.locked', 'Bị khoá theo gói license hiện tại');
+  // Figma M7: nói rõ gói cần thiết
+  const lockText = t('ui.config.locked_plan', 'Cần gói Nâng cao');
 
   /* ---------------- Định nghĩa trường ---------------- */
   const infoFields = getInfoFields(t);
@@ -296,8 +300,8 @@ export default function ConfigSystem() {
 
   const save = handleSubmit(onSubmit, onInvalid);
 
-  const handleReload = () => {
-    if (dirty && !window.confirm(t('ui.config.confirm_reload', 'Tải lại sẽ bỏ các thay đổi chưa lưu. Tiếp tục?'))) return;
+  const handleReload = async () => {
+    if (dirty && !(await showConfirm(t('ui.config.confirm_reload', 'Tải lại sẽ bỏ các thay đổi chưa lưu. Tiếp tục?')))) return;
     setSubmitError('');
     dispatch(fetchConfigSystem())
       .unwrap()
@@ -322,7 +326,7 @@ export default function ConfigSystem() {
       }
     } catch (error) {
       console.error(` Lỗi khi upload background ${screenKey}:`, error);
-      alert(`${t('config_system.error_upload_bg')}: ${error.response?.data?.message || error.message}`);
+      message.error(`${t('config_system.error_upload_bg')}: ${error.response?.data?.message || error.message}`);
     } finally {
       setUploadingBg(null);
     }
@@ -334,11 +338,11 @@ export default function ConfigSystem() {
     if (!file) return;
     const validTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp'];
     if (!validTypes.includes(file.type)) {
-      alert(t('config_system.error_image_format'));
+      message.error(t('config_system.error_image_format'));
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
-      alert(t('config_system.error_file_size'));
+      message.error(t('config_system.error_file_size'));
       return;
     }
     handleUploadBackgroundImage(screenKey, file);
@@ -393,6 +397,7 @@ export default function ConfigSystem() {
 
   return (
     <div>
+      <ConfirmModal {...modalProps} />
       <PageHeader
         title={t('ui.config.title', 'Cấu hình thi đấu')}
         subtitle={t('ui.config.subtitle', 'Thiết lập mặc định cho giải đấu, luật tính điểm và giao diện bảng điểm.')}

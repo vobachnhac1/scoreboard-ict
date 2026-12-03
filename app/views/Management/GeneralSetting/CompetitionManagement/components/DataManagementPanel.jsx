@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router-dom";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import {
   ArrowPathIcon,
+  ExclamationTriangleIcon,
   ArrowUpTrayIcon,
   EllipsisHorizontalIcon,
   ListBulletIcon,
@@ -63,6 +65,7 @@ export default function DataManagementPanel(props) {
     setDataTypeFilter,
     savedData,
     loadingData,
+    loadError,
     fetchSavedData,
     handleDelete,
     handleViewDetail,
@@ -70,7 +73,12 @@ export default function DataManagementPanel(props) {
     onOpenImport,
   } = props;
 
-  const [kindFilter, setKindFilter] = useState("all");
+  // Figma M1: thẻ bảng điểm ở Tổng quan mở đúng môn (?loai=DK | QUYEN | VONHAC)
+  const [params] = useSearchParams();
+  const [kindFilter, setKindFilter] = useState(() => {
+    const k = params.get("loai");
+    return ["DK", "QUYEN", "VONHAC"].includes(k) ? k : "all";
+  });
   const [query, setQuery] = useState("");
 
   // Gắn sẵn loại / nguồn / số dòng cho từng nội dung
@@ -224,6 +232,19 @@ export default function DataManagementPanel(props) {
             <ArrowPathIcon className="h-5 w-5 animate-spin" aria-hidden="true" />
             {t("competition_management.loading_data")}
           </div>
+        </Card>
+      ) : loadError ? (
+        <Card padded={false}>
+          <EmptyState
+            icon={ExclamationTriangleIcon}
+            title={t("ui.competition.load_error", "Không tải được danh sách nội dung")}
+            description={String(loadError)}
+            action={
+              <Btn icon={ArrowPathIcon} onClick={fetchSavedData}>
+                {t("common.retry", "Thử lại")}
+              </Btn>
+            }
+          />
         </Card>
       ) : items.length === 0 ? (
         <Card padded={false}>

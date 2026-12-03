@@ -283,8 +283,10 @@ export default function CompetitionManagement() {
 
 
   // Lấy danh sách dữ liệu đã lưu
+  const [loadError, setLoadError] = useState(null);
   const fetchSavedData = async () => {
     setLoadingData(true);
+    setLoadError(null);
     try {
       const response = await axios.get(
         "http://localhost:6789/api/competition-dk",
@@ -294,6 +296,8 @@ export default function CompetitionManagement() {
       }
     } catch (error) {
       console.error("Error fetching saved data:", error);
+      // Figma M2: báo lỗi tải kèm Thử lại (bản cũ: hiện "Chưa có dữ liệu")
+      setLoadError(error?.response?.data?.message || error.message || t("common.error", "Lỗi"));
     } finally {
       setLoadingData(false);
     }
@@ -399,6 +403,8 @@ export default function CompetitionManagement() {
         setReferees((prev) =>
           prev.map((r) => (r.id === ref.id ? { ...r, ...updatedFields } : r)),
         );
+        // Figma M3b: phản hồi khi lưu vai trò thành công
+        showSuccess(t("ui.competition.role_saved", "Đã lưu vai trò"));
       }
     } catch (error) {
       console.error("Error updating referee:", error);
@@ -497,7 +503,7 @@ export default function CompetitionManagement() {
       subtitle: t("competition_management.referee_list_desc"),
     },
     bracket: {
-      label: t("ui.competition.auto_bracket", "Tạo sơ đồ tự động"),
+      label: t("ui.competition.auto_bracket", "Bốc thăm"),
       subtitle: t("bracket_merge.step_1_desc"),
     },
     import: {
@@ -526,7 +532,7 @@ export default function CompetitionManagement() {
                 {t("ui.online.title", "Giải trực tuyến")}
               </Btn>
               <Btn icon={RectangleGroupIcon} onClick={() => setView("bracket")}>
-                {t("ui.competition.auto_bracket", "Tạo sơ đồ tự động")}
+                {t("ui.competition.auto_bracket", "Bốc thăm")}
               </Btn>
               <Btn variant="primary" icon={ArrowUpTrayIcon} onClick={() => setView("import")}>
                 {t("ui.competition.import_excel", "Nhập từ Excel")}
@@ -549,7 +555,7 @@ export default function CompetitionManagement() {
 
       {view === "list" && (
         <DataManagementPanel
-          {...{ viewMode, setViewMode, dataTypeFilter, setDataTypeFilter, savedData, loadingData, fetchSavedData, handleDelete, handleViewDetail }}
+          {...{ viewMode, setViewMode, dataTypeFilter, setDataTypeFilter, savedData, loadingData, loadError, fetchSavedData, handleDelete, handleViewDetail }}
           refereeCount={refSearch ? null : referees.length}
           onOpenImport={() => setView("import")}
         />

@@ -36,7 +36,7 @@ const Banner = ({ tone = "amber", children, action }) => (
 );
 
 /** Sao lưu đám mây: dung lượng, sao lưu ngay, danh sách bản sao lưu, khôi phục */
-const CloudBackupSection = ({ t, cloud, showConfirm, showAlert, showSuccess, showError, onOpenLicense }) => {
+const CloudBackupSection = ({ t, cloud, showConfirm, showDanger, showAlert, showSuccess, showError, onOpenLicense }) => {
   const { status, backups, quota, loading, listError, busy, latest, refresh, backupNow, restore } = cloud;
 
   const quotaBytes = quota?.quotaBytes || status?.quota?.quotaBytes || 314572800;
@@ -55,13 +55,14 @@ const CloudBackupSection = ({ t, cloud, showConfirm, showAlert, showSuccess, sho
   };
 
   const handleRestore = async (b) => {
-    const ok = await showConfirm(
-      t("ui.cloud.restore_confirm", {
+    // Figma S2c: hộp Nguy hiểm chuẩn; dòng phụ nói rõ phần mềm tự sao lưu trước
+    const ok = await (showDanger || showConfirm)(
+      t("ui.cloud.restore_danger_body", {
         date: fmtDateTime(b.createdAt),
-        defaultValue:
-          "Khôi phục bản sao lưu lúc {{date}}? Dữ liệu giải đấu hiện tại sẽ được thay thế. Phần mềm sẽ tự sao lưu dữ liệu hiện tại lên đám mây trước khi khôi phục. Thông tin bản quyền được giữ nguyên.",
+        defaultValue: "Dữ liệu giải đấu trên máy này sẽ được thay thế bằng bản sao lưu lúc {{date}}. Thông tin bản quyền được giữ nguyên.",
       }),
       {
+        note: t("ui.cloud.restore_danger_note", { defaultValue: "Phần mềm tự sao lưu dữ liệu hiện tại lên đám mây trước khi khôi phục." }),
         title: t("ui.cloud.restore_title", { defaultValue: "Khôi phục dữ liệu" }),
         confirmText: t("ui.cloud.restore", { defaultValue: "Khôi phục" }),
       }

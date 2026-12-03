@@ -59,7 +59,7 @@ export default function ManagementConnectionSocket() {
   const [pendingSeat, setPendingSeat] = useState({}); // { socket_id: seat }
 
   // Modal hook
-  const { modalProps, showConfirm, showAlert, showError, showSuccess } =
+  const { modalProps, showConfirm, showDanger, showAlert, showError, showSuccess } =
     useConfirmModal();
 
   // Khởi tạo socket khi component mount
@@ -434,7 +434,8 @@ export default function ManagementConnectionSocket() {
   const handleRecreateConnection = async () => {
     // Cảnh báo rõ: khởi động lại kết nối của bảng điểm làm máy chủ ngắt TOÀN BỘ giám định trong phòng
     const judgeCount = clientDevices.filter((d) => d.status === "active").length;
-    const confirmReconnect = await showConfirm(
+    // Figma M8: hộp Nguy hiểm vì mọi máy phải duyệt lại
+    const confirmReconnect = await showDanger(
       t("ui.connect.confirm_restart_judges", {
         count: judgeCount,
         defaultValue:
@@ -828,9 +829,7 @@ export default function ManagementConnectionSocket() {
                               <Btn size="xs" onClick={() => openAction(Constants.ACTION_UPDATE, row)}>
                                 {t("ui.connect.move_seat", { defaultValue: "Đổi vị trí" })}
                               </Btn>
-                              <Btn size="xs" onClick={() => openAction(Constants.ACTION_CONNECT_MSG, row)}>
-                                {t("ui.connect.send_msg", { defaultValue: "Gửi tin" })}
-                              </Btn>
+                              {/* Figma M8: bỏ "Gửi tin" cho tới khi gửi tin tới giám định làm xong (S7a) – bản cũ là nút giả */}
                               <Btn
                                 size="xs"
                                 variant="danger-outline"

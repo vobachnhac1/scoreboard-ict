@@ -14,6 +14,9 @@ import {
   ArrowPathIcon,
 } from '@heroicons/react/24/outline';
 import axios from 'axios';
+import { message } from 'antd';
+import useConfirmModal from '../../../../hooks/useConfirmModal';
+import ConfirmModal from '../../../../components/ConfirmModal';
 import { cx, ui, Btn, IconBtn, EmptyState } from '../../../../components/ui';
 import { SettingSection } from './parts';
 
@@ -25,6 +28,7 @@ const NO_IMAGE =
 const logoSrc = (url = '') => (url.startsWith('http') ? url : `${SERVER}${url.startsWith('/') ? url : '/' + url}`);
 
 export default function LogoSection({ t, title, hidden }) {
+  const { modalProps, showDanger } = useConfirmModal();
   const [logos, setLogos] = useState([]);
   const [logoInput, setLogoInput] = useState('');
   const [editingIndex, setEditingIndex] = useState(null);
@@ -56,11 +60,11 @@ export default function LogoSection({ t, title, hidden }) {
     if (file) {
       const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml'];
       if (!allowedTypes.includes(file.type)) {
-        alert(t('config_system.error_image_type'));
+        message.error(t('config_system.error_image_type'));
         return;
       }
       if (file.size > 5 * 1024 * 1024) {
-        alert(t('config_system.error_file_size'));
+        message.error(t('config_system.error_file_size'));
         return;
       }
       setSelectedFile(file);
@@ -71,7 +75,7 @@ export default function LogoSection({ t, title, hidden }) {
     try {
       if (uploadMode === 'url') {
         if (!logoInput.trim()) {
-          alert(t('config_system.error_enter_url'));
+          message.error(t('config_system.error_enter_url'));
           return;
         }
         const response = await axios.post(API, { url: logoInput, position: logos.length });
@@ -81,7 +85,7 @@ export default function LogoSection({ t, title, hidden }) {
         }
       } else {
         if (!selectedFile) {
-          alert(t('config_system.error_select_file'));
+          message.error(t('config_system.error_select_file'));
           return;
         }
         const formData = new FormData();
@@ -98,7 +102,7 @@ export default function LogoSection({ t, title, hidden }) {
       }
     } catch (error) {
       console.error(t('config_system.error_add_logo'), error);
-      alert(error.response?.data?.message || t('config_system.error_add_logo'));
+      message.error(error.response?.data?.message || t('config_system.error_add_logo'));
     }
   };
 
@@ -112,12 +116,13 @@ export default function LogoSection({ t, title, hidden }) {
       }
     } catch (error) {
       console.error(t('config_system.error_update_logo'), error);
-      alert(t('config_system.error_update_logo'));
+      message.error(t('config_system.error_update_logo'));
     }
   };
 
   const handleDeleteLogo = async (id) => {
-    if (!confirm(t('config_system.confirm_delete_logo'))) return;
+    // Figma M7: hộp xác nhận chung thay cho confirm() của trình duyệt
+    if (!(await showDanger(t('config_system.confirm_delete_logo'), { confirmText: t('common.delete', 'Xoá') }))) return;
     try {
       const response = await axios.delete(`${API}/${id}`);
       if (response.data.success) {
@@ -125,7 +130,7 @@ export default function LogoSection({ t, title, hidden }) {
       }
     } catch (error) {
       console.error(t('config_system.error_delete_logo'), error);
-      alert(t('config_system.error_delete_logo'));
+      message.error(t('config_system.error_delete_logo'));
     }
   };
 
@@ -141,11 +146,13 @@ export default function LogoSection({ t, title, hidden }) {
     } catch (error) {
       console.error(' Lỗi khi sắp xếp logos:', error);
       await fetchLogos();
-      alert(t('config_system.error_reorder_logo') + ': ' + (error.response?.data?.message || error.message));
+      message.error(t('config_system.error_reorder_logo') + ': ' + (error.response?.data?.message || error.message));
     }
   };
 
   return (
+    <>
+    <ConfirmModal {...modalProps} />
     <SettingSection
       id="logo"
       title={title}
@@ -324,5 +331,6 @@ export default function LogoSection({ t, title, hidden }) {
         </div>
       )}
     </SettingSection>
+    </>
   );
 }

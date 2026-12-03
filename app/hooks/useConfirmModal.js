@@ -57,6 +57,34 @@ const useConfirmModal = () => {
   };
 
   /**
+   * Hộp Nguy hiểm chuẩn (Figma D18): dùng cho xoá, ghi đè, huỷ kích hoạt, khởi động lại kết nối.
+   * Nói rõ hậu quả trong `message`, dòng phụ (vd. "Phần mềm tự sao lưu trước") trong options.note.
+   * @returns {Promise<boolean>}
+   */
+  const showDanger = (message, options = {}) => {
+    return new Promise((resolve) => {
+      setModalState({
+        isOpen: true,
+        title: options.title || t('common.confirm'),
+        message,
+        note: options.note,
+        type: 'danger',
+        confirmText: options.confirmText || t('common.ok'),
+        cancelText: options.cancelText || t('common.cancel'),
+        showCancel: true,
+        onConfirm: () => {
+          closeModal();
+          resolve(true);
+        },
+        onCancel: () => {
+          closeModal();
+          resolve(false);
+        }
+      });
+    });
+  };
+
+  /**
    * Hiển thị modal alert
    * @param {string} message - Nội dung thông báo
    * @param {Object} options - Tùy chọn
@@ -136,6 +164,7 @@ const useConfirmModal = () => {
   return {
     modalProps: modalState,
     showConfirm,
+    showDanger,
     showAlert,
     showWarning,
     showError,

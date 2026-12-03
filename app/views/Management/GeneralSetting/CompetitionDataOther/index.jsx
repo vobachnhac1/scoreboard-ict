@@ -721,6 +721,7 @@ export default function CompetitionDataOther() {
           onSave={handleSaveReferrers}
           configSystem={configSystem}
           formatType={formatType}
+          itemCount={rows.length}
         />
       )}
 

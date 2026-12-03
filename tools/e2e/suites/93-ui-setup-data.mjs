@@ -415,7 +415,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
       return { sheetName: n, matches: bracket.generateKnockoutMatches(ath, bracket.DEFAULT_BYE_POSITION), weight: bracket.sheetWeight(n, ath) };
     }));
     await openCM(p);
-    await btn(p, 'Tạo sơ đồ tự động').click();
+    await btn(p, 'Bốc thăm', { exact: true }).click(); // Figma M2: bản cũ "Tạo sơ đồ tự động"
     await p.locator('#bm-file').setInputFiles(file);
     await btn(p, 'Xác Nhận & Xem Trước Bracket').waitFor({ timeout: 15000 });
     const step2 = await p.locator('main').innerText();
@@ -550,7 +550,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
       await row.waitFor({ timeout: 15000 });
       await row.getByRole('button', { name: 'Thao tác khác' }).click();
       await p.getByRole('menuitem', { name: 'Xóa' }).click();
-      await p.getByText('XÓA VĨNH VIỄN').waitFor({ timeout: 10000 });
+      await p.getByText('Xoá lượt thi này?').waitFor({ timeout: 10000 }); // Figma M6: bản cũ "XÓA VĨNH VIỄN"
       await clearToasts(p);
       await btn(p, 'Xác nhận xóa').click();
       await toast(p, 'Xóa thành công!');
@@ -904,22 +904,24 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
   ui({
     id: 'SYN-M-03', area: '70-sync', title: 'Máy đích tắt / sai IP / khác mạng', kind: 'error', priority: 'P1',
     steps: ['Kết nối tới IP không tồn tại (10.255.255.1)', 'Kết nối tới IP:cổng không có máy nào chạy', 'Nhập địa chỉ sai định dạng', 'Kết nối đúng máy C rồi tắt máy C → Gửi toàn bộ dữ liệu', 'Quét mạng'],
-    expected: 'IP không tồn tại: báo "Kết nối timeout!" trong ≤ 10 giây; cổng không có máy: báo "Không thể kết nối!"; địa chỉ sai: báo "Địa chỉ không hợp lệ"; máy đích tắt: báo lỗi đồng bộ, nút trở lại bình thường; quét mạng xong (≤ 90 giây) báo kết quả, không treo',
+    expected: 'IP không tồn tại: báo hết thời gian chờ dưới ô nhập trong ≤ 10 giây; cổng không có máy: báo "Không kết nối được máy kia"; địa chỉ sai: báo "Địa chỉ chưa đúng"; máy đích tắt: báo lỗi đồng bộ, nút trở lại bình thường; quét mạng xong (≤ 90 giây) báo kết quả, không treo',
   }, async (c, a) => {
     const p = a.page;
     await openSync(p);
     let t0 = await connectTo(p, '10.255.255.1');
-    await toast(p, 'Kết nối timeout!', { timeout: 15000 });
+    // Figma S1a: lỗi kết nối hiện ngay dưới ô nhập (bản cũ: thông báo nổi)
+    const fieldErr = (re, timeout) => p.locator('[role="alert"]', { hasText: re }).first().waitFor({ timeout });
+    // IP không định tuyến được: tuỳ mạng là hết thời gian chờ hoặc lỗi mạng ngay
+    await fieldErr(/thời gian chờ|Không kết nối được máy kia/, 15000);
     c.check(Date.now() - t0 <= 10000, `Báo timeout sau ${Date.now() - t0} ms`);
     c.eq(await p.getByRole('button', { name: 'Kết nối', exact: true }).isEnabled(), true, 'Nút Kết nối không trở lại');
     await p.locator('#sync-target-ip').fill(`127.0.0.1:${await deadPort()}`);
     await clearToasts(p);
     await p.getByRole('button', { name: 'Kết nối', exact: true }).click();
-    await toast(p, 'Không thể kết nối!', { timeout: 10000 });
+    await fieldErr(/Không kết nối được máy kia/, 10000);
     await p.locator('#sync-target-ip').fill('abc.def');
     await p.getByRole('button', { name: 'Kết nối', exact: true }).click();
-    await openDialog(p, 'Địa chỉ không hợp lệ');
-    await p.locator('[role="dialog"]').getByRole('button', { name: 'OK', exact: true }).last().click();
+    await fieldErr(/Địa chỉ chưa đúng/, 5000);
     await p.keyboard.press('Escape');
     // Máy đích tắt giữa chừng
     const C = await startMachine({ name: 'ui-c', port: 6852 });

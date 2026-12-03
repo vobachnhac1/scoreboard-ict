@@ -33,9 +33,18 @@ export default function LicenseActivationForm({ id = "license-key", onSuccess, o
   const dispatch = useDispatch();
   const { activating, activationError, revoked } = useSelector((state) => state.license);
   const [licenseKey, setLicenseKey] = useState("");
+  // Figma S3a: kiểm tra ký tự ngay khi gõ (mã chỉ gồm chữ, số và dấu gạch ngang)
+  const formatError = licenseKey.trim() && !/^[A-Za-z0-9-]+$/.test(licenseKey.trim())
+    ? t("license_activation.format_error", "Mã chỉ gồm chữ, số và dấu gạch ngang, không có dấu cách")
+    : null;
+  // Tách "(Mã lỗi: N)" khỏi câu chính – mã lỗi để ở dòng phụ cho bộ phận hỗ trợ
+  const rawError = activationError ? (typeof activationError === "string" ? activationError : String(activationError?.error || activationError)) : "";
+  const codeMatch = rawError.match(/\s*\((Mã lỗi:\s*[^)]+)\)\s*$/);
+  const errorMain = codeMatch ? rawError.slice(0, codeMatch.index).trim() : rawError;
+  const errorCode = codeMatch ? codeMatch[1] : null;
 
   const handleActivate = async () => {
-    if (!licenseKey.trim()) return;
+    if (!licenseKey.trim() || formatError) return;
     dispatch(clearErrors());
     const result = await dispatch(activateLicense(licenseKey));
     if (result.type === "license/activate/fulfilled") {
@@ -60,11 +69,12 @@ export default function LicenseActivationForm({ id = "license-key", onSuccess, o
       )}
       {activationError && !revoked && (
         <Notice tone="danger" icon={XCircleIcon}>
-          {typeof activationError === "string" ? activationError : String(activationError?.error || activationError)}
+          <span>{errorMain}</span>
+          {errorCode ? <span className="mt-1 block text-xs opacity-75">{errorCode}</span> : null}
         </Notice>
       )}
 
-      <Field label={t("license_activation.enter_license_code")} htmlFor={id}>
+      <Field label={t("license_activation.enter_license_code")} htmlFor={id} error={formatError}>
         <div className="flex flex-col gap-2 sm:flex-row">
           <div className="relative flex-1">
             <KeyIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
@@ -76,13 +86,14 @@ export default function LicenseActivationForm({ id = "license-key", onSuccess, o
               autoFocus={autoFocus}
               value={licenseKey}
               onChange={(e) => setLicenseKey(e.target.value)}
+              aria-invalid={formatError ? true : undefined}
               placeholder={t("dashboard.enter_activation_code_placeholder")}
               className={cx(ui.input, "h-10 pl-9 font-mono")}
               disabled={busy}
             />
           </div>
           <div className="flex gap-2">
-            <Btn type="submit" variant="primary" size="lg" className="h-10 min-w-[128px]" loading={activating} disabled={busy || !licenseKey.trim()}>
+            <Btn type="submit" variant="primary" size="lg" className="h-10 min-w-[128px]" loading={activating} disabled={busy || !licenseKey.trim() || !!formatError}>
               {activating ? t("license_activation.activating") : t("license_activation.activate")}
             </Btn>
             {onCancel && (

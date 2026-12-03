@@ -21,6 +21,9 @@ const NetworkConnection = ({
   handleScanNetwork,
   handleConnectScanned,
   showAlert,
+  connectError,
+  setConnectError,
+  scanError,
 }) => {
   const { t } = useTranslation();
   const machineCode = IpMasker?.mask(localIP, "hash", null, "sync")?.display;
@@ -59,24 +62,28 @@ const NetworkConnection = ({
 
       {/* Nhập mã / IP */}
       <form
-        className="flex flex-wrap items-end gap-2"
+        className="flex flex-wrap items-start gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           if (!loading && manualServerIP.trim()) handleManualConnect();
         }}
       >
-        <Field label={t("data_sync.enter_hash_or_ip")} htmlFor="sync-target-ip" className="min-w-[240px] flex-1">
+        <Field label={t("data_sync.enter_hash_or_ip")} htmlFor="sync-target-ip" className="min-w-[240px] flex-1" error={connectError}>
           <input
             id="sync-target-ip"
             type="text"
             value={manualServerIP}
-            onChange={(e) => setManualServerIP(e.target.value)}
+            onChange={(e) => {
+              setManualServerIP(e.target.value);
+              setConnectError?.(null);
+            }}
+            aria-invalid={connectError ? true : undefined}
             placeholder={t("data_sync.paste_hash_or_ip_placeholder")}
             disabled={loading}
             className={ui.input}
           />
         </Field>
-        <Btn type="submit" variant="primary" loading={loading} disabled={!manualServerIP.trim()}>
+        <Btn type="submit" variant="primary" className="mt-6" loading={loading} disabled={!manualServerIP.trim()}>
           {loading ? t("data_sync.connecting") : t("ui.sync.connect", { defaultValue: "Kết nối" })}
         </Btn>
       </form>
@@ -91,7 +98,14 @@ const NetworkConnection = ({
             {isScanning ? t("data_sync.scanning") : t("data_sync.scan_network")}
           </Btn>
         </div>
-        {!scanDone && !isScanning ? null : scannedServers.length === 0 ? (
+        {scanError && !isScanning ? (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300" data-testid="sync-scan-error">
+            <span>{scanError}</span>
+            <Btn size="sm" icon={ArrowPathIcon} onClick={handleScanNetwork}>
+              {t("data_sync.rescan", "Quét lại")}
+            </Btn>
+          </div>
+        ) : !scanDone && !isScanning ? null : scannedServers.length === 0 ? (
           <div className="rounded-lg border border-dashed border-slate-300 dark:border-slate-600">
             <EmptyState
               icon={ComputerDesktopIcon}

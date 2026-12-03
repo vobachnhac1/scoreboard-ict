@@ -15,6 +15,7 @@ import {
 } from '@heroicons/react/24/outline';
 import Sidebar from './Sidebar';
 import TopBar from './TopBar';
+import PageErrorBoundary from '../ErrorBoundary/PageErrorBoundary';
 import { usePackageAccess, PACKAGE_TIERS } from '../FeatureLock';
 
 const COLLAPSE_KEY = 'ui.sidebarCollapsed';
@@ -120,7 +121,9 @@ const AdminLayout = ({ children, title }) => {
       <Sidebar groups={groups} collapsed={collapsed} onToggle={toggle} />
       <div className={`flex h-screen flex-col overflow-hidden transition-[margin] duration-200 ${collapsed ? 'ml-[72px]' : 'ml-[232px]'}`}>
         <TopBar title={pageTitle} />
-        <main className="flex-1 overflow-auto p-5">{children}</main>
+        <main className="flex-1 overflow-auto p-5">
+          <PageErrorBoundary resetKey={location.pathname}>{children}</PageErrorBoundary>
+        </main>
       </div>
     </div>
   );

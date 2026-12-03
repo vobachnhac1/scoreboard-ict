@@ -1,4 +1,10 @@
 const { app, globalShortcut, BrowserWindow, ipcMain, dialog, Menu, shell } = require('electron');
+
+// Figma M19: trạng thái việc đang dở do bảng điểm báo lên
+let closeGuard = null;
+let allowQuit = false;
+ipcMain.on('app:close-guard', (_e, info) => { closeGuard = info && info.active ? info : null; });
+app.on('before-quit', () => { allowQuit = true; });
 // const { default: installExtension, REACT_DEVELOPER_TOOLS } = require('electron-devtools-assembler');
 const { fork } = require('child_process');
 const { autoUpdater } = require('electron-updater');
@@ -384,6 +390,27 @@ if (!gotTheLock) {
     //     event.preventDefault();
     //   }
     // });
+    // Figma M19: đóng cửa sổ (nút X / Alt F4) khi bảng điểm đang đếm giờ → hỏi lại, nút an toàn "Ở lại" là mặc định.
+    // Thoát bằng app.quit() (menu, e2e) đặt allowQuit trước nên không bị hỏi.
+    mainWindow.on('close', (e) => {
+      if (allowQuit || !closeGuard || !closeGuard.active) return;
+      e.preventDefault();
+      const choice = dialog.showMessageBoxSync(mainWindow, {
+        type: 'warning',
+        buttons: ['Ở lại', 'Thoát'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+        title: 'DigiSports',
+        message: closeGuard.title || 'Đang có trận chưa kết thúc. Thoát phần mềm?',
+        detail: closeGuard.detail || 'Trận tạm dừng ở thao tác cuối cùng; mở lại phần mềm để thi đấu tiếp.',
+      });
+      if (choice === 1) {
+        allowQuit = true;
+        mainWindow.close();
+      }
+    });
+
     // Emitted when the window is closed.
     mainWindow.on('closed', function () {
       // Dereference the window object, usually you would store windows

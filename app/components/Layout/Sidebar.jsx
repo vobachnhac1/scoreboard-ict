@@ -58,6 +58,7 @@ const Sidebar = ({ groups, collapsed = false, onToggle }) => {
                   <li key={item.href}>
                     <Link
                       to={item.locked ? '/license-activation' : item.href}
+                      state={item.locked ? { lockedFrom: item.name } : undefined}
                       title={collapsed ? item.name : item.locked ? item.lockLabel : undefined}
                       aria-current={active ? 'page' : undefined}
                       className={cx(

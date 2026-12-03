@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowPathIcon, ArrowUpTrayIcon, MagnifyingGlassIcon, PlusIcon, TrashIcon, UserGroupIcon } from "@heroicons/react/24/outline";
 import { Btn, Card, EmptyState, SectionTitle, cx, ui } from "../../../../../components/ui";
@@ -25,6 +25,8 @@ const RoleToggle = ({ active, onClick, title, children, className = "" }) => (
 );
 
 export default function RefereeManagementPanel(props) {
+  const searchTimer = useRef(null);
+  useEffect(() => () => clearTimeout(searchTimer.current), []);
   const { t } = useTranslation();
   const {
     referees,
@@ -65,8 +67,11 @@ export default function RefereeManagementPanel(props) {
                 className={cx(ui.input, "pl-9")}
                 value={refSearch}
                 onChange={(e) => {
-                  setRefSearch(e.target.value);
-                  fetchReferees(e.target.value);
+                  const v = e.target.value;
+                  setRefSearch(v);
+                  // Figma M3b: chờ 300 ms sau khi ngừng gõ mới tìm (bản cũ gọi API mỗi phím)
+                  clearTimeout(searchTimer.current);
+                  searchTimer.current = setTimeout(() => fetchReferees(v), 300);
                 }}
               />
             </div>

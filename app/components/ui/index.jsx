@@ -249,7 +249,7 @@ export const Field = ({ label, htmlFor, hint, error, required, children, classNa
     )}
     {children}
     {error ? (
-      <span className="text-xs font-medium text-red-600 dark:text-red-400">{error}</span>
+      <span role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">{error}</span>
     ) : hint ? (
       <span className={cx('text-xs', ui.muted)}>{hint}</span>
     ) : null}

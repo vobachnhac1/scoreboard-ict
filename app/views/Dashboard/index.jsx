@@ -9,16 +9,15 @@ import {
   ComputerDesktopIcon,
   LockClosedIcon,
   MusicalNoteIcon,
-  ShieldCheckIcon,
   ShieldExclamationIcon,
   SparklesIcon,
   BoltIcon,
 } from "@heroicons/react/24/outline";
 import { usePackageAccess, PACKAGE_TIERS } from "../../components/FeatureLock";
-import { Card, Pill, SectionTitle, cx, ui } from "../../components/ui";
+import { Card, Kbd, Pill, SectionTitle, cx, ui } from "../../components/ui";
 import { SUPPORT_PHONE, SUPPORT_PHONE_TEL } from "../../common/contact";
 import LicenseActivationForm, { Notice } from "../LicenseActivation/LicenseActivationForm";
-import { fmtDate, tierLabel } from "../LicenseActivation/licenseUtils";
+import { tierLabel } from "../LicenseActivation/licenseUtils";
 
 const COMPETITION_PATH = "/management/general-setting/competition-management";
 
@@ -34,7 +33,7 @@ export default function Dashboard() {
   const [successMsg, setSuccessMsg] = useState(false);
   const successTimer = useRef(null);
 
-  const { valid, revoked, daysRemaining, expirationDate, packageName } = useSelector((state) => state.license);
+  const { valid, revoked } = useSelector((state) => state.license);
   const isActivated = valid && !revoked;
 
   useEffect(() => () => clearTimeout(successTimer.current), []);
@@ -55,6 +54,7 @@ export default function Dashboard() {
       tone: "text-red-600 bg-red-50 dark:text-red-300 dark:bg-red-950/50",
       requiredTier: PACKAGE_TIERS.BASIC,
       featureKey: "/bang-diem/doi-khang",
+      to: `${COMPETITION_PATH}?loai=DK`,
     },
     {
       key: "quyen",
@@ -64,6 +64,7 @@ export default function Dashboard() {
       tone: "text-amber-700 bg-amber-50 dark:text-amber-300 dark:bg-amber-950/50",
       requiredTier: PACKAGE_TIERS.BASIC,
       featureKey: "/bang-diem/quyen",
+      to: `${COMPETITION_PATH}?loai=QUYEN`,
     },
     {
       key: "vonhac",
@@ -73,6 +74,7 @@ export default function Dashboard() {
       tone: "text-violet-700 bg-violet-50 dark:text-violet-300 dark:bg-violet-950/50",
       requiredTier: PACKAGE_TIERS.ADVANCED,
       featureKey: "/bang-diem/vo-nhac",
+      to: `${COMPETITION_PATH}?loai=VONHAC`,
     },
     {
       key: "secondary",
@@ -82,6 +84,8 @@ export default function Dashboard() {
       tone: "text-emerald-700 bg-emerald-50 dark:text-emerald-300 dark:bg-emerald-950/50",
       requiredTier: PACKAGE_TIERS.ADVANCED,
       featureKey: "/secondary-display",
+      // Figma M1: màn hình phụ mở bằng F2 trong bảng điểm – thẻ chỉ hướng dẫn, không giả làm nút mở
+      to: null,
     },
   ];
 
@@ -129,26 +133,8 @@ export default function Dashboard() {
         </Notice>
       )}
 
-      {isActivated ? (
-        <div className={cx(ui.card, "flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-sm")}>
-          <span className="inline-flex items-center gap-2 font-semibold text-emerald-700 dark:text-emerald-300">
-            <ShieldCheckIcon className="h-5 w-5" aria-hidden="true" />
-            {t("dashboard.system_activated")}
-          </span>
-          <span className={ui.muted}>
-            {t("dashboard.package")}: <b className={ui.text}>{packageName || "—"}</b>
-          </span>
-          {expirationDate && (
-            <span className={ui.muted}>
-              {t("dashboard.expired_on")}: <b className={ui.text}>{fmtDate(expirationDate)}</b> {t("dashboard.days_remaining_info", { days: daysRemaining })}
-            </span>
-          )}
-          <Link to="/license-activation" className="ml-auto inline-flex items-center gap-1 font-semibold text-blue-600 hover:underline dark:text-blue-400">
-            {t("ui.dashboard.manage_license", "Quản lý license")}
-            <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
-          </Link>
-        </div>
-      ) : (
+      {/* Figma M1: bỏ dải "Hệ thống đã kích hoạt" – thanh trên đã hiện gói đang dùng */}
+      {!isActivated && (
         <Card padded={false} className="p-5" aria-labelledby="dash-activate">
           <div className="mb-4 flex items-start gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-600 dark:bg-red-950 dark:text-red-300">
@@ -186,11 +172,17 @@ export default function Dashboard() {
               ? t("ui.dashboard.need_activation", "Cần kích hoạt")
               : `${t("dashboard.package")} ${tierLabel(t, l.requiredTier)}`;
             const Icon = l.icon;
+            const infoOnly = !locked && !l.to;
+            const Tag = infoOnly ? "div" : "button";
             return (
-              <button
+              <Tag
                 key={l.key}
-                type="button"
-                onClick={() => navigate(locked ? "/license-activation" : COMPETITION_PATH)}
+                {...(infoOnly
+                  ? {}
+                  : {
+                      type: "button",
+                      onClick: () => navigate(locked ? "/license-activation" : l.to, locked ? { state: { lockedFrom: l.title } } : undefined),
+                    })}
                 className={cx(
                   ui.card,
                   "group flex flex-col gap-2 p-4 text-left transition-colors hover:border-blue-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50 dark:hover:border-blue-500"
@@ -209,15 +201,21 @@ export default function Dashboard() {
                 </span>
                 <b className={cx("text-base", locked ? ui.muted : ui.text)}>{l.title}</b>
                 <span className={cx("text-sm", ui.muted)}>{l.desc}</span>
-                <span className="mt-auto inline-flex items-center gap-1 text-sm font-semibold text-blue-600 dark:text-blue-400">
-                  {locked
-                    ? !isActivated
-                      ? t("ui.dashboard.go_activate", "Kích hoạt")
-                      : t("ui.dashboard.see_plans", "Xem gói")
-                    : t("ui.dashboard.choose_match", "Chọn trận")}
-                  <ArrowRightIcon className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-                </span>
-              </button>
+                {infoOnly ? (
+                  <span className={cx("mt-auto inline-flex items-center gap-1.5 text-sm", ui.muted)}>
+                    {t("ui.dashboard.secondary_hint", "Trong bảng điểm bấm")} <Kbd>F2</Kbd>
+                  </span>
+                ) : (
+                  <span className="mt-auto inline-flex items-center gap-1 text-sm font-semibold text-blue-600 dark:text-blue-400">
+                    {locked
+                      ? !isActivated
+                        ? t("ui.dashboard.go_activate", "Kích hoạt")
+                        : t("ui.dashboard.see_plans", "Xem gói")
+                      : t("ui.dashboard.choose_match", "Chọn trận")}
+                    <ArrowRightIcon className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                  </span>
+                )}
+              </Tag>
             );
           })}
         </div>

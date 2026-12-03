@@ -149,7 +149,8 @@ export default function CompetitionDataDetail() {
 
   const getActionsByStatus = (status) => {
     switch (status) {
-      case "FIN": return [Constants.ACTION_UPDATE, Constants.ACTION_MATCH_HISTORY, Constants.ACTION_MATCH_REPORT];
+      // Figma M5: Nhật ký nằm trong menu ⋯ của trận đã xong
+      case "FIN": return [Constants.ACTION_UPDATE, Constants.ACTION_MATCH_HISTORY, Constants.ACTION_MATCH_LOGS, Constants.ACTION_MATCH_REPORT];
       case "IN": return [Constants.ACTION_MATCH_START, Constants.ACTION_MATCH_HISTORY];
       case "WAI": return [Constants.ACTION_MATCH_START, Constants.ACTION_UPDATE, Constants.ACTION_DELETE];
       default: return [Constants.ACTION_UPDATE, Constants.ACTION_DELETE];
@@ -549,7 +550,7 @@ export default function CompetitionDataDetail() {
       )}
 
       {activeTab === "referrers" && (
-        <RefereeAllocationSection availableReferees={availableReferees} initialReferrers={sheetData?.referrers || []} onSave={handleSaveReferrers} configSystem={configSystem} />
+        <RefereeAllocationSection itemCount={rows.length} availableReferees={availableReferees} initialReferrers={sheetData?.referrers || []} onSave={handleSaveReferrers} configSystem={configSystem} />
       )}
 
       {activeTab === "results" && (

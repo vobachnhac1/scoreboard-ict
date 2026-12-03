@@ -9,6 +9,7 @@ export default function CreateRoomForm({ onSubmit, onClose, existingRoom }) {
   const [roomId, setRoomId] = useState("");
   const [uuidDesktop, setUuidDesktop] = useState("");
   const [qrCodeUrl, setQrCodeUrl] = useState("");
+  const [formError, setFormError] = useState(null);
   const [qrFailed, setQrFailed] = useState(false);
   const [serverUrl, setServerUrl] = useState("http://localhost:6789");
 
@@ -56,10 +57,12 @@ export default function CreateRoomForm({ onSubmit, onClose, existingRoom }) {
   const handleSubmit = (e) => {
     e.preventDefault();
 
+    // Figma S7c: báo lỗi ngay trên form (bản cũ: alert() của trình duyệt)
     if (!roomId || !uuidDesktop) {
-      alert(t("ui.connect.room_fill_required", { defaultValue: "Vui lòng nhập đầy đủ thông tin" }));
+      setFormError(t("ui.connect.room_fill_required", { defaultValue: "Vui lòng nhập đầy đủ thông tin" }));
       return;
     }
+    setFormError(null);
 
     const roomData = {
       room_id: roomId,
@@ -89,14 +92,25 @@ export default function CreateRoomForm({ onSubmit, onClose, existingRoom }) {
           >
             <input id="room-id" readOnly type="text" value={roomId} className={cx(ui.input, "font-mono text-base font-semibold tracking-wider")} />
           </Field>
-          <Field
-            label={t("ui.connect.admin_code", { defaultValue: "Mã máy quản trị" })}
-            htmlFor="uuid-desktop"
-            required
-            hint={t("ui.connect.admin_code_hint", { defaultValue: "Định danh duy nhất cho máy điều khiển" })}
-          >
-            <input id="uuid-desktop" readOnly type="text" value={uuidDesktop} className={cx(ui.input, "font-mono text-base font-semibold tracking-wider")} />
-          </Field>
+          {/* Figma S7c: trường kỹ thuật để ở Nâng cao */}
+          <details className="rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-700">
+            <summary className={cx("cursor-pointer text-sm font-semibold", ui.text)}>
+              {t("ui.connect.advanced", { defaultValue: "Nâng cao" })}
+            </summary>
+            <Field
+              className="mt-3"
+              label={t("ui.connect.admin_code", { defaultValue: "Mã máy quản trị" })}
+              htmlFor="uuid-desktop"
+              hint={t("ui.connect.admin_code_hint", { defaultValue: "Định danh duy nhất cho máy điều khiển" })}
+            >
+              <input id="uuid-desktop" readOnly type="text" value={uuidDesktop} className={cx(ui.input, "font-mono text-base font-semibold tracking-wider")} />
+            </Field>
+          </details>
+          {formError ? (
+            <p role="alert" className="text-sm font-medium text-red-600 dark:text-red-400">
+              {formError}
+            </p>
+          ) : null}
           <p className={cx("rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-900/40", ui.muted)}>
             {t("ui.connect.manual_hint", {
               defaultValue: "Dùng các mã này để cấu hình thủ công nếu thiết bị di động không quét được mã QR.",

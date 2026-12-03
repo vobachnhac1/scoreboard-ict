@@ -1,8 +1,6 @@
 import React, { useEffect } from "react";
 import { useSelector } from "react-redux";
-import { useNavigate } from "react-router-dom";
-import { message } from "antd";
-import { useTranslation } from "react-i18next";
+import { useLocation, useNavigate } from "react-router-dom";
 
 /**
  * FeatureLock Component
@@ -60,62 +58,111 @@ export const usePackageAccess = () => {
   };
 };
 
+// Tên màn để nói rõ đang bị khoá cái gì (Figma M1b, C2)
+const FEATURE_LABELS = [
+  ["/bang-diem/doi-khang", "Bảng điểm Đối kháng"],
+  ["/bang-diem/quyen", "Bảng điểm Quyền"],
+  ["/bang-diem/vo-nhac", "Bảng điểm Võ nhạc"],
+  ["/management/data-sync", "Đồng bộ & sao lưu"],
+  ["/management/connect", "Kết nối giám định"],
+  ["/management/general-setting/config-system", "Cấu hình thi đấu"],
+  ["/management/general-setting/competition-management", "Giải & nội dung"],
+  ["/management/competition-data", "Dữ liệu thi đấu"],
+  ["/secondary-display", "Màn hình phụ"],
+];
+export const featureLabel = (path = "") =>
+  (FEATURE_LABELS.find(([p]) => path === p || path.startsWith(p)) || [null, "tính năng này"])[1];
+
+const TIER_NAMES = { 1: "Cơ bản", 2: "Nâng cao", 3: "Doanh nghiệp" };
+
+/** Figma C2: màn chặn khi gói chưa đủ hoặc tính năng bị tắt – nói lý do, gói hiện tại, cách nâng; chỉ rời khi bấm */
+function LockedScreen({ label, requiredTier, packageName, disabledByServer }) {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "Escape") navigate("/");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [navigate]);
+  const need = TIER_NAMES[requiredTier];
+  return (
+    <div className="flex min-h-[60vh] items-center justify-center p-6" data-testid="feature-locked">
+      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+        <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+          {disabledByServer ? `${label} đã bị tắt cho bản quyền này` : `${label} cần gói ${need || "cao hơn"}`}
+        </h1>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+          {disabledByServer
+            ? "Nhà cung cấp đã tắt tính năng này trong cấu hình bản quyền của máy. Các phần khác vẫn dùng bình thường."
+            : "Máy này đang dùng gói thấp hơn nên chưa mở được tính năng này. Các phần khác vẫn dùng bình thường."}
+        </p>
+        <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
+          <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-900/40">
+            <dt className="text-xs text-slate-500 dark:text-slate-400">Gói hiện tại</dt>
+            <dd className="mt-1 font-semibold text-slate-900 dark:text-slate-100">{packageName || "—"}</dd>
+          </div>
+          {!disabledByServer && need ? (
+            <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-900/40">
+              <dt className="text-xs text-slate-500 dark:text-slate-400">Cần cho {label}</dt>
+              <dd className="mt-1 font-semibold text-slate-900 dark:text-slate-100">{need} trở lên</dd>
+            </div>
+          ) : null}
+        </dl>
+        <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">
+          Nâng gói: liên hệ ban tổ chức hoặc nhà cung cấp, rồi vào License & gói để nhập bản quyền mới.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => navigate("/")}
+            className="h-9 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+          >
+            Về Tổng quan
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate("/license-activation", { state: { lockedFrom: label, requiredTier } })}
+            className="h-9 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700"
+          >
+            Xem bản quyền
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function FeatureLock({ children, feature = null, requiredTier = null }) {
   const navigate = useNavigate();
-  const { t } = useTranslation();
+  const location = useLocation();
   const { valid, features, requireActivation, packageName } = useSelector(
     (state) => state.license,
   );
+  const label = featureLabel(location.pathname);
 
   useEffect(() => {
-    // Nếu license không hợp lệ -> redirect đến trang Dashboard để kích hoạt
+    // Figma M1b: chưa kích hoạt → mở License & gói kèm lý do (bản cũ: đá về Tổng quan không báo gì)
     if (!valid || requireActivation) {
-      console.log(" License invalid. Redirecting to Dashboard...");
-      navigate("/");
-      return;
+      navigate("/license-activation", { replace: true, state: { lockedFrom: label } });
     }
+  }, [valid, requireActivation, label, navigate]);
 
-    // 1. Nếu module bị Server CẤM trực tiếp
-    if (feature && features?.module_overrides?.[feature] === false) {
-      console.log(` Feature "${feature}" is explicitly locked by online server. Redirecting...`);
-      navigate("/");
-      return;
-    }
-
-    // 2. Nếu server CHƯA cấm, ta check Tier thông thường
-    // NHƯNG nếu server MỞ KHÓA cụ thể `module_overrides[feature] === true`, ta bỏ qua check Tier
-    const isExplicitlyUnlocked = feature && features?.module_overrides?.[feature] === true;
-
-    if (!isExplicitlyUnlocked && requiredTier && getPackageTier(packageName) < requiredTier) {
-      console.log(` Requires tier ${requiredTier} but current is ${getPackageTier(packageName)}. Redirecting to Dashboard...`);
-      message.warning({
-        content: t("feature_lock.upgrade_required", "Vui lòng nâng cấp gói cước để sử dụng tính năng này!"),
-        duration: 3
-      });
-      navigate("/");
-      return;
-    }
-  }, [valid, requireActivation, feature, features, requiredTier, packageName, navigate, t]);
-
-  // Nếu license không hợp lệ -> không render gì
   if (!valid || requireActivation) {
     return null;
   }
 
-  // Nếu server cấm trực tiếp quyền này
+  // Máy chủ tắt hẳn tính năng này
   if (feature && features?.module_overrides?.[feature] === false) {
-    return null;
+    return <LockedScreen label={label} packageName={packageName} disabledByServer />;
   }
 
-  // Nếu server MỞ đặc cách
+  // Máy chủ mở đặc cách thì bỏ qua kiểm tra gói
   const isExplicitlyUnlocked = feature && features?.module_overrides?.[feature] === true;
-
-  // Nếu không đạt yêu cầu gói mà không được mởi khoá đặc cách -> không render gì
   if (!isExplicitlyUnlocked && requiredTier && getPackageTier(packageName) < requiredTier) {
-    return null;
+    return <LockedScreen label={label} requiredTier={requiredTier} packageName={packageName} />;
   }
 
-  // License hợp lệ và feature được bật -> render children
   return <>{children}</>;
 }
 

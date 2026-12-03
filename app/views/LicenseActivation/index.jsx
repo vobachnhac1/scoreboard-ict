@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   ArrowPathIcon,
@@ -63,6 +63,9 @@ export default function LicenseActivation() {
   const [portalLoading, setPortalLoading] = useState(false);
   const [portalError, setPortalError] = useState(null);
   const [rechecking, setRechecking] = useState(false);
+  const location = useLocation();
+  const lockedFrom = location.state?.lockedFrom || null;
+  const lockedPath = null; // về Tổng quan; mục bị khoá mở được từ thanh bên sau khi kích hoạt
   const loadCloud = useCallback(() => {
     cloudApi.status().then(setCloud).catch(() => setCloud(null));
   }, []);
@@ -120,11 +123,10 @@ export default function LicenseActivation() {
     setShowActivationForm(!valid || revoked);
   }, [valid, revoked]);
 
+  // Figma S3b: không tự chuyển trang – người dùng đọc xong rồi tự bấm "Về Tổng quan"
   const handleActivated = () => {
     setShowSuccess(true);
     setShowActivationForm(false);
-    // Tự động chuyển về trang chủ sau 2 giây
-    timers.current.push(setTimeout(() => navigate("/"), 2000));
   };
 
   const handleChangeKey = () => {
@@ -148,7 +150,7 @@ export default function LicenseActivation() {
     } else {
       setRevokeMsg({ success: false, text: result.payload || t("dashboard.revoke_error_default") });
     }
-    timers.current.push(setTimeout(() => setRevokeMsg(null), 5000));
+    // Figma S3d: kết quả ở lại trên màn (bản cũ tự mất sau 5 giây)
   };
 
   const currentTier = isActivated ? getPackageTier(packageName) : null;
@@ -157,6 +159,12 @@ export default function LicenseActivation() {
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-4">
+      {/* Figma M1b / M10: đến từ mục bị khoá → nói rõ vì sao */}
+      {lockedFrom && !isActivated && !showSuccess && (
+        <Notice tone="warning" icon={ExclamationTriangleIcon} title={t("ui.license.locked_from", { name: lockedFrom, defaultValue: "Cần kích hoạt để dùng {{name}}" })}>
+          {t("ui.license.locked_from_desc", "Nhập mã bản quyền bên dưới. Mục này mở ngay sau khi kích hoạt xong.")}
+        </Notice>
+      )}
       {revokeMsg && (
         <Notice tone={revokeMsg.success ? "success" : "danger"} icon={revokeMsg.success ? CheckCircleIcon : XCircleIcon}>
           {String(revokeMsg.text)}
@@ -186,7 +194,18 @@ export default function LicenseActivation() {
       )}
       {showSuccess && (
         <Notice tone="success" icon={CheckCircleIcon} title={t("license_activation.activation_success")}>
-          {t("license_activation.loading")}
+          <p>
+            {t("ui.license.activated_desc", {
+              plan: packageName || "",
+              date: expirationDate ? fmtDate(expirationDate) : "—",
+              defaultValue: "Đã kích hoạt gói {{plan}}. Bản quyền có hiệu lực đến {{date}} trên máy này.",
+            })}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Btn size="sm" variant="primary" onClick={() => navigate(lockedPath || "/")} data-testid="license-go-home">
+              {t("ui.license.go_home", "Về Tổng quan")}
+            </Btn>
+          </div>
         </Notice>
       )}
 
@@ -241,7 +260,7 @@ export default function LicenseActivation() {
           )}
 
           <div className="mt-4 flex flex-wrap gap-2">
-            <Btn variant="primary" onClick={() => navigate("/about-us")}>
+            <Btn variant="primary" onClick={() => navigate("/about-us")} title={t("ui.license.renew_hint", { phone: SUPPORT_PHONE, defaultValue: "Liên hệ nhà cung cấp hoặc gọi {{phone}} để gia hạn, nâng gói" })}>
               {t("ui.license.renew", "Gia hạn / nâng gói")}
             </Btn>
             <Btn icon={KeyIcon} onClick={handleChangeKey} disabled={showActivationForm}>

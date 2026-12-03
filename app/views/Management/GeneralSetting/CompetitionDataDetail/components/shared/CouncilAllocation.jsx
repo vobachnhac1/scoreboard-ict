@@ -18,6 +18,7 @@ export default function CouncilAllocation({
   subtitle,
   seatHint, // (idx) => string | null : mô tả phụ cho GĐ idx (vd. Võ nhạc)
   refereeFilter, // (ref, role) => bool : ai được chọn cho GĐ role
+  scopeText, // Figma M5b: "Áp dụng cho N trận của nội dung này"
 }) {
   const { t } = useTranslation();
 
@@ -165,6 +166,7 @@ export default function CouncilAllocation({
           {t("ui.matches.alloc.use_default", "Dùng hội đồng mặc định")}
         </Btn>
         <span className="flex-1" />
+        {scopeText ? <span className={cx("text-xs", ui.muted)} data-testid="alloc-scope">{scopeText}</span> : null}
         <Btn variant="primary" onClick={save}>
           {t("ui.matches.alloc.save", "Lưu phân bổ")}
         </Btn>

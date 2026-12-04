@@ -345,6 +345,7 @@ export function LinkWebDialog({ onClose, onLinked }) {
   const [eventId, setEventId] = useState("");
   const [map, setMap] = useState({});
   const [mode, setMode] = useState("existing");
+  const [newName, setNewName] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -357,6 +358,8 @@ export function LinkWebDialog({ onClose, onLinked }) {
         const d = r.data?.data;
         setOpt(d);
         if (d?.event_id) setEventId(d.event_id);
+        if (d?.default_name) setNewName((v) => v || d.default_name);
+        if (d && !d.events?.length && d.create_supported) setMode("create");
         setMap(Object.fromEntries((d?.matches || []).map((m) => [m.dk_id, m.division_id || ""])));
       })
       .catch((e) => setError(msgOf(e)))
@@ -375,7 +378,8 @@ export function LinkWebDialog({ onClose, onLinked }) {
     setBusy(true);
     setError(null);
     try {
-      const r = await axios.post(`${API}/web/link`, { event_id: eventId, map }, { timeout: 180000 });
+      const body = mode === "create" ? { mode: "create", name: newName.trim() } : { event_id: eventId, map };
+      const r = await axios.post(`${API}/web/link`, body, { timeout: 180000 });
       onLinked?.(r.data?.data);
     } catch (e) {
       setError(msgOf(e));
@@ -383,7 +387,8 @@ export function LinkWebDialog({ onClose, onLinked }) {
       setBusy(false);
     }
   };
-  useEnter(submit, mode === "existing" && !!eventId && chosenCount > 0 && !busy);
+  const canSubmit = !busy && (mode === "create" ? newName.trim().length >= 3 : !!eventId && chosenCount > 0);
+  useEnter(submit, canSubmit);
 
   const Choice = ({ value, title, sub, disabled }) => (
     <label className={cx("flex items-start gap-3 rounded-lg border px-3 py-2.5", disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer", mode === value ? "border-blue-600 ring-2 ring-blue-100 dark:ring-blue-900" : "border-slate-200 dark:border-slate-700")}>
@@ -410,7 +415,7 @@ export function LinkWebDialog({ onClose, onLinked }) {
       footer={
         <>
           <Btn variant="secondary" onClick={onClose}>{t("common.cancel", "Huỷ")} <Kbd className="ml-1">Esc</Kbd></Btn>
-          <Btn variant="primary" onClick={submit} loading={busy} disabled={mode !== "existing" || !eventId || !chosenCount}>{t("ui.web.link_btn", "Gắn và đưa kết quả lên")} <Kbd className="ml-1">Enter</Kbd></Btn>
+          <Btn variant="primary" onClick={submit} loading={busy} disabled={!canSubmit}>{mode === "create" ? t("ui.web.create_btn", "Tạo giải và đưa kết quả lên") : t("ui.web.link_btn", "Gắn và đưa kết quả lên")} <Kbd className="ml-1">Enter</Kbd></Btn>
         </>
       }
     >
@@ -438,7 +443,14 @@ export function LinkWebDialog({ onClose, onLinked }) {
                 ? t("ui.web.create_sub", "{{contents}} nội dung, {{athletes}} VĐV, {{units}} đơn vị và kết quả hiện có", opt.counts)
                 : t("ui.web.create_na", "{{contents}} nội dung, {{athletes}} VĐV, {{units}} đơn vị · máy chủ chưa hỗ trợ tạo giải từ máy – tạo giải trên cổng khách hàng rồi gắn vào", opt.counts)}
             />
-            {eventId && matches.length ? (
+            {mode === "create" ? (
+              <div className="flex flex-col gap-1">
+                <label htmlFor="web-new-name" className={cx("text-sm font-medium", ui.text)}>{t("ui.web.new_name", "Tên giải trên web")}</label>
+                <input id="web-new-name" className={ui.input} value={newName} maxLength={200} onChange={(e) => setNewName(e.target.value)} />
+                <p className={cx("text-xs", ui.muted)}>{t("ui.web.create_note", "Mỗi nội dung trên máy thành một nội dung trên web; giải không mở đăng ký. Trang kết quả công khai ngay sau khi gửi.")}</p>
+              </div>
+            ) : null}
+            {mode === "existing" && eventId && matches.length ? (
               <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-900/40">
                 <div className={cx("mb-1 text-sm font-medium", ui.text)}>{t("ui.web.by_name", "Ghép nội dung theo tên")}</div>
                 <Row label={t("ui.web.auto", "Khớp tự động")} value={`${auto} / ${matches.length}`} />

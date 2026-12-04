@@ -750,4 +750,79 @@ export default defineSuite({ id: 'online-event', area: '86-registration', title:
     const mine = need(await pt('get', `/portal/events/${P.ev.id}/devices`), 'devices').items.find((x) => x.deviceId === P.m.deviceId);
     c.eq(mine.packageVersion, me.packageVersion, 'Cổng ghi nhận bản mới');
   });
+  // ───────────── Nhóm sân N13 / N10: gắn giải từ Excel với web, đưa kết quả lên web ─────────────
+  t.test({
+    id: 'ONL-25', title: 'N13: thiết bị liệt kê nội dung giải (chỉ đọc) → máy ghép nội dung theo tên → gắn vào giải có sẵn',
+    kind: 'happy', priority: 'P1',
+    steps: ['GET /client/v1/events/:id/divisions (token thiết bị)', 'Máy: GET /api/court/web/link-options?event_id=', 'POST /api/court/web/link { event_id, map }'],
+    expected: 'Danh sách nội dung không có dữ liệu VĐV; nội dung đã nạp trên máy tự khớp theo tên; online_link ghi đúng nội dung',
+  }, async (c) => {
+    if (!P.dkIds) return 'skip';
+    const lo = await P.m.api.get(`/court/web/link-options?event_id=${P.ev.id}`);
+    c.eq(lo.status, 200, 'link-options ' + JSON.stringify(lo.body).slice(0, 200));
+    const d = lo.body.data;
+    c.check(d.create_supported, 'create_supported');
+    const divIds = d.divisions.map((x) => x.id).sort();
+    c.eq(JSON.stringify(divIds), JSON.stringify([P.dk1.id, P.dk2.id, P.sol.id, P.dol.id].sort()), 'Nội dung của giải');
+    c.check(!/entryId|athlete|birth|data/.test(JSON.stringify(d.divisions)), 'Danh sách nội dung lộ dữ liệu VĐV');
+    const auto = Object.fromEntries(d.matches.filter((m) => m.auto).map((m) => [m.dk_id, m.division_id]));
+    c.eq(auto[P.dkIds[P.dk1.id]], P.dk1.id, 'Tự khớp DK Nam');
+    c.eq(auto[P.dkIds[P.sol.id]], P.sol.id, 'Tự khớp Song luyện');
+    const r = await P.m.api.post('/court/web/link', { event_id: P.ev.id, map: { [P.dkIds[P.dk1.id]]: P.dk1.id }, upload: false });
+    c.eq(r.status, 200, 'link ' + JSON.stringify(r.body).slice(0, 200));
+    c.eq(r.body.data.linked, 1, 'Số nội dung gắn');
+    const row = sqlite(P.m.dbPath, "SELECT online_event_id || '|' || online_division_id AS v FROM online_link WHERE competition_dk_id = ?", [P.dkIds[P.dk1.id]])?.v;
+    c.eq(row, `${P.ev.id}|${P.dk1.id}`, 'online_link');
+  });
+
+  t.test({
+    id: 'ONL-26', title: 'N13 + N10: giải chạy từ Excel → tạo giải mới trên web từ dữ liệu máy → kết quả hiện ở trang công khai',
+    kind: 'happy', priority: 'P0',
+    steps: [
+      'Máy: nhập nội dung DK từ Excel (không qua cổng), trận 1 đỏ thắng',
+      'POST /api/court/web/link { mode: "create", name, dk_ids } → backend POST /client/v1/events/from-device',
+      'Máy tự gửi bản sao lưu kết quả; GET /public/events/:slug/results',
+    ],
+    expected: 'Giải mới RUNNING (không mở đăng ký) thuộc khách hàng; nội dung khoá; kết quả trận 1 FIN, đỏ thắng, đúng tên VĐV; máy ghi online_link',
+  }, async (c) => {
+    if (!P.m) return 'skip';
+    const sheet = `DK-Excel ${S.tag}`;
+    const header = ['DK', 'Hạng Cân', 'Loại Trận', 'VĐV Giáp Đỏ', 'Tên CLB Đỏ', 'Quốc kỳ Đỏ', 'VĐV Giáp Xanh', 'Tên CLB Xanh', 'Quốc kỳ Xanh', 'CẤP BẬC'];
+    const ins = need(await P.m.api.post('/competition-dk', { sheet_name: sheet, file_name: 'excel-e2e.xlsx', data: [header, [1, '48kg - Nam', 'CK', `Lê Excel ${S.tag}`, 'CLB Excel', 'vietnam', `Trần Excel ${S.tag}`, 'CLB Sheet', 'vietnam', '']] }), 'Nhập nội dung');
+    const dkId = Number(ins.data?.id ?? ins.data?.lastInsertRowid ?? ins.data);
+    c.check(dkId > 0, 'id nội dung ' + JSON.stringify(ins).slice(0, 120));
+    need(await P.m.api.put('/court/split', { assignments: [{ competition_dk_id: dkId, match_no: 1, court: null }] }), 'Tạo trận');
+    const m1 = (await matchesOf(P.m, dkId)).find((m) => String(m.match_no) === '1');
+    need(await P.m.api.put(`/competition-match/${m1.id}/winner`, { winner: 'red' }), 'winner');
+    const before = (await P.m.api.get('/cloud/events/result-backup')).body.data.lastBackupId;
+    const r = await P.m.api.post('/court/web/link', { mode: 'create', name: `Giải Excel E2E ${S.tag}`, dk_ids: [dkId] });
+    c.eq(r.status, 200, 'link create ' + JSON.stringify(r.body).slice(0, 300));
+    const ev = r.body.data.event;
+    c.eq(r.body.data.linked, 1, 'Số nội dung gắn');
+    c.check(!r.body.data.upload_error, 'Gửi kết quả lỗi: ' + r.body.data.upload_error);
+    c.check(ev?.slug, 'slug giải mới');
+    const mine = need(await pt('get', '/portal/events'), 'DS giải');
+    const list = Array.isArray(mine) ? mine : mine.items || [];
+    const got = list.find((x) => x.id === ev.id);
+    c.eq(got?.status, 'RUNNING', 'Trạng thái giải mới');
+    const divs = need(await pt('get', `/portal/events/${ev.id}/divisions`), 'Nội dung').items;
+    c.eq(divs.length, 1, 'Số nội dung trên web');
+    c.eq(divs[0].name, `Excel ${S.tag}`, 'Tên nội dung (bỏ tiền tố DK-)');
+    c.eq(divs[0].status, 'LOCKED', 'Nội dung khoá');
+    const link = sqlite(P.m.dbPath, 'SELECT online_division_id AS v FROM online_link WHERE competition_dk_id = ?', [dkId])?.v;
+    c.eq(link, divs[0].id, 'online_link');
+    c.check(r.body.data.upload?.last?.backup_id && r.body.data.upload.last.backup_id !== before, 'Chưa tạo bản sao lưu mới');
+    const res = await waitFor(async () => {
+      const x = await be.get(`/public/events/${ev.slug}/results`);
+      const div = x.body?.divisions?.find((d) => d.id === divs[0].id);
+      const fin = div?.results?.find((y) => y.matchNo === 1);
+      return fin?.status === 'FIN' ? fin : null;
+    }, { timeout: 60000, interval: 1000, label: 'kết quả công khai giải Excel' });
+    c.eq(res.winner, 'red', 'winner');
+    c.eq(res.redName, `Lê Excel ${S.tag}`, 'Tên VĐV đỏ');
+    c.eq(res.redUnit, 'CLB Excel', 'Đơn vị VĐV đỏ');
+    const st = (await P.m.api.get('/court/web/status')).body.data;
+    c.eq(st.event?.id, ev.id, 'N10: giải đang gắn');
+    c.check(st.last?.count >= 1, 'N10: số kết quả đã lên web');
+  });
 });

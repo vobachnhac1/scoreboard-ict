@@ -9,7 +9,7 @@ const matchDb = require('../common/db_competition_match');
  *
  * N13 – Giải nhập từ Excel chưa có online_link: chọn giải có sẵn trong tài khoản, máy ghép nội dung theo tên,
  * liệt kê nội dung chưa khớp để ghép tay hoặc bỏ qua, ghi online_link rồi gửi kết quả.
- * "Tạo giải mới trên web từ dữ liệu máy" cần API backend riêng (chưa có) – trả `create_supported: false`.
+ * Hoặc tạo giải mới trên web từ dữ liệu máy (POST /client/v1/events/from-device – nội dung; kết quả lên qua bản sao lưu).
  */
 const raw = () => matchDb.db.getRawDB();
 let group = null;
@@ -86,7 +86,7 @@ const publicUrl = (slug) => {
 const status = async () => {
   const ids = linkedDkIds();
   const linked = ids.length > 0;
-  const eventId = linked ? raw().prepare('SELECT online_event_id FROM online_link LIMIT 1').get()?.online_event_id : null;
+  const eventId = linked ? raw().prepare('SELECT online_event_id FROM online_link ORDER BY imported_at DESC, id DESC LIMIT 1').get()?.online_event_id : null;
   const meta = linked ? await eventMeta(eventId) : null;
   const courts = progress(linked ? ids : null);
   const syncSt = sync.status();
@@ -142,8 +142,8 @@ const fetchDivisions = async (eventId) => {
   const api = lazy.api();
   try {
     const r = await api.request('GET', `/events/${encodeURIComponent(eventId)}/divisions`, { timeout: 15000 });
-    const arr = Array.isArray(r) ? r : r?.divisions || r?.data || [];
-    if (arr.length) return arr.map((d) => ({ id: String(d.id), name: d.name, kind: d.kind || 'DK', sheetName: d.sheetName || null }));
+    const arr = Array.isArray(r) ? r : r?.items || r?.divisions || r?.data || [];
+    if (arr.length || Array.isArray(r?.items)) return arr.map((d) => ({ id: String(d.id), name: d.name, kind: d.kind || 'DK', sheetName: d.sheetName || null }));
   } catch (e) {
     if (e?.status && e.status !== 404) throw e;
   }
@@ -158,7 +158,7 @@ const localContents = () => raw().prepare('SELECT id, sheet_name FROM competitio
 
 /** N13 – giải trong tài khoản + (khi chọn giải) nội dung ghép theo tên */
 const linkOptions = async ({ event_id: eventId } = {}) => {
-  const list = await lazy.api().request('GET', '/events', { timeout: 15000 });
+  const list = await lazy.api().request('GET', '/events?include=finished', { timeout: 15000 });
   const events = (Array.isArray(list) ? list : list?.events || list?.data || [])
     .map((e) => ({ id: String(e.id), name: e.name, slug: e.slug || null, startsAt: e.startsAt || null, endsAt: e.endsAt || null }));
   const local = localContents();
@@ -176,7 +176,7 @@ const linkOptions = async ({ event_id: eventId } = {}) => {
       return u.size;
     })(),
   };
-  const out = { events, local, counts, create_supported: false };
+  const out = { events, local, counts, create_supported: true, default_name: defaultName() };
   const chosen = eventId || (events.length === 1 ? events[0].id : null);
   if (!chosen) return out;
   const divisions = await fetchDivisions(chosen);
@@ -190,26 +190,89 @@ const linkOptions = async ({ event_id: eventId } = {}) => {
   return { ...out, event_id: chosen, divisions, matches, matched: matches.filter((m) => m.division_id).length };
 };
 
-/** N13 – ghi online_link theo bảng ghép, rồi gửi kết quả */
-const link = async ({ event_id: eventId, map, upload: doUpload = true }) => {
+const defaultName = () => {
+  try {
+    const g = group.readGroup();
+    if (g?.name) return g.name;
+    const row = raw().prepare("SELECT value FROM config_values WHERE key = 'system' AND child_key = 'ten_giai_dau' ORDER BY id DESC").get();
+    return (row && row.value) || '';
+  } catch { return ''; }
+};
+
+/** Loại nội dung trên web theo tiền tố sheet (HC = danh sách chưa bốc thăm của đối kháng) */
+const webKind = (sheet) => {
+  const k = kindOf(sheet);
+  return k === 'HC' ? 'DK' : ['DK', 'DOL', 'SOL', 'DAL', 'TUV', 'VON'].includes(k) ? k : 'DK';
+};
+const displayName = (sheet) => String(sheet || '').replace(/^[A-Za-z]{2,3}\s*[-_]\s*/, '').trim() || String(sheet || '');
+
+/** Sân chiếm nhiều trận nhất của nội dung → số sân 1..n trên web */
+const courtNoOf = (dkId) => {
+  const courts = court.getCourts() || [];
+  if (courts.length < 2) return null;
+  const r = raw().prepare('SELECT court, COUNT(*) AS n FROM competition_match WHERE competition_dk_id = ? AND court IS NOT NULL GROUP BY court ORDER BY n DESC LIMIT 1').get(dkId);
+  const i = r ? courts.indexOf(r.court) : -1;
+  return i >= 0 ? i + 1 : null;
+};
+
+const writeLinks = (eventId, pairs) => {
+  lazy.online();
+  const db = raw();
+  const now = new Date().toISOString(); // cùng định dạng với nạp gói từ cổng (status() so sánh imported_at dạng chuỗi)
+  db.transaction(() => {
+    for (const { dk, div, kind } of pairs) {
+      db.prepare('DELETE FROM online_link WHERE competition_dk_id = ? OR online_division_id = ?').run(Number(dk), String(div));
+      db.prepare("INSERT INTO online_link (online_event_id, online_division_id, kind, package_version, court_no, competition_dk_id, imported_at) VALUES (?, ?, ?, NULL, NULL, ?, ?)")
+        .run(String(eventId), String(div), kind || 'DK', Number(dk), now);
+    }
+  })();
+  lazy.store().set('courtWebEvent', null);
+};
+
+/** N13 – tạo giải mới trên web từ dữ liệu máy: mỗi nội dung trên máy → một nội dung trên web, rồi ghi online_link */
+const createOnWeb = async ({ name, dk_ids: dkIds }) => {
+  const title = String(name || defaultName() || '').trim();
+  if (title.length < 3) throw err('Nhập tên giải (ít nhất 3 ký tự)');
+  const all = localContents();
+  const pick = Array.isArray(dkIds) && dkIds.length ? all.filter((c) => dkIds.map(Number).includes(c.id)) : all;
+  if (!pick.length) throw err('Máy chưa có nội dung nào để tạo giải');
+  const body = {
+    name: title,
+    courts: Math.max(1, (court.getCourts() || []).length),
+    divisions: pick.map((c) => ({ key: String(c.id), kind: webKind(c.sheet_name), name: displayName(c.sheet_name).slice(0, 120), courtNo: courtNoOf(c.id) })),
+  };
+  let r;
+  try {
+    r = await lazy.api().request('POST', '/events/from-device', { data: body, timeout: 30000 });
+  } catch (e) {
+    if (e?.status === 404) throw err('Máy chủ chưa hỗ trợ tạo giải từ máy. Tạo giải trên cổng khách hàng rồi chọn "Gắn vào giải có sẵn"', 409, { code: 'CREATE_UNSUPPORTED' });
+    throw e;
+  }
+  const byKey = new Map((r?.divisions || []).map((d) => [String(d.key), d]));
+  const pairs = pick.map((c) => ({ dk: c.id, div: byKey.get(String(c.id))?.id, kind: byKey.get(String(c.id))?.kind })).filter((p) => p.div);
+  writeLinks(r.event.id, pairs);
+  lazy.store().set('courtWebEvent', { id: String(r.event.id), name: r.event.name, slug: r.event.slug || null });
+  return { event: r.event, linked: pairs.length };
+};
+
+/** N13 – ghi online_link theo bảng ghép (hoặc tạo giải mới), rồi gửi kết quả */
+const link = async ({ event_id: eventId, map, mode, name, dk_ids: dkIds, upload: doUpload = true }) => {
+  if (mode === 'create') {
+    const result = await createOnWeb({ name, dk_ids: dkIds });
+    if (doUpload) {
+      try { result.upload = await upload(); } catch (e) { result.upload_error = e.message; }
+    }
+    return result;
+  }
   if (!eventId) throw err('Chưa chọn giải trên web');
   if (!map || typeof map !== 'object') throw err('Thiếu bảng ghép nội dung');
   const divisions = await fetchDivisions(eventId);
   const byId = new Map(divisions.map((d) => [d.id, d]));
-  lazy.online();
-  const db = raw();
   const pairs = Object.entries(map).filter(([, div]) => div && byId.has(String(div)));
   if (!pairs.length) throw err('Chưa ghép nội dung nào');
   const seen = new Set();
   for (const [, div] of pairs) { if (seen.has(String(div))) throw err('Một nội dung trên web chỉ ghép với một nội dung trên máy'); seen.add(String(div)); }
-  db.transaction(() => {
-    for (const [dk, div] of pairs) {
-      db.prepare('DELETE FROM online_link WHERE competition_dk_id = ? OR online_division_id = ?').run(Number(dk), String(div));
-      db.prepare("INSERT INTO online_link (online_event_id, online_division_id, kind, package_version, court_no, competition_dk_id, imported_at) VALUES (?, ?, ?, NULL, NULL, ?, datetime('now'))")
-        .run(String(eventId), String(div), byId.get(String(div)).kind || 'DK', Number(dk));
-    }
-  })();
-  lazy.store().set('courtWebEvent', null);
+  writeLinks(eventId, pairs.map(([dk, div]) => ({ dk, div, kind: byId.get(String(div)).kind })));
   const result = { linked: pairs.length, skipped: Object.keys(map).length - pairs.length };
   if (doUpload) {
     try { result.upload = await upload(); } catch (e) { result.upload_error = e.message; }

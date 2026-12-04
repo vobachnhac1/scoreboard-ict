@@ -78,6 +78,8 @@ export default function CompetitionDataDetail() {
   const [selectedKeys, setSelectedKeys] = useState(() => new Set());
   const [courtDialog, setCourtDialog] = useState(null); // 'transfer' | 'take' | 'label'
   const [courtSelf, reloadCourtSelf] = useCourtSelf();
+  // N4: lọc theo sân (mặc định sân của máy này khi giải đã chia sân)
+  const [courtTab, setCourtTab] = useState(null);
   const [viewMode, setViewMode] = useState("table");
   const [itemsPerPage, setItemsPerPage] = useState(20);
   const [activeTab, setActiveTab] = useRememberedTab("dk", id, "matches");
@@ -139,6 +141,7 @@ export default function CompetitionDataDetail() {
               winner_text: winnerText,
               transfer_state: match?.transfer_state || null,
               transfer_peer: match?.transfer_peer || null,
+              court: match?.court || null,
             };
           });
           setRows(rowsData);
@@ -184,6 +187,15 @@ export default function CompetitionDataDetail() {
         primaryVariant: "secondary",
       };
     }
+    // N4: trận của sân khác – chỉ xem (biên bản khi đã xong)
+    if (otherCourtOf(row)) {
+      const finished = row.match_status === "FIN";
+      return {
+        actions: finished ? [{ key: Constants.ACTION_MATCH_REPORT, ...ACTION_DEFS[Constants.ACTION_MATCH_REPORT], onClick: () => openAction(Constants.ACTION_MATCH_REPORT, row) }] : [],
+        primaryKey: finished ? Constants.ACTION_MATCH_REPORT : null,
+        primaryVariant: "secondary",
+      };
+    }
     const allowed = getActionsByStatus(row.match_status);
     const actions = ACTION_ORDER.filter((k) => allowed.includes(k)).map((key) => ({
       key,
@@ -213,10 +225,19 @@ export default function CompetitionDataDetail() {
       winner_text: row.winner_text || "",
       transfer_state: row.transfer_state || null,
       transfer_peer: row.transfer_peer || null,
+      court: row.court || null,
     };
   });
 
+  const myCourt = courtSelf?.label || "Sân A";
+  const courtNames = [...new Set(tableData.map((r) => r.court).filter(Boolean))].sort((a, b) => (a === myCourt ? -1 : b === myCourt ? 1 : a.localeCompare(b)));
+  const hasCourts = courtNames.length > 0;
+  const activeCourt = hasCourts ? (courtTab ?? (courtNames.includes(myCourt) ? myCourt : "ALL")) : "ALL";
+  /** Trận của sân khác (N4) hoặc đã chuyển đi (N6): máy này chỉ xem */
+  const otherCourtOf = (row) => (row.transfer_state === "OUT" ? peerName(row.transfer_peer) : row.court && row.court !== myCourt ? row.court : null);
+
   const filteredData = tableData.filter((row) => {
+    if (activeCourt !== "ALL" && row.court !== activeCourt) return false;
     if (filterStatus !== "ALL" && row.match_status !== filterStatus) return false;
     if (search) {
       const s = search.toLowerCase();
@@ -318,6 +339,11 @@ export default function CompetitionDataDetail() {
   const handleMatchStart = async () => {
     try {
       const row = openActions.row;
+      if (!row.transfer_state && otherCourtOf(row)) {
+        showError(t("ui.court.other_court", "Trận {{no}} thuộc {{court}}. Chấm ở máy {{court}} hoặc chuyển trận về máy này", { no: row.data[0], court: otherCourtOf(row) }));
+        setOpenActions(null);
+        return;
+      }
       if (row.transfer_state === "OUT") {
         showError(t("ui.court.locked", "Trận {{no}} đã chuyển sang {{peer}}. Chấm ở máy đó hoặc lấy lại về máy này", { no: row.data[0], peer: peerName(row.transfer_peer) }));
         setOpenActions(null);
@@ -496,9 +522,14 @@ export default function CompetitionDataDetail() {
         title={sheetData.sheet_name}
         subtitle={t("ui.matches.count_dk", "{{count}} trận", { count: tableData.length })}
         actions={
-          <Btn size="sm" variant="secondary" onClick={() => setCourtDialog("label")} title={t("ui.court.label_title", "Tên sân của máy này")}>
-            {t("ui.court.this_machine", "Máy này: {{label}}", { label: courtSelf?.label || "Sân A" })}
-          </Btn>
+          <>
+            <Btn size="sm" variant="secondary" onClick={() => setCourtDialog("label")} title={t("ui.court.label_title", "Tên sân của máy này")}>
+              {t("ui.court.this_machine", "Máy này: {{label}}", { label: courtSelf?.label || "Sân A" })}
+            </Btn>
+            <Btn size="sm" variant="secondary" onClick={() => navigate("/management/court-split")}>
+              {t("ui.split.title_short", "Chia sân")}
+            </Btn>
+          </>
         }
         tabs={
           <Tabs
@@ -515,6 +546,27 @@ export default function CompetitionDataDetail() {
 
       {activeTab === "matches" && (
         <>
+          {hasCourts ? (
+            <div className="mb-3 flex flex-wrap items-center gap-1" role="tablist" aria-label={t("ui.court.filter", "Lọc theo sân")}>
+              {[...courtNames, "ALL"].map((c) => {
+                const n = c === "ALL" ? tableData.length : tableData.filter((r) => r.court === c).length;
+                const on = activeCourt === c;
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    role="tab"
+                    aria-selected={on}
+                    onClick={() => { setCourtTab(c); setPage(1); }}
+                    className={cx("rounded-lg px-3 py-1.5 text-sm font-medium", on ? "bg-white shadow-sm dark:bg-slate-700 " + ui.text : ui.muted)}
+                  >
+                    {c === "ALL" ? t("ui.court.all", "Tất cả") : c === myCourt ? t("ui.court.mine", "{{court}} · máy này", { court: c }) : c}
+                    <span className="ml-1.5 tabular-nums opacity-70">{n}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
           <MatchFilterBar
             rows={tableData}
             status={filterStatus}
@@ -570,6 +622,7 @@ export default function CompetitionDataDetail() {
                     </th>
                     <th scope="col" className={ui.th}>{t("ui.matches.col_red", "Giáp đỏ")}</th>
                     <th scope="col" className={ui.th}>{t("ui.matches.col_blue", "Giáp xanh")}</th>
+                    {hasCourts ? <th scope="col" className={ui.th}>{t("ui.court.col", "Sân")}</th> : null}
                     <th scope="col" className={ui.th}>{t("ui.matches.col_status", "Trạng thái")}</th>
                     <th scope="col" className={ui.th}>{t("ui.matches.col_result", "Kết quả")}</th>
                     <th scope="col" className={cx(ui.th, "text-right")}>{t("ui.matches.col_actions", "Thao tác")}</th>
@@ -606,9 +659,13 @@ export default function CompetitionDataDetail() {
                       </td>
                       <td className={cx(ui.td, "max-w-[240px]")}>{renderSide(row.data[3], row.data[4], "red")}</td>
                       <td className={cx(ui.td, "max-w-[240px]")}>{renderSide(row.data[6], row.data[7], "blue")}</td>
+                      {hasCourts ? <td className={cx(ui.td, "whitespace-nowrap", ui.text)}>{row.court || "—"}</td> : null}
                       <td className={ui.td}>
                         <StatusPill status={row.match_status} />
                         <div><TransferBadge row={row} /></div>
+                        {!row.transfer_state && otherCourtOf(row) && row.match_status !== "FIN" ? (
+                          <div className={cx("mt-1 text-xs", ui.muted)}>{t("ui.court.scored_at", "Chấm ở {{court}}", { court: otherCourtOf(row) })}</div>
+                        ) : null}
                       </td>
                       <td className={ui.td}>{renderWinner(row)}</td>
                       <td className={cx(ui.td, "whitespace-nowrap")}><RowActions {...rowActionProps(row)} /></td>
@@ -621,7 +678,7 @@ export default function CompetitionDataDetail() {
 
           <SelectionBar
             count={selectedKeys.size}
-            canTransfer={tableData.filter((r) => selectedKeys.has(r.key)).every(isTransferable)}
+            canTransfer={tableData.filter((r) => selectedKeys.has(r.key)).every((r) => isTransferable(r) && !otherCourtOf(r))}
             onTransfer={() => setCourtDialog("transfer")}
             onTake={() => setCourtDialog("take")}
             onClear={() => setSelectedKeys(new Set())}

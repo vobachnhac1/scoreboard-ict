@@ -1,5 +1,6 @@
 const express = require('express');
 const court = require('../services/court');
+const group = require('../services/court/group');
 
 /**
  * /api/court – chuyển trận giữa các máy (bản gọn "Nhóm sân": Figma N6, N9; app giám định 8B).
@@ -12,17 +13,36 @@ const wrap = (fn) => async (req, res) => {
     const data = await fn(req);
     res.json({ success: true, message: 'Thực hiện thành công', data });
   } catch (e) {
-    res.status(e.status || 500).json({ success: false, message: e.message || 'Hệ thống xử lý lỗi.', data: null });
+    res.status(e.status || 500).json({ success: false, message: e.message || 'Hệ thống xử lý lỗi.', code: e.code || null, data: e.data ?? null });
   }
 };
 
 router.get('/self', wrap(() => court.self()));
 router.put('/self', wrap((req) => ({ label: court.setLabel(req.body?.label) })));
+router.get('/courts', wrap(() => ({ courts: court.getCourts(), self: court.getLabel() })));
+router.put('/courts', wrap((req) => ({ courts: court.setCourts(req.body?.courts) })));
+router.get('/split', wrap(() => court.getSplit()));
+router.put('/split', wrap((req) => court.saveSplit(req.body || {})));
 router.get('/outbox', wrap(() => ({ pending: court.outboxCount() })));
 router.post('/transfer-out', wrap((req) => court.transferOut(req.body || {})));
 router.post('/transfer-in', wrap((req) => court.transferIn(req.body || {})));
 router.post('/take-over', wrap((req) => court.takeOver(req.body || {})));
 router.post('/taken-notice', wrap((req) => court.takenNotice(req.body || {})));
 router.post('/reset', wrap((req) => court.resetTransfer(req.body || {})));
+
+// Nhóm sân (Figma N2 / N3)
+router.get('/group', wrap(() => group.status()));
+router.get('/group/chip', wrap(() => group.chip()));
+router.post('/group/create', wrap(() => group.create()));
+router.post('/group/leave', wrap(() => group.leave()));
+router.get('/group/discover', wrap(() => group.discover()));
+router.post('/group/join', wrap((req) => group.join(req.body || {})));
+// Máy khác trong LAN gọi
+router.get('/group/announce', wrap(() => group.announce()));
+router.get('/group/members', wrap((req) => group.members(req.query || {})));
+router.post('/group/request-join', wrap((req) => group.requestJoin(req.body || {}, req.ip || req.socket?.remoteAddress)));
+router.get('/group/package', wrap((req) => group.pkg(req.query || {})));
+router.post('/group/heartbeat', wrap((req) => group.memberHeartbeat(req.body || {})));
+router.post('/group/left', wrap((req) => group.memberLeft(req.body || {})));
 
 module.exports = router;

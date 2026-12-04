@@ -170,7 +170,8 @@ export const TransferDialog = ({ rows, dkId, self, allRows, onClose, onDone }) =
 export const TakeOverDialog = ({ rows, dkId, onClose, onDone }) => {
   const { t } = useTranslation();
   const [ip, setIp] = useState(() => localStorage.getItem(LAST_PEER_KEY) || "");
-  const [label, setLabel] = useState("Sân B");
+  // Trận của sân nào thì mặc định nhận của sân đó (N4 đã chia sân)
+  const [label, setLabel] = useState(() => rows.find((r) => r.court)?.court || "Sân B");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const inProgress = rows.filter((r) => r.match_status === "IN");

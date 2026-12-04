@@ -26,7 +26,7 @@ const raw = () => matchDb.db.getRawDB();
 const ensureSchema = () => {
   const db = raw();
   const cols = db.prepare('PRAGMA table_info(competition_match)').all().map((c) => c.name);
-  for (const [name, type] of [['transfer_state', 'TEXT'], ['transfer_peer', 'TEXT'], ['transfer_at', 'TEXT']]) {
+  for (const [name, type] of [['transfer_state', 'TEXT'], ['transfer_peer', 'TEXT'], ['transfer_at', 'TEXT'], ['court', 'TEXT']]) {
     if (!cols.includes(name)) db.exec(`ALTER TABLE competition_match ADD COLUMN ${name} ${type}`);
   }
   db.exec(`CREATE TABLE IF NOT EXISTS court_transfer_outbox (
@@ -52,6 +52,91 @@ const setLabel = (label) => {
   if (row) db.prepare('UPDATE config_values SET value = ? WHERE id = ?').run(v, row.id);
   else db.prepare("INSERT INTO config_values (key, child_key, value) VALUES ('court', 'label', ?)").run(v);
   return v;
+};
+
+/** Danh sách sân của giải (Figma N1). Mặc định: sân của máy này + một sân kế tiếp */
+const getCourts = () => {
+  const row = raw().prepare("SELECT value FROM config_values WHERE key = 'court' AND child_key = 'list' ORDER BY id DESC").get();
+  let list = [];
+  try { list = JSON.parse(row?.value || '[]'); } catch { list = []; }
+  list = Array.isArray(list) ? list.map((x) => String(x).trim()).filter(Boolean) : [];
+  const me = getLabel();
+  if (!list.length) {
+    const m = me.match(/^(.*?)([A-Z])$/);
+    list = [me, m ? `${m[1]}${String.fromCharCode(m[2].charCodeAt(0) + 1)}` : `${me} 2`];
+  }
+  if (!list.includes(me)) list.unshift(me);
+  return list;
+};
+
+const setCourts = (list) => {
+  const clean = [...new Set((list || []).map((x) => String(x).trim().slice(0, 40)).filter(Boolean))];
+  if (!clean.length) throw Object.assign(new Error('Cần ít nhất một sân'), { status: 400 });
+  if (clean.length > 8) throw Object.assign(new Error('Tối đa 8 sân'), { status: 400 });
+  const db = raw();
+  const row = db.prepare("SELECT id FROM config_values WHERE key = 'court' AND child_key = 'list'").get();
+  if (row) db.prepare('UPDATE config_values SET value = ? WHERE id = ?').run(JSON.stringify(clean), row.id);
+  else db.prepare("INSERT INTO config_values (key, child_key, value) VALUES ('court', 'list', ?)").run(JSON.stringify(clean));
+  return clean;
+};
+
+const isCombatSheet = (name = '') => /^(DK|HC)/.test(String(name));
+
+/**
+ * Phương án chia sân hiện tại (Figma N1): mọi nội dung Đối kháng, mỗi trận một dòng (theo sheet)
+ * kèm sân đang gán, trạng thái, vòng (cột 3 của sheet: VL / BK / CK…).
+ */
+const getSplit = () => {
+  const db = raw();
+  const contents = db.prepare('SELECT id, sheet_name, file_name, data FROM competition_dk ORDER BY id').all().filter((c) => isCombatSheet(c.sheet_name));
+  const matches = db.prepare('SELECT competition_dk_id, match_no, row_index, match_status, winner, court, transfer_state FROM competition_match').all();
+  const byDk = new Map();
+  for (const m of matches) {
+    if (!byDk.has(m.competition_dk_id)) byDk.set(m.competition_dk_id, new Map());
+    byDk.get(m.competition_dk_id).set(parseInt(m.match_no, 10), m);
+  }
+  return {
+    self: getLabel(),
+    courts: getCourts(),
+    contents: contents.map((c) => {
+      let rows = [];
+      try { rows = JSON.parse(c.data) || []; } catch { rows = []; }
+      const map = byDk.get(c.id) || new Map();
+      const items = rows.slice(1)
+        .filter((r) => Array.isArray(r) && r[0] !== null && r[0] !== undefined && r[0] !== '')
+        .map((r) => {
+          const no = parseInt(r[0], 10);
+          const m = map.get(no) || {};
+          return {
+            match_no: no,
+            round: r[2] ?? null,
+            weight: r[1] ?? null,
+            status: m.match_status || 'WAI',
+            done: m.match_status === 'FIN' || !!m.winner,
+            court: m.court || null,
+          };
+        });
+      return { id: c.id, sheet_name: c.sheet_name, file_name: c.file_name, matches: items };
+    }),
+  };
+};
+
+/** Lưu phương án chia sân: [{ competition_dk_id, match_no, court }] */
+const saveSplit = ({ courts, assignments }) => {
+  const list = courts ? setCourts(courts) : getCourts();
+  const db = raw();
+  const upd = db.prepare("UPDATE competition_match SET court = ?, updated_at = datetime('now') WHERE id = ?");
+  let saved = 0;
+  db.transaction(() => {
+    for (const a of assignments || []) {
+      const court = a.court && list.includes(a.court) ? a.court : null;
+      const id = ensureMatch(Number(a.competition_dk_id), a.match_no);
+      if (!id) continue;
+      upd.run(court, id);
+      saved += 1;
+    }
+  })();
+  return { saved, courts: list };
 };
 
 const self = async () => {
@@ -114,6 +199,13 @@ const resolveItems = (items) =>
     .map((it) => ensureMatch(Number(it.competition_dk_id), it.match_no))
     .filter(Boolean);
 
+/** Đổi sân phụ trách của trận (chuyển / nhận trận cập nhật luôn phương án chia sân) */
+const setCourtFor = (ids, court) => {
+  if (!ids.length || !court) return;
+  const placeholders = ids.map(() => '?').join(',');
+  raw().prepare(`UPDATE competition_match SET court = ? WHERE id IN (${placeholders})`).run(court, ...ids);
+};
+
 /** Trận chưa đấu mới được chuyển; trận đang đấu / đã xong / đã chuyển đi thì không */
 const checkMovable = (m) => {
   if (m.transfer_state === 'OUT') return `Trận ${m.match_no} đã chuyển sang ${m.transfer_peer || 'máy khác'}`;
@@ -165,6 +257,7 @@ const transferOut = async ({ items, peer_ip: peerIp }) => {
   const peerLabel = `${peer.label || 'Máy khác'} · ${peerIp}`;
   const moved = matches.filter((m) => !(peer.missing || []).includes(m.id)).map((m) => m.id);
   markMatches(moved, 'OUT', peerLabel);
+  setCourtFor(moved, peer.label || null);
 
   // 8B: điện thoại đang chấm trận đã chuyển thì khoá chấm và chỉ sang máy mới
   notifier && notifier('MATCH_MOVED', {
@@ -205,6 +298,7 @@ const transferIn = async ({ from, matches }) => {
   }
   markMatches(found, 'IN', label);
   const me = await self();
+  setCourtFor(found, me.label);
   const invite = await currentRoomInvite(roomIdGetter);
   return { label: me.label, received: found.length, missing, ...invite };
 };
@@ -218,6 +312,7 @@ const takeOver = async ({ items, peer_ip: peerIp, peer_label: peerLabelRaw }) =>
   if (blocked.length) throw Object.assign(new Error(blocked.join('. ')), { status: 409 });
   const peerLabel = `${peerLabelRaw || 'Máy khác'}${peerIp ? ` · ${peerIp}` : ''}`;
   markMatches(ids, 'IN', peerLabel);
+  setCourtFor(ids, getLabel());
   if (peerIp) {
     const me = await self();
     // Khi máy A bật lại: báo để A khoá các trận này (chỉ xem) – gửi lại tới khi được
@@ -238,6 +333,7 @@ const takenNotice = async ({ from, matches }) => {
   const ids = matches.map(findLocal).filter(Boolean).map((r) => r.id);
   const label = `${from.label || 'Máy khác'} · ${from.ip}`;
   markMatches(ids, 'OUT', label);
+  setCourtFor(ids, from.label || null);
   if (ids.length && notifier) {
     notifier('MATCH_MOVED', {
       match_ids: ids,
@@ -294,6 +390,8 @@ const init = ({ notify, getRoomId } = {}) => {
     console.log('[court] ensureSchema error:', e?.message);
   }
   if (!outboxTimer) outboxTimer = setInterval(() => { flushOutbox().catch(() => {}); }, OUTBOX_RETRY_MS);
+  // Nhóm sân (N2 / N3)
+  require('./group').init(module.exports);
 };
 
-module.exports = { init, self, getLabel, setLabel, transferOut, transferIn, takeOver, takenNotice, resetTransfer, outboxCount, flushOutbox };
+module.exports = { init, self, getLabel, setLabel, getCourts, setCourts, getSplit, saveSplit, transferOut, transferIn, takeOver, takenNotice, resetTransfer, outboxCount, flushOutbox };

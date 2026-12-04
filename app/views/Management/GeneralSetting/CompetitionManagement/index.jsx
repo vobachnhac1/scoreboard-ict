@@ -534,6 +534,10 @@ export default function CompetitionManagement() {
               <Btn icon={RectangleGroupIcon} onClick={() => setView("bracket")}>
                 {t("ui.competition.auto_bracket", "Bốc thăm")}
               </Btn>
+              {/* Figma N1: chia trận Đối kháng cho nhiều sân */}
+              <Btn icon={RectangleGroupIcon} onClick={() => navigate("/management/court-split")}>
+                {t("ui.split.title_short", "Chia sân")}
+              </Btn>
               <Btn variant="primary" icon={ArrowUpTrayIcon} onClick={() => setView("import")}>
                 {t("ui.competition.import_excel", "Nhập từ Excel")}
               </Btn>

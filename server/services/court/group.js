@@ -352,6 +352,8 @@ const heartbeat = async () => {
 
 const init = (courtModule) => {
   court = courtModule;
+  // Tự đồng bộ kết quả (N5)
+  require('./sync').init(module.exports, courtModule);
   if (!heartbeatTimer) heartbeatTimer = setInterval(() => { heartbeat().catch(() => {}); }, HEARTBEAT_MS);
 };
 

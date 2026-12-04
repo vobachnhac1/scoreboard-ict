@@ -45,4 +45,13 @@ router.get('/group/package', wrap((req) => group.pkg(req.query || {})));
 router.post('/group/heartbeat', wrap((req) => group.memberHeartbeat(req.body || {})));
 router.post('/group/left', wrap((req) => group.memberLeft(req.body || {})));
 
+// Tự đồng bộ kết quả (Figma N5)
+const sync = require('../services/court/sync');
+router.get('/sync/status', wrap(() => sync.status()));
+router.post('/sync/push', wrap((req) => sync.push(req.body || {})));
+// Đối chiếu (N8) và nhập tay (N7)
+router.get('/sync/conflicts', wrap(() => ({ conflicts: sync.conflicts() })));
+router.post('/sync/conflicts/:id/resolve', wrap((req) => sync.resolveConflict(req.params.id, req.body || {})));
+router.post('/sync/manual-winner', wrap((req) => sync.manualWinner(req.body || {})));
+
 module.exports = router;

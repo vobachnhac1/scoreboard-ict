@@ -44,6 +44,7 @@ import {
   TransferDialog,
   useCourtSelf,
 } from "./components/CourtTransfer";
+import { ConflictDialog, ManualWinnerDialog, SyncBanner, useSyncStatus } from "./components/CourtSync";
 
 // Helpers
 import { formatMatchName } from "../../../../utils/nameFormatter";
@@ -77,6 +78,17 @@ export default function CompetitionDataDetail() {
   // Chuyển trận giữa các máy (Figma N6 · N9)
   const [selectedKeys, setSelectedKeys] = useState(() => new Set());
   const [courtDialog, setCourtDialog] = useState(null); // 'transfer' | 'take' | 'label'
+  // Nhóm sân giai đoạn 3: N5 trạng thái đồng bộ · N7 nhập tay · N8 đối chiếu
+  const [manualFor, setManualFor] = useState(null);
+  const [conflictOpen, setConflictOpen] = useState(null);
+  const [conflicts, setConflicts] = useState([]);
+  const syncSt = useSyncStatus(() => fetchData(true));
+  useEffect(() => {
+    if (!syncSt?.in_group) { setConflicts([]); return; }
+    axios.get("http://localhost:6789/api/court/sync/conflicts")
+      .then((r) => setConflicts((r.data?.data?.conflicts || []).filter((c) => String(c.competition_dk_id) === String(id))))
+      .catch(() => {});
+  }, [syncSt?.conflicts, syncSt?.applied_seq, id]);
   const [courtSelf, reloadCourtSelf] = useCourtSelf();
   // N4: lọc theo sân (mặc định sân của máy này khi giải đã chia sân)
   const [courtTab, setCourtTab] = useState(null);
@@ -108,9 +120,9 @@ export default function CompetitionDataDetail() {
     }
   };
 
-  const fetchData = async () => {
+  const fetchData = async (silent = false) => {
     try {
-      setLoading(true);
+      if (silent !== true) setLoading(true);
       const response = await axios.get(`http://localhost:6789/api/competition-dk/${id}`);
       if (response?.data?.success && response?.data?.data) {
         const data = response.data.data;
@@ -142,6 +154,7 @@ export default function CompetitionDataDetail() {
               transfer_state: match?.transfer_state || null,
               transfer_peer: match?.transfer_peer || null,
               court: match?.court || null,
+              result_source: match?.result_source || null,
             };
           });
           setRows(rowsData);
@@ -226,6 +239,7 @@ export default function CompetitionDataDetail() {
       transfer_state: row.transfer_state || null,
       transfer_peer: row.transfer_peer || null,
       court: row.court || null,
+      result_source: row.result_source || null,
     };
   });
 
@@ -235,6 +249,18 @@ export default function CompetitionDataDetail() {
   const activeCourt = hasCourts ? (courtTab ?? (courtNames.includes(myCourt) ? myCourt : "ALL")) : "ALL";
   /** Trận của sân khác (N4) hoặc đã chuyển đi (N6): máy này chỉ xem */
   const otherCourtOf = (row) => (row.transfer_state === "OUT" ? peerName(row.transfer_peer) : row.court && row.court !== myCourt ? row.court : null);
+  /** N7: trận chờ người thắng của trận ở sân khác (ô "win.N") – trả về trận nguồn chưa có kết quả */
+  const waitingSourceOf = (row) => {
+    if (row.match_status === "FIN") return null;
+    for (const v of [row.data[3], row.data[6]]) {
+      const m = /^win\.(\d+)$/i.exec(String(v || "").trim());
+      if (!m) continue;
+      const src = tableData.find((r) => parseInt(r.data[0], 10) === Number(m[1]));
+      if (src && src.match_status !== "FIN" && otherCourtOf(src)) return src;
+    }
+    return null;
+  };
+  const pendingNos = new Set((syncSt?.pending_refs || []).filter((r) => r.startsWith(`${id}:`)).map((r) => Number(r.split(":")[1])));
 
   const filteredData = tableData.filter((row) => {
     if (activeCourt !== "ALL" && row.court !== activeCourt) return false;
@@ -506,6 +532,30 @@ export default function CompetitionDataDetail() {
     return <span className={ui.muted}>—</span>;
   };
 
+  /** N5 "chờ gửi" · N7 "Chờ kết quả Sân B" + Nhập tay · nhãn kết quả nhập tay · N8 cần đối chiếu */
+  const renderSyncMarks = (row) => {
+    const no = parseInt(row.data[0], 10);
+    const src = waitingSourceOf(row);
+    const conflict = conflicts.find((c) => Number(c.match_no) === no);
+    return (
+      <>
+        {pendingNos.has(no) ? <div className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-400">{t("ui.sync.pending_mark", "Chờ gửi")}</div> : null}
+        {row.result_source === "MANUAL" ? <div className="mt-1 text-xs font-medium text-violet-700 dark:text-violet-400">{t("ui.sync.manual_mark", "Nhập tay")}</div> : null}
+        {conflict ? (
+          <button type="button" className="mt-1 block text-xs font-semibold text-red-700 underline dark:text-red-400" onClick={() => setConflictOpen(conflict)}>
+            {t("ui.sync.conflict_mark", "Hai kết quả khác nhau")}
+          </button>
+        ) : null}
+        {src ? (
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-amber-700 dark:text-amber-400">{t("ui.sync.waiting_for", "Chờ kết quả {{court}}", { court: otherCourtOf(src) })}</span>
+            <Btn size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setManualFor(src)}>{t("ui.sync.manual_btn", "Nhập tay")}</Btn>
+          </div>
+        ) : null}
+      </>
+    );
+  };
+
   const renderSide = (name, unit, side) => (
     <div className="min-w-0">
       <div className={cx("truncate font-semibold", side === "red" ? "text-red-700 dark:text-red-400" : "text-blue-700 dark:text-blue-400")}>
@@ -546,6 +596,7 @@ export default function CompetitionDataDetail() {
 
       {activeTab === "matches" && (
         <>
+          <SyncBanner st={syncSt} conflictsHere={conflicts} onOpenConflict={setConflictOpen} />
           {hasCourts ? (
             <div className="mb-3 flex flex-wrap items-center gap-1" role="tablist" aria-label={t("ui.court.filter", "Lọc theo sân")}>
               {[...courtNames, "ALL"].map((c) => {
@@ -666,6 +717,7 @@ export default function CompetitionDataDetail() {
                         {!row.transfer_state && otherCourtOf(row) && row.match_status !== "FIN" ? (
                           <div className={cx("mt-1 text-xs", ui.muted)}>{t("ui.court.scored_at", "Chấm ở {{court}}", { court: otherCourtOf(row) })}</div>
                         ) : null}
+                        {renderSyncMarks(row)}
                       </td>
                       <td className={ui.td}>{renderWinner(row)}</td>
                       <td className={cx(ui.td, "whitespace-nowrap")}><RowActions {...rowActionProps(row)} /></td>
@@ -676,6 +728,34 @@ export default function CompetitionDataDetail() {
             </div>
           )}
 
+          {manualFor ? (
+            <ManualWinnerDialog
+              source={manualFor}
+              court={otherCourtOf(manualFor)}
+              dkId={id}
+              onClose={() => setManualFor(null)}
+              onDone={async (winner) => {
+                const src = manualFor;
+                setManualFor(null);
+                try { await updateWinnerToNextMatches(src, winner); } catch (e) { /* đã ghi kết quả nhập tay; ghép trận sau lỗi thì báo */ showError(e?.message); }
+                showSuccess(t("ui.sync.manual_ok", "Đã ghi người thắng trận {{no}} (nhập tay). Khi kết quả từ {{court}} về, máy tự so.", { no: src.data[0], court: otherCourtOf(src) }));
+                fetchData(true);
+              }}
+            />
+          ) : null}
+          {conflictOpen ? (
+            <ConflictDialog
+              conflict={conflictOpen}
+              selfLabel={myCourt}
+              onClose={() => setConflictOpen(null)}
+              onResolved={() => {
+                setConflictOpen(null);
+                setConflicts((list) => list.filter((c) => c.id !== conflictOpen.id));
+                showSuccess(t("ui.sync.resolved_ok", "Đã chọn kết quả trận {{no}} và gửi cho các máy trong nhóm", { no: conflictOpen.match_no }));
+                fetchData(true);
+              }}
+            />
+          ) : null}
           <SelectionBar
             count={selectedKeys.size}
             canTransfer={tableData.filter((r) => selectedKeys.has(r.key)).every((r) => isTransferable(r) && !otherCourtOf(r))}

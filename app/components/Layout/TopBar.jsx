@@ -13,26 +13,45 @@ import { openCustomerPortal } from '../../common/cloudApi';
 const GroupChip = () => {
   const { t } = useTranslation();
   const [chip, setChip] = useState(null);
+  const [sync, setSync] = useState(null);
   useEffect(() => {
     let alive = true;
-    const load = () =>
+    const load = () => {
       fetch('http://localhost:6789/api/court/group/chip')
         .then((r) => r.json())
         .then((d) => alive && setChip(d?.data || null))
         .catch(() => alive && setChip(null));
+      // N5: trạng thái đồng bộ – mất kết nối / kết quả chờ gửi / trận cần đối chiếu
+      fetch('http://localhost:6789/api/court/sync/status')
+        .then((r) => r.json())
+        .then((d) => alive && setSync(d?.data || null))
+        .catch(() => alive && setSync(null));
+    };
     load();
     const id = setInterval(load, 5000);
     return () => { alive = false; clearInterval(id); };
   }, []);
   if (!chip) return null;
-  const ok = chip.role === 'member' || chip.online >= chip.total;
+  const peers = sync?.in_group ? sync.peers || [] : [];
+  const offline = peers.filter((p) => !p.online && p.offline_since);
+  const pending = peers.reduce((n, p) => n + (p.pending || 0), 0);
+  const lastOk = peers.filter((p) => p.online && p.last_ok_sec != null).map((p) => p.last_ok_sec);
+  let tone = chip.role === 'member' || chip.online >= chip.total ? 'green' : 'amber';
+  let text = chip.role === 'host'
+    ? t('ui.group.chip_host', 'Nhóm sân · {{online}} / {{total}} máy', { online: chip.online, total: chip.total })
+    : t('ui.group.chip_member', 'Nhóm sân · máy chủ {{host}}', { host: chip.host });
+  if (offline.length) {
+    tone = 'amber';
+    text = t('ui.sync.chip_offline', 'Mất kết nối {{label}} · {{count}} kết quả chờ gửi', { label: offline.map((p) => p.label).join(', '), count: pending });
+  } else if (sync?.conflicts) {
+    tone = 'red';
+    text = t('ui.sync.chip_conflict', '{{count}} trận cần đối chiếu', { count: sync.conflicts });
+  } else if (lastOk.length) {
+    text = `${text} · ${t('ui.sync.chip_synced', 'đồng bộ {{sec}} giây trước', { sec: Math.max(...lastOk) })}`;
+  }
   return (
     <Link to="/management/court-group" title={chip.name}>
-      <Pill tone={ok ? 'green' : 'amber'} dot>
-        {chip.role === 'host'
-          ? t('ui.group.chip_host', 'Nhóm sân · {{online}} / {{total}} máy', { online: chip.online, total: chip.total })
-          : t('ui.group.chip_member', 'Nhóm sân · máy chủ {{host}}', { host: chip.host })}
-      </Pill>
+      <Pill tone={tone} dot>{text}</Pill>
     </Link>
   );
 };

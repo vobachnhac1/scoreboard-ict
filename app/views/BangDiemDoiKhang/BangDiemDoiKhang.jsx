@@ -1134,6 +1134,7 @@ const BangDiemDoiKhang = () => {
 
     // TODO: Gửi thông tin về server
     emitSocketEvent("DK_INFO", {
+      discipline: "DOIKHANG", // app giám định tự mở đúng bảng chấm
       match_id: matchData.match_id,
       match_no: t("scoreboard.doikhang.match_no") + " " + matchData.match_no,
       ten_giai_dau: matchData.ten_giai_dau,
@@ -1838,6 +1839,7 @@ const BangDiemDoiKhang = () => {
     }
     // TODO: Gửi thông tin về server
     emitSocketEvent("DK_INFO", {
+      discipline: "DOIKHANG", // app giám định tự mở đúng bảng chấm
       match_id: matchData.match_id,
       match_no: "Trận " + matchData.match_no,
       ten_giai_dau: matchData.ten_giai_dau,

@@ -212,9 +212,15 @@ const DataSync = () => {
         title={t("ui.sync.title", { defaultValue: "Đồng bộ & sao lưu" })}
         subtitle={t("data_sync.description")}
         actions={
-          <Btn icon={ArrowPathIcon} onClick={handleRefreshAll} loading={isRefreshing || isScanning}>
-            {(isRefreshing || isScanning) ? t("data_sync.scanning") : t("data_sync.refresh_data")}
-          </Btn>
+          <>
+            {/* Figma N2 / N3: ghép máy theo nhóm sân thay cho gửi tay */}
+            <Btn variant="primary" onClick={() => navigate("/management/court-group")}>
+              {t("ui.group.title_short", { defaultValue: "Nhóm sân" })}
+            </Btn>
+            <Btn icon={ArrowPathIcon} onClick={handleRefreshAll} loading={isRefreshing || isScanning}>
+              {(isRefreshing || isScanning) ? t("data_sync.scanning") : t("data_sync.refresh_data")}
+            </Btn>
+          </>
         }
       />
 

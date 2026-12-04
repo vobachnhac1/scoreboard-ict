@@ -9,6 +9,34 @@ import { Pill } from '../ui';
 import CloudNotifier from './CloudNotifier';
 import { openCustomerPortal } from '../../common/cloudApi';
 
+/** Figma N2 / N4: chip trên thanh đầu "Nhóm sân · 1 / 2 máy" (máy chủ nhóm) / "Sân B · nhóm của Sân A" */
+const GroupChip = () => {
+  const { t } = useTranslation();
+  const [chip, setChip] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      fetch('http://localhost:6789/api/court/group/chip')
+        .then((r) => r.json())
+        .then((d) => alive && setChip(d?.data || null))
+        .catch(() => alive && setChip(null));
+    load();
+    const id = setInterval(load, 5000);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
+  if (!chip) return null;
+  const ok = chip.role === 'member' || chip.online >= chip.total;
+  return (
+    <Link to="/management/court-group" title={chip.name}>
+      <Pill tone={ok ? 'green' : 'amber'} dot>
+        {chip.role === 'host'
+          ? t('ui.group.chip_host', 'Nhóm sân · {{online}} / {{total}} máy', { online: chip.online, total: chip.total })
+          : t('ui.group.chip_member', 'Nhóm sân · máy chủ {{host}}', { host: chip.host })}
+      </Pill>
+    </Link>
+  );
+};
+
 const fmtDate = (d) => {
   try {
     return new Date(d).toLocaleDateString('vi-VN');
@@ -50,6 +78,8 @@ const TopBar = ({ title }) => {
   return (
     <header className="sticky top-0 z-20 flex min-h-[56px] flex-wrap items-center gap-2.5 border-b border-slate-200 bg-white/95 px-5 py-2 backdrop-blur dark:border-slate-700 dark:bg-slate-800/95">
       <h1 className="min-w-[160px] flex-1 truncate text-[17px] font-bold text-slate-900 dark:text-slate-100">{title}</h1>
+
+      <GroupChip />
 
       {activated ? (
         <Link to="/license-activation" title={t('ui.topbar.license_hint', 'Xem gói & license')}>

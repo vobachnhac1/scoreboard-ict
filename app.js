@@ -26,6 +26,7 @@ const licenseRoutes = require('./server/routes/license.routes');
 const syncRoutes = require('./server/routes/sync.routes');
 const refereeRoutes = require('./server/routes/referee.routes');
 const cloudRoutes = require('./server/routes/cloud.routes');
+const courtRoutes = require('./server/routes/court.routes');
 
 
 // Gói Giải trực tuyến (nhập từ file USB) có thể lớn hơn giới hạn mặc định 100 KB
@@ -81,6 +82,7 @@ app.use('/api/config', configRoutes);
 app.use('/api/license', licenseRoutes);
 app.use('/api/sync', syncRoutes);
 app.use('/api/cloud', cloudRoutes);
+app.use('/api/court', courtRoutes);
 // app.use('/api', commonRoutes);
 // app.use('/api', championRoutes);
 // app.use('/api', athleteRoutes);

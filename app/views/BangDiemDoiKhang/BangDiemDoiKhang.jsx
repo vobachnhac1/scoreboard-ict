@@ -2825,6 +2825,11 @@ const BangDiemDoiKhang = () => {
         (m) => m.match_no == previousRow[0],
       );
       console.log("previousMatch: ", previousMatch);
+      // N6: trận đã chuyển sang máy khác thì máy này không vào được
+      if (previousMatch?.transfer_state === "OUT") {
+        showError(t("ui.court.locked", "Trận {{no}} đã chuyển sang {{peer}}. Chấm ở máy đó hoặc lấy lại về máy này", { no: previousMatch.match_no, peer: String(previousMatch.transfer_peer || "").split(" · ")[0] || "máy khác" }));
+        return;
+      }
       let matchId = null;
       let matchStatus = "WAI";
       let winner = null;
@@ -3047,6 +3052,11 @@ const BangDiemDoiKhang = () => {
         ? matchesResponse.data.data
         : [];
       const nextMatch = allMatches.find((m) => m.match_no == nextRow[0]);
+      // N6: trận đã chuyển sang máy khác thì máy này không vào được
+      if (nextMatch?.transfer_state === "OUT") {
+        showError(t("ui.court.locked", "Trận {{no}} đã chuyển sang {{peer}}. Chấm ở máy đó hoặc lấy lại về máy này", { no: nextMatch.match_no, peer: String(nextMatch.transfer_peer || "").split(" · ")[0] || "máy khác" }));
+        return;
+      }
       let matchId = null;
       if (!nextMatch) {
         // tạo mới

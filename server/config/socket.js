@@ -105,6 +105,14 @@ InitSocket = async (io) => {
     let MapConn ={};
     let MapConnAll = {}
     let connAdmin = {}
+    // Chuyển trận giữa các máy (N6/N9): gửi MATCH_MOVED cho điện thoại trong phòng hiện tại (app giám định 8B)
+    require('../services/court').init({
+        notify: (event, data) => {
+            const room = connAdmin?.room_id;
+            if (room) io.to(room).emit(event, { type: event, status: 200, message: 'Thực hiện thành công', data });
+        },
+        getRoomId: () => connAdmin?.room_id || null,
+    });
     connectedPhonesGetter = () => Object.values(MapConn)
         .filter((c) => c && c.device_id && c.register_status_code !== 'ADMIN' &&
             [STATE_REG_CONN.PROCESSING.CODE, STATE_REG_CONN.CONNECTED.CODE].includes(c.register_status_code))
@@ -1119,6 +1127,10 @@ InitSocket = async (io) => {
             console.log('DK_INFO: ', input);
             // io.to(client.room_id).emit(CONSTANT.DK_INFO, input);
             const client = MapConn[`${socket.id}`];
+            // Tên sân của máy này (Cài đặt › Chuyển trận) cho điện thoại hiện "Sân A · Trận 12 · Hiệp 2"
+            if (input && typeof input === 'object' && !input.location_name) {
+                try { input = { ...input, location_name: require('../services/court').getLabel() }; } catch (e) { }
+            }
             if (client?.room_id) lastMatchInfo[client.room_id] = { event: CONSTANT.DK_INFO, data: input };
             // gửi Admin
             io.to(client?.room_id).emit(CONSTANT.DK_INFO, {

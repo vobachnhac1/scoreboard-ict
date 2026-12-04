@@ -2,6 +2,7 @@ const { getMacAddress, getUUID, getIP } = require('../../config/config')
 const init_config_db = require('../init-config')
 const licenseService = require('../license/license.service')
 const encryption = require('../../config/encryption')
+const roomCode = require('./room-code')
 const moment = require('moment')
 const _ = require('lodash')
 class Admin {
@@ -226,9 +227,13 @@ class Admin {
             };
             console.log('[connect_active_device] data: ', data);
             const base64QR = await encryption.generateQR(data)
+            // Figma app giám định 2B: mã phòng 6 số nhập tay thay QR, giữ nguyên tới khi hết hạn
+            const room_code = roomCode.issue(room_id, data)
             return {
                 base64QR: base64QR,
-                expire: 300
+                expire: 300,
+                room_code,
+                server_octet: String(ip || '').split('.').pop() || null,
             }
         } catch (error) {
             console.log('[connect_active_device] error: ', error);

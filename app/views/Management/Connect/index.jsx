@@ -14,7 +14,7 @@ import NotificationForm from "./Forms/NotificationForm";
 import UpdateForm from "./Forms/UpdateForm";
 import CreateRoomForm from "./Forms/CreateRoomForm";
 import SeatCard, { ApprovalPill, ConnectionPill } from "./components/SeatCard";
-import { fetchRoomQr, downloadRoomQr } from "./components/roomQr";
+import { fetchRoomInvite, downloadRoomQr } from "./components/roomQr";
 import PanelModal from "../DataSync/components/PanelModal";
 import { Constants, LIST_JUDGE_PRORMISSION } from "../../../common/Constants";
 import IpMasker from "../../../common/IpMasker";
@@ -55,6 +55,8 @@ export default function ManagementConnectionSocket() {
   const [showCreateRoom, setShowCreateRoom] = useState(false);
   const [currentRoom, setCurrentRoom] = useState(null);
   const [roomQr, setRoomQr] = useState("");
+  // Mã phòng 6 số + số cuối IP máy chủ để giám định nhập tay (app giám định 2B)
+  const [roomInvite, setRoomInvite] = useState(null);
   const [showAllDevices, setShowAllDevices] = useState(false);
   const [pendingSeat, setPendingSeat] = useState({}); // { socket_id: seat }
 
@@ -128,9 +130,12 @@ export default function ManagementConnectionSocket() {
     let cancelled = false;
     setRoomQr("");
     if (!currentRoom?.room_id) return undefined;
-    fetchRoomQr(currentRoom.room_id)
-      .then((qr) => {
-        if (!cancelled) setRoomQr(qr || null); // null = không tạo được
+    setRoomInvite(null);
+    fetchRoomInvite(currentRoom.room_id)
+      .then((inv) => {
+        if (cancelled) return;
+        setRoomQr(inv?.qr || null); // null = không tạo được
+        setRoomInvite(inv?.code ? inv : null);
       })
       .catch((error) => {
         console.error("Error generating QR code:", error);
@@ -592,6 +597,17 @@ export default function ManagementConnectionSocket() {
                 {serverIpHash.current?.display || "—"}
               </span>
             </div>
+            {roomInvite ? (
+              <div className={cx("text-sm", ui.muted)} data-testid="room-manual-code">
+                {t("ui.connect.manual_join", { defaultValue: "Không quét được: nhập số cuối máy chủ" })}{" "}
+                <b className={cx("font-mono text-base", ui.text)}>{roomInvite.octet}</b>
+                {" · "}
+                {t("ui.connect.manual_code", { defaultValue: "mã phòng" })}{" "}
+                <b className={cx("font-mono text-base tracking-wider", ui.text)}>
+                  {roomInvite.code.slice(0, 3)} {roomInvite.code.slice(3)}
+                </b>
+              </div>
+            ) : null}
             <div className={cx("text-sm", ui.muted)}>
               {t("ui.connect.summary_seats", { count: seatCount, defaultValue: "{{count}} vị trí" })}
               {" · "}

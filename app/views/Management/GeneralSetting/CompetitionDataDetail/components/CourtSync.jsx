@@ -45,7 +45,7 @@ const hhmm = (iso) => {
 };
 
 /** N5: dải vàng mất kết nối + hàng đợi; N8: dải đỏ có trận cần đối chiếu */
-export const SyncBanner = ({ st, conflictsHere, onOpenConflict }) => {
+export const SyncBanner = ({ st, conflictsHere, onOpenConflict, onExport }) => {
   const { t } = useTranslation();
   const [showQueue, setShowQueue] = useState(false);
   if (!st?.in_group) return null;
@@ -59,7 +59,10 @@ export const SyncBanner = ({ st, conflictsHere, onOpenConflict }) => {
               label: p.label, time: hhmm(p.offline_since), min: Math.max(0, Math.round((p.offline_sec || 0) / 60)), pending: p.pending,
             })}
           </span>
-          {p.pending ? <Btn size="sm" variant="secondary" onClick={() => setShowQueue((v) => !v)}>{t("ui.sync.queue", "Xem hàng đợi")}</Btn> : null}
+          <span className="flex flex-wrap gap-2">
+            {p.pending ? <Btn size="sm" variant="secondary" onClick={() => setShowQueue((v) => !v)}>{t("ui.sync.queue", "Xem hàng đợi")}</Btn> : null}
+            {p.pending_all && onExport ? <Btn size="sm" variant="secondary" onClick={onExport}>{t("ui.usb.export_short", "Xuất gói USB")}</Btn> : null}
+          </span>
         </div>
       ))}
       {showQueue && st.pending_refs?.length ? (

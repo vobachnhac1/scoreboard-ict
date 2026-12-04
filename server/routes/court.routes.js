@@ -53,5 +53,17 @@ router.post('/sync/push', wrap((req) => sync.push(req.body || {})));
 router.get('/sync/conflicts', wrap(() => ({ conflicts: sync.conflicts() })));
 router.post('/sync/conflicts/:id/resolve', wrap((req) => sync.resolveConflict(req.params.id, req.body || {})));
 router.post('/sync/manual-winner', wrap((req) => sync.manualWinner(req.body || {})));
+// Gói kết quả qua USB (N11 · N12)
+const usb = require('../services/court/usb');
+router.get('/usb/export-info', wrap((req) => usb.exportInfo({ all: req.query.all === '1' })));
+router.post('/usb/export', wrap((req) => usb.exportPackage(req.body || {})));
+router.post('/usb/preview', wrap((req) => usb.preview(req.body || {})));
+router.post('/usb/import', wrap((req) => usb.importPackage(req.body || {})));
+// Đưa kết quả lên web (N10) · gắn giải từ Excel với web (N13)
+const web = require('../services/court/web');
+router.get('/web/status', wrap(() => web.status()));
+router.post('/web/upload', wrap(() => web.upload()));
+router.get('/web/link-options', wrap((req) => web.linkOptions(req.query || {})));
+router.post('/web/link', wrap((req) => web.link(req.body || {})));
 
 module.exports = router;

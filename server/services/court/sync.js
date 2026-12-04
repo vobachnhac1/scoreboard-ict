@@ -112,9 +112,8 @@ const snapshotDk = (ref) => {
 const isDone = (m) => !!m && (m.match_status === 'FIN' || !!m.winner);
 const rank = (s) => ({ WAI: 0, IN: 1, FIN: 2 }[s] ?? 0);
 
-/** Áp một trận nhận được; trả 'applied' | 'skipped' | 'conflict' */
-const applyMatch = (item, fromLabel) => {
-  const db = raw();
+/** Quyết định gộp (không ghi): { action: 'apply' | 'skip' | 'conflict', reason?, local } – dùng chung cho LAN và gói USB (N12) */
+const decideMatch = (item) => {
   const local = findMatch(item.competition_dk_id, item.match_no);
   const inc = item.fields || {};
   const lr = Number(local?.edit_rev || 0);
@@ -123,26 +122,39 @@ const applyMatch = (item, fromLabel) => {
   let conflictReason = null;
   // Kết quả nhập tay (N7) chỉ để sân khác đi tiếp: máy của chính sân đó và máy đã có kết quả thật bỏ qua
   if (inc.result_source === 'MANUAL' && local && (local.court === court.getLabel() || (isDone(local) && local.result_source !== 'MANUAL'))) {
-    return 'skipped';
+    return { action: 'skip', reason: 'MANUAL_IGNORED', local };
   }
   if (!local) accept = true;
   else if (!isDone(local) && isDone(inc)) accept = true;
   else if (isDone(local) && !isDone(inc)) accept = false;
   else if (!isDone(local) && !isDone(inc)) accept = rank(inc.match_status) >= rank(local.match_status) && ir >= lr;
-  else if ((local.winner || '').toLowerCase() === (inc.winner || '').toLowerCase()) accept = ir >= lr;
+  else if ((local.winner || '').toLowerCase() === (inc.winner || '').toLowerCase()) {
+    // Cùng kết quả: giống hệt (cùng lần sửa, cùng số dòng lịch sử) → đã có, không ghi lại
+    const same = ir === lr && local.match_status === inc.match_status && (!Array.isArray(item.history)
+      || raw().prepare('SELECT COUNT(*) AS n FROM competition_match_history WHERE match_id = ?').get(local.id).n === item.history.length);
+    if (same) return { action: 'skip', reason: 'SAME', local };
+    accept = ir >= lr;
+  }
   else if (local.result_source === 'MANUAL' && inc.result_source !== 'MANUAL') conflictReason = 'MANUAL_VS_REAL';
   else if (ir > lr) accept = true;
   else if (ir < lr) accept = false;
   else conflictReason = 'BOTH_EDITED';
+  if (conflictReason) return { action: 'conflict', reason: conflictReason, local };
+  return { action: accept ? 'apply' : 'skip', local };
+};
 
-  if (conflictReason) {
+/** Áp một trận nhận được; trả 'applied' | 'skipped' | 'conflict' */
+const applyMatch = (item, fromLabel) => {
+  const db = raw();
+  const { action, reason: conflictReason, local } = decideMatch(item);
+  if (action === 'conflict') {
     const existing = db.prepare('SELECT id FROM court_sync_conflict WHERE ref = ? AND resolved_at IS NULL').get(item.ref);
     const localSnap = JSON.stringify(snapshotMatch(item.ref));
     if (existing) db.prepare('UPDATE court_sync_conflict SET local = ?, incoming = ?, from_label = ?, reason = ? WHERE id = ?').run(localSnap, JSON.stringify(item), fromLabel, conflictReason, existing.id);
     else db.prepare('INSERT INTO court_sync_conflict (ref, local, incoming, from_label, reason) VALUES (?, ?, ?, ?, ?)').run(item.ref, localSnap, JSON.stringify(item), fromLabel, conflictReason);
     return 'conflict';
   }
-  if (!accept) return 'skipped';
+  if (action !== 'apply') return 'skipped';
   writeMatch(item, local);
   // Máy kia đã chọn bản đúng (bản sửa mới hơn) → đóng mục đối chiếu của trận này trên máy này
   db.prepare("UPDATE court_sync_conflict SET resolved_at = datetime('now'), resolution = 'REMOTE' WHERE ref = ? AND resolved_at IS NULL").run(item.ref);
@@ -186,12 +198,19 @@ const applyDk = (item) => {
   let rows = [];
   try { rows = JSON.parse(d.data) || []; } catch { return 'skipped'; }
   if (!Array.isArray(item.row) || item.row_index < 0 || item.row_index + 1 >= rows.length) return 'skipped';
-  rows[item.row_index + 1] = item.row;
+  const cur = rows[item.row_index + 1];
+  const next = item.row.slice();
+  // Không lùi tên người thắng đã ghép về "win.N" (gói/ảnh chụp cũ hơn)
+  if (Array.isArray(cur)) for (const [n, u] of [[3, 4], [6, 7]]) {
+    if (/^win\.\d+$/i.test(String(next[n] ?? '').trim()) && cur[n] && !/^win\.\d+$/i.test(String(cur[n]).trim())) { next[n] = cur[n]; next[u] = cur[u]; }
+  }
+  if (JSON.stringify(next) === JSON.stringify(cur)) return 'skipped';
+  rows[item.row_index + 1] = next;
   db.prepare("UPDATE competition_dk SET data = ?, updated_at = datetime('now') WHERE id = ?").run(JSON.stringify(rows), d.id);
   return 'applied';
 };
 
-/** Nhận từ máy khác */
+/** Nhận từ máy khác (LAN, hoặc gói USB – N12) */
 const push = ({ group_id: gid, from, items }) => {
   const g = group.readGroup();
   if (!g || g.id !== gid) throw Object.assign(new Error('Không cùng nhóm sân'), { status: 409 });
@@ -411,4 +430,4 @@ const init = (groupModule, courtModule) => {
   if (!timer) timer = setInterval(() => { flush().catch(() => {}); }, FLUSH_MS);
 };
 
-module.exports = { init, markMatch, markDk, push, status, flush, snapshotMatch, writeMatch, findMatch, conflicts, resolveConflict, manualWinner };
+module.exports = { init, markMatch, markDk, push, status, flush, snapshotMatch, snapshotDk, writeMatch, findMatch, decideMatch, isDone, conflicts, resolveConflict, manualWinner, peers: () => peers() };

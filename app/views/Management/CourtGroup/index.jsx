@@ -15,6 +15,7 @@ import { Btn, Card, cx, PageHeader, ui } from "../../../components/ui";
 import useConfirmModal from "../../../hooks/useConfirmModal";
 import ConfirmModal from "../../../components/ConfirmModal";
 import JoinGroupDialog from "./JoinGroupDialog";
+import { useCourtResultsDialogs } from "./CourtResults";
 
 const API = "http://localhost:6789/api/court/group";
 
@@ -43,6 +44,8 @@ export default function CourtGroup() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { modalProps, showError, showSuccess, showDanger } = useConfirmModal();
+  // Giai đoạn 4: gói USB (N11 · N12), đưa kết quả lên web (N10 · N13)
+  const results = useCourtResultsDialogs({ notify: (type, m) => (type === "error" ? showError(m) : showSuccess(m)) });
   const [st, setSt] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -176,7 +179,9 @@ export default function CourtGroup() {
           : t("ui.group.member_sub", "Máy này là {{self}} · máy chủ nhóm {{host}}", { self: st.self, host: g.host?.label })}
         actions={
           <>
-            <Btn disabled title={t("ui.group.usb_later", "Gửi tay / USB (N11–N12) làm ở giai đoạn sau")}>{t("ui.group.usb", "Gửi tay / USB")}</Btn>
+            <Btn onClick={() => results.open("export")} title={t("ui.usb.export_tip", "Gửi tay / USB khi các máy không nối được với nhau")}>{t("ui.usb.export_short", "Xuất gói USB")}</Btn>
+            <Btn onClick={() => results.open("import")}>{t("ui.usb.import_short", "Nạp gói USB")}</Btn>
+            <Btn onClick={() => results.open("web")}>{t("ui.web.title", "Đưa kết quả lên web")}</Btn>
             <Btn variant="danger-outline" icon={ArrowRightOnRectangleIcon} onClick={leave}>{t("ui.group.leave", "Rời nhóm")}</Btn>
           </>
         }
@@ -237,6 +242,7 @@ export default function CourtGroup() {
           </p>
         </Card>
       </div>
+      {results.node}
       <ConfirmModal {...modalProps} />
     </div>
   );

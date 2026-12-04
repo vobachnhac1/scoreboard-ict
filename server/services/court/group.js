@@ -97,7 +97,7 @@ const create = async () => {
   if (readGroup()) throw err('Máy này đang ở trong một nhóm sân. Rời nhóm trước khi tạo nhóm mới', 409);
   if (!totalMatches()) throw err('Chưa có trận nào. Nhập Excel hoặc nạp gói giải trước khi tạo nhóm sân', 409);
   const me = { label: court.getLabel(), ip: await selfAddr(), joined_at: new Date().toISOString(), last_seen: new Date().toISOString() };
-  const g = { id: crypto.randomUUID(), name: tournamentName(), role: 'host', host: { label: me.label, ip: me.ip }, members: [me], created_at: new Date().toISOString() };
+  const g = { id: crypto.randomUUID(), secret: crypto.randomBytes(32).toString('hex'), name: tournamentName(), role: 'host', host: { label: me.label, ip: me.ip }, members: [me], created_at: new Date().toISOString() };
   writeGroup(g);
   code = null;
   return status();
@@ -211,7 +211,7 @@ const requestJoin = async ({ code: rawCode, label, ip }, remoteIp) => {
   writeGroup(g);
   const token = crypto.randomBytes(24).toString('hex');
   tokens.set(token, { expiresAt: now + TOKEN_TTL_MS, label: lbl });
-  return { token, group: { id: g.id, name: g.name, host: g.host }, courts: court.getCourts(), total: totalMatches() };
+  return { token, group: { id: g.id, name: g.name, host: g.host, secret: g.secret || null }, courts: court.getCourts(), total: totalMatches() };
 };
 
 /** Máy A: gói giải cho máy vừa tham gia (token dùng một lần) */
@@ -327,9 +327,10 @@ const join = async ({ host_ip: hostIp, code: joinCode, label, replace }) => {
   }
   const imported = importPackage(p);
   court.setLabel(label);
-  writeGroup({ id: info.group.id, name: info.group.name, role: 'member', host: info.group.host, members: [], created_at: new Date().toISOString() });
+  writeGroup({ id: info.group.id, secret: info.group.secret || null, name: info.group.name, role: 'member', host: info.group.host, members: [], created_at: new Date().toISOString() });
   heartbeat().catch(() => {});
-  return { group: info.group, imported, backup, label, matches: imported.competition_match || 0 };
+  const { secret, ...pub } = info.group;
+  return { group: pub, imported, backup, label, matches: imported.competition_match || 0 };
 };
 
 /** Máy A: nhận "còn sống" của thành viên */
@@ -354,6 +355,8 @@ const init = (courtModule) => {
   court = courtModule;
   // Tự đồng bộ kết quả (N5)
   require('./sync').init(module.exports, courtModule);
+  require('./usb').init(module.exports, courtModule, require('./sync'));
+  require('./web').init(module.exports, courtModule, require('./sync'));
   if (!heartbeatTimer) heartbeatTimer = setInterval(() => { heartbeat().catch(() => {}); }, HEARTBEAT_MS);
 };
 

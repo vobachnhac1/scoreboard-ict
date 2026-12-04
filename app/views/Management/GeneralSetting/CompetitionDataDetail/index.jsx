@@ -45,6 +45,7 @@ import {
   useCourtSelf,
 } from "./components/CourtTransfer";
 import { ConflictDialog, ManualWinnerDialog, SyncBanner, useSyncStatus } from "./components/CourtSync";
+import { useCourtResultsDialogs } from "../../CourtGroup/CourtResults";
 
 // Helpers
 import { formatMatchName } from "../../../../utils/nameFormatter";
@@ -83,6 +84,7 @@ export default function CompetitionDataDetail() {
   const [conflictOpen, setConflictOpen] = useState(null);
   const [conflicts, setConflicts] = useState([]);
   const syncSt = useSyncStatus(() => fetchData(true));
+  const usbDialogs = useCourtResultsDialogs({ notify: (type, m) => (type === "error" ? showError(m) : showSuccess(m)), onChanged: () => fetchData(true) });
   useEffect(() => {
     if (!syncSt?.in_group) { setConflicts([]); return; }
     axios.get("http://localhost:6789/api/court/sync/conflicts")
@@ -596,7 +598,8 @@ export default function CompetitionDataDetail() {
 
       {activeTab === "matches" && (
         <>
-          <SyncBanner st={syncSt} conflictsHere={conflicts} onOpenConflict={setConflictOpen} />
+          <SyncBanner st={syncSt} conflictsHere={conflicts} onOpenConflict={setConflictOpen} onExport={() => usbDialogs.open("export")} />
+          {usbDialogs.node}
           {hasCourts ? (
             <div className="mb-3 flex flex-wrap items-center gap-1" role="tablist" aria-label={t("ui.court.filter", "Lọc theo sân")}>
               {[...courtNames, "ALL"].map((c) => {

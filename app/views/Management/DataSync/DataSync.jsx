@@ -22,6 +22,7 @@ import ProcessingControlModal from "./components/ProcessingControlModal";
 import StagingDetailModal from "./components/StagingDetailModal";
 import PanelModal from "./components/PanelModal";
 import ConfirmModal from "../../../components/ConfirmModal";
+import { WebUploadDialog, LinkWebDialog } from "../CourtGroup/CourtResults";
 import { getTableLabel } from "./constants";
 import { Btn, Card, EmptyState, PageHeader, Pill, ProgressBar, Tabs, cx, ui } from "../../../components/ui";
 
@@ -92,6 +93,7 @@ const DataSync = () => {
   const navigate = useNavigate();
   // Sao lưu đám mây (qua máy chủ DigiSports) là mặc định. SFTP/Google Drive dùng chung tài khoản đã ẩn khỏi giao diện.
   const [activeTab, setActiveTab] = React.useState("cloud"); // cloud | local | receive
+  const [webDialog, setWebDialog] = React.useState(null); // Figma N10 · N13
   const [showConnectDialog, setShowConnectDialog] = React.useState(false);
   const [isExporting, setIsExporting] = React.useState(false);
   // Figma S2b: màn chờ khi khôi phục xong và phần mềm đang khởi động lại
@@ -217,12 +219,16 @@ const DataSync = () => {
             <Btn variant="primary" onClick={() => navigate("/management/court-group")}>
               {t("ui.group.title_short", { defaultValue: "Nhóm sân" })}
             </Btn>
+            <Btn onClick={() => setWebDialog("web")}>{t("ui.web.title", { defaultValue: "Đưa kết quả lên web" })}</Btn>
             <Btn icon={ArrowPathIcon} onClick={handleRefreshAll} loading={isRefreshing || isScanning}>
               {(isRefreshing || isScanning) ? t("data_sync.scanning") : t("data_sync.refresh_data")}
             </Btn>
           </>
         }
       />
+
+      {webDialog === "web" ? <WebUploadDialog onClose={() => setWebDialog(null)} onLink={() => setWebDialog("link")} /> : null}
+      {webDialog === "link" ? <LinkWebDialog onClose={() => setWebDialog(null)} onLinked={() => setWebDialog("web")} /> : null}
 
       {/* Phiên dữ liệu nhận đang chờ */}
       {waitingSessions.length > 0 && !(activeTab === "receive") && (

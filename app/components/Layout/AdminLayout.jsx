@@ -16,6 +16,7 @@ import {
 } from '@heroicons/react/24/outline';
 import Sidebar from './Sidebar';
 import TopBar from './TopBar';
+import ShortcutsDialog from './ShortcutsDialog';
 import PageErrorBoundary from '../ErrorBoundary/PageErrorBoundary';
 import { usePackageAccess, PACKAGE_TIERS } from '../FeatureLock';
 
@@ -150,6 +151,7 @@ const AdminLayout = ({ children }) => {
             <PageErrorBoundary resetKey={location.pathname}>{children}</PageErrorBoundary>
           </div>
         </main>
+        <ShortcutsDialog />
       </div>
     </div>
   );

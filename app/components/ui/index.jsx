@@ -298,7 +298,7 @@ export const Stat = ({ label, value, className = '' }) => (
   </div>
 );
 
-export const ProgressBar = ({ value = 0, className = '', label }) => (
+export const ProgressBar = ({ value = 0, className = '', label, barClassName = 'bg-ws-primary' }) => (
   <div
     role="progressbar"
     aria-valuenow={Math.round(value)}
@@ -307,7 +307,7 @@ export const ProgressBar = ({ value = 0, className = '', label }) => (
     aria-label={label}
     className={cx('h-1.5 overflow-hidden rounded-full bg-ws-subtle', className)}
   >
-    <div className="h-full rounded-full bg-ws-primary" style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
+    <div className={cx('h-full rounded-full', barClassName)} style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
   </div>
 );
 
@@ -426,7 +426,7 @@ export const StatCard = ({ label, value, note, tone, className = '' }) => (
 /* ------------------------------------------------------------------ */
 /* Figma Workspace: Dialog (nền surface, bo 12, tiêu đề h3, mô tả mờ)    */
 /* ------------------------------------------------------------------ */
-export const WsDialog = ({ open, onClose, title, description, children, footer, width = 560, className = '' }) => (
+export const WsDialog = ({ open, onClose, title, description, headerAction, children, footer, width = 560, className = '' }) => (
   <HDialog open={!!open} onClose={onClose} className="relative z-50">
     <DialogBackdrop transition className="fixed inset-0 bg-slate-900/40 transition-opacity duration-150 data-[closed]:opacity-0" />
     <div className="fixed inset-0 flex items-center justify-center p-4">
@@ -438,9 +438,12 @@ export const WsDialog = ({ open, onClose, title, description, children, footer, 
           className
         )}
       >
-        <div className="px-6 pt-5">
-          <DialogTitle className="text-[20px] font-semibold leading-7 text-ws-text">{title}</DialogTitle>
-          {description && <p className="mt-2 text-sm text-ws-muted">{description}</p>}
+        <div className="flex items-start justify-between gap-3 px-6 pt-5">
+          <div className="min-w-0">
+            <DialogTitle className="text-[20px] font-semibold leading-7 text-ws-text">{title}</DialogTitle>
+            {description && <p className="mt-2 text-sm text-ws-muted">{description}</p>}
+          </div>
+          {headerAction}
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">{children}</div>
         {footer && <div className="flex items-center justify-end gap-3 px-6 pb-5">{footer}</div>}
@@ -462,4 +465,18 @@ export const Checkbox = ({ id, checked, onChange, label, className = '', ...prop
     />
     {label}
   </label>
+);
+
+/** Danh sách nhãn – giá trị, mỗi dòng có đường kẻ trên (Figma M10/M11/M12 InfoRow) */
+export const InfoList = ({ rows, className = '' }) => (
+  <dl className={cx('flex flex-col', className)}>
+    {rows.filter(Boolean).map((r, i) => (
+      <div key={r.key || i} className="flex items-center justify-between gap-4 border-t border-ws-line py-2.5 text-sm">
+        <dt className={ui.muted}>{r.label}</dt>
+        <dd className={cx('min-w-0 text-right font-medium', ui.text, r.mono && 'font-mono')} title={r.title}>
+          {r.value ?? '—'}
+        </dd>
+      </div>
+    ))}
+  </dl>
 );

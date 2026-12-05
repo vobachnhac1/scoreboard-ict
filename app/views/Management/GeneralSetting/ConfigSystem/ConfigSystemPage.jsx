@@ -10,11 +10,11 @@ import axios from 'axios';
 import { message } from 'antd';
 import useConfirmModal from '../../../../hooks/useConfirmModal';
 import ConfirmModal from '../../../../components/ConfirmModal';
-import { ArrowPathIcon, MagnifyingGlassIcon } from '@heroicons/react/24/outline';
+import { MagnifyingGlassIcon } from '@heroicons/react/24/outline';
 import { useAppDispatch, useAppSelector } from '../../../../config/redux/store';
 import { fetchConfigSystem, updateConfigSystem } from '../../../../config/redux/controller/configSystemSlice';
 import { KEYBOARD_MODES, getConfigPresetsByTier } from '../../../BangDiemDoiKhang/keyboardConfig';
-import { cx, ui, Btn, IconBtn, PageHeader, StickyActionBar, EmptyState, Field } from '../../../../components/ui';
+import { cx, ui, Btn, PageHeader, EmptyState, Field, Kbd, SearchField } from '../../../../components/ui';
 import {
   norm,
   getInfoFields,
@@ -62,7 +62,7 @@ const NUMBER_RULES = {
 const valueKey = (v) => (v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
 export default function ConfigSystem() {
-  const { modalProps, showConfirm } = useConfirmModal();
+  const { modalProps } = useConfirmModal();
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   // @ts-ignore
@@ -299,16 +299,22 @@ export default function ConfigSystem() {
   };
 
   const save = handleSubmit(onSubmit, onInvalid);
+  const invalidCount = Object.keys(errors || {}).length;
 
-  const handleReload = async () => {
-    if (dirty && !(await showConfirm(t('ui.config.confirm_reload', 'Tải lại sẽ bỏ các thay đổi chưa lưu. Tiếp tục?')))) return;
-    setSubmitError('');
-    dispatch(fetchConfigSystem())
-      .unwrap()
-      .catch((error) => {
-        console.error(t('config_system.error_reload'), error);
-      });
-  };
+  // Ctrl/⌘ S → lưu cấu hình
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 's' || e.key === 'S')) {
+        if (document.querySelector('[role="dialog"]')) return;
+        e.preventDefault();
+        saveRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   /* ---------------- Ảnh nền ---------------- */
   const handleUploadBackgroundImage = async (screenKey, file) => {
@@ -378,7 +384,8 @@ export default function ConfigSystem() {
         key={f.name}
         id={f.name}
         label={f.label}
-        unit={f.unit}
+        unit={NUMBER_RULES[f.name]?.min !== undefined && NUMBER_RULES[f.name]?.max !== undefined
+          ? `${f.unit}, ${NUMBER_RULES[f.name].min}–${NUMBER_RULES[f.name].max}` : f.unit}
         type={type}
         placeholder={f.placeholder}
         readOnly={loading || locked}
@@ -399,32 +406,23 @@ export default function ConfigSystem() {
     <div>
       <ConfirmModal {...modalProps} />
       <PageHeader
+        eyebrow={t('ui.nav.group_prepare', 'Chuẩn bị giải')}
         title={t('ui.config.title', 'Cấu hình thi đấu')}
-        subtitle={t('ui.config.subtitle', 'Thiết lập mặc định cho giải đấu, luật tính điểm và giao diện bảng điểm.')}
         actions={
-          <>
-            <div className="relative w-full sm:w-80">
-              <label htmlFor="cfg-search" className="sr-only">
-                {t('ui.config.search', 'Tìm cài đặt')}
-              </label>
-              <MagnifyingGlassIcon className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-              <input
-                id="cfg-search"
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={t('ui.config.search_placeholder', 'Tìm cài đặt (vd: hiệp phụ, cảnh cáo)…')}
-                className={cx(ui.input, 'pl-8')}
-              />
-            </div>
-            <IconBtn icon={ArrowPathIcon} label={t('config_system.reload')} onClick={handleReload} disabled={loading} />
-          </>
+          <SearchField
+            id="cfg-search"
+            label={t('ui.config.search', 'Tìm cài đặt')}
+            value={query}
+            onChange={setQuery}
+            placeholder={t('ui.config.search_placeholder', 'Tìm cài đặt (vd: hiệp phụ, cảnh cáo)')}
+            className="w-[300px]"
+          />
         }
       />
 
       <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
         {/* Mục lục */}
-        <nav aria-label={t('ui.config.nav', 'Nhóm cài đặt')} className="lg:sticky lg:top-0 lg:w-56 lg:shrink-0">
+        <nav aria-label={t('ui.config.nav', 'Nhóm cài đặt')} className="lg:sticky lg:top-0 lg:w-[200px] lg:shrink-0">
           <ul className="flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible">
             {visibleSections.map((s) => (
               <li key={s.id}>
@@ -435,8 +433,8 @@ export default function ConfigSystem() {
                   className={cx(
                     'w-full whitespace-nowrap rounded-lg px-3 py-2 text-left text-sm transition-colors',
                     activeSection === s.id
-                      ? 'bg-blue-100 font-bold text-blue-900 dark:bg-blue-950 dark:text-blue-200'
-                      : 'font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                      ? 'bg-ws-subtle font-medium text-ws-text'
+                      : 'text-ws-muted hover:bg-ws-subtle hover:text-ws-text'
                   )}
                 >
                   {s.title}
@@ -513,13 +511,13 @@ export default function ConfigSystem() {
                 const allowed = Array.isArray(allowedOptions[name]) ? allowedOptions[name].map(String) : null;
                 return (
                   <div key={name} className={cx('flex flex-col gap-1', itemHidden('scoring', label) && 'hidden')}>
-                    <label htmlFor={name} className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+                    <label htmlFor={name} className={cx('text-sm font-medium', ui.text)}>
                       {label}
                     </label>
                     <select
                       id={name}
                       disabled={loading || locked}
-                      className={cx(ui.select, locked && 'cursor-not-allowed bg-slate-100 dark:bg-slate-800')}
+                      className={cx(ui.select, errors[name] && '!border-status-danger', locked && 'cursor-not-allowed bg-ws-subtle')}
                       {...register(name, requiredRule(label))}
                     >
                       <option value="">
@@ -534,7 +532,7 @@ export default function ConfigSystem() {
                         ))}
                     </select>
                     {errors[name] ? (
-                      <span className="text-xs font-medium text-red-600 dark:text-red-400">{errors[name].message}</span>
+                      <span className="text-xs font-medium text-status-danger">{errors[name].message}</span>
                     ) : locked ? (
                       <LockNote>{lockText}</LockNote>
                     ) : allowed ? (
@@ -546,8 +544,8 @@ export default function ConfigSystem() {
                 );
               })}
             </div>
-            <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-700">
-              <h3 className={cx('mb-3 text-sm font-semibold', ui.text)}>{t('ui.config.score_values', 'Giá trị điểm')}</h3>
+            <div className="mt-4">
+              <h3 className="sr-only">{t('ui.config.score_values', 'Giá trị điểm')}</h3>
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 {scoreFields.filter(notHidden).map((f) => renderUnitInput('scoring', f))}
               </div>
@@ -556,15 +554,15 @@ export default function ConfigSystem() {
 
           {/* 4. Chế độ áp dụng */}
           <SettingSection id="modes" title={sectionTitle('modes')} hidden={!sectionVisible('modes')}>
-            <div className="grid gap-x-8 gap-y-4 xl:grid-cols-2">
+            <div className="flex flex-wrap gap-x-12 gap-y-4">
               {modeGroups.map((g) => {
                 const items = g.items.filter(notHidden);
                 const groupHit = matches(g.title);
                 const allHidden = items.every((f) => itemHidden('modes', f.label) && !groupHit);
                 return (
                   <div key={g.key} className={cx(allHidden && 'hidden')}>
-                    <h3 className={cx('mb-1 text-sm font-semibold', ui.text)}>{g.title}</h3>
-                    <div className="divide-y divide-slate-100 dark:divide-slate-700/70">
+                    <h3 className={cx('mb-1.5 text-xs', ui.muted)}>{g.title}</h3>
+                    <div className="flex flex-col">
                       {items.map((f) => {
                         const locked = disabledFields.includes(f.name);
                         return (
@@ -608,7 +606,7 @@ export default function ConfigSystem() {
                 return (
                   <div key={g.key} className="flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-4">
                     <div className="flex items-center justify-between gap-2 sm:w-40 sm:shrink-0 sm:flex-col sm:items-start sm:pt-1">
-                      <span className="text-sm font-semibold text-slate-600 dark:text-slate-300">{g.title}</span>
+                      <span className={cx('text-sm font-medium', ui.text)}>{g.title}</span>
                       <Btn
                         size="xs"
                         variant="ghost"
@@ -671,31 +669,40 @@ export default function ConfigSystem() {
           {/* 7. Logo (lưu ngay qua API riêng) */}
           <LogoSection t={t} title={sectionTitle('logo')} hidden={!sectionVisible('logo')} />
 
-          {/* Thanh lưu */}
-          <StickyActionBar>
-            <span className="min-w-[200px] flex-1 text-sm">
+          {/* Thanh lưu (Figma M7: thẻ nổi sáng ở đáy) */}
+          <div
+            role="status"
+            className={cx(ui.card, 'sticky bottom-4 z-20 mt-2 flex flex-wrap items-center gap-3 px-4 py-3 shadow-[0_8px_24px_rgba(0,0,0,0.08)]')}
+          >
+            <div className="min-w-[200px] flex-1 text-sm">
               {submitError ? (
-                <b className="text-red-300">{submitError}</b>
+                <span className="font-medium text-status-danger">{submitError}</span>
               ) : dirty ? (
-                <>
-                  <b>{t('ui.config.unsaved', { defaultValue: '{{count}} thay đổi chưa lưu', count: changedLabels.length })}</b>
-                  <span className="text-slate-300">
-                    {' · '}
-                    {changedLabels.slice(0, 3).join(', ')}
-                    {changedLabels.length > 3 ? ` +${changedLabels.length - 3}` : ''}
-                  </span>
-                </>
+                <span className={ui.text}>
+                  {t('ui.config.unsaved', { defaultValue: '{{count}} thay đổi chưa lưu', count: changedLabels.length })}
+                  {' · '}
+                  {changedLabels.slice(0, 3).join(', ')}
+                  {changedLabels.length > 3 ? ` +${changedLabels.length - 3}` : ''}
+                </span>
               ) : (
-                <span className="text-slate-300">{t('ui.config.no_changes', 'Không có thay đổi chưa lưu')}</span>
+                <span className={ui.muted}>{t('ui.config.no_changes', 'Không có thay đổi chưa lưu')}</span>
               )}
-            </span>
+              {invalidCount > 0 && (
+                <div className="text-xs text-status-danger">
+                  {t('ui.config.invalid_count', { defaultValue: '{{count}} ô có giá trị không hợp lệ', count: invalidCount })}
+                </div>
+              )}
+            </div>
             <Btn variant="secondary" onClick={revertChanges} disabled={!dirty || loading}>
               {t('ui.config.revert', 'Huỷ thay đổi')}
             </Btn>
             <Btn variant="primary" onClick={save} loading={loading}>
               {loading ? t('config_system.saving') : t('config_system.save_config')}
+              <span aria-hidden="true">
+                <Kbd className="border-ws-on-primary text-ws-on-primary">Ctrl S</Kbd>
+              </span>
             </Btn>
-          </StickyActionBar>
+          </div>
         </form>
       </div>
     </div>

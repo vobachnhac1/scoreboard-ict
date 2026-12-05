@@ -1057,7 +1057,7 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
       const d = await open(S.M1);
       let page = await licensePage(S.M1);
       await U.waitText(page, 'Đã kiểm tra ngoại tuyến', { timeout: 30000 });
-      const m = (await U.bodyText(page)).match(/còn dùng ngoại tuyến (\d+) ngày/);
+      const m = (await U.bodyText(page)).match(/(?:còn dùng ngoại tuyến|Dùng ngoại tuyến được thêm)\s*(\d+) ngày/i);
       c.check(m && +m[1] >= 28, 'Không thấy số ngày còn được dùng ngoại tuyến');
       await U.gotoHash(page, '/bang-diem/doi-khang');
       await sleep(2500);
@@ -1203,7 +1203,7 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
       await leaveScoreboard(S.M3);
       const page = await licensePage(S.M3);
       // App có thể đã tự phát hiện khi mở lại màn hình (kiểm tra bản quyền lúc tải) → khi đó không còn nút Làm mới
-      const rf = page.locator('button:visible', { hasText: /^\s*Làm mới\s*$/ });
+      const rf = page.locator('button:visible', { hasText: /^\s*(Làm mới|Kiểm tra lại)\s*$/ });
       if (await rf.count()) await rf.first().click();
       await U.waitText(page, /Bản quyền đã bị thu hồi/, { timeout: 30000 });
       await U.waitText(page, /liên hệ/i);

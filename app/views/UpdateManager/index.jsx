@@ -1,14 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  ArrowDownTrayIcon,
-  ArrowPathIcon,
-  CheckCircleIcon,
-  CheckIcon,
-  ExclamationCircleIcon,
-  PowerIcon,
-} from "@heroicons/react/24/outline";
-import { Btn, Card, Pill, ProgressBar, SectionTitle, cx, ui } from "../../components/ui";
+import { Btn, Card, InfoList, PageHeader, ProgressBar, StatusChip, cx, ui } from "../../components/ui";
 
 const formatSize = (size) => {
   if (typeof size !== "number" || !isFinite(size)) return size || "";
@@ -180,182 +172,147 @@ export default function UpdateManager() {
   ];
 
   let title;
-  let tone = "slate";
+  let tone = "neutral";
   if (updateStatus === "checking") {
     title = t("update_manager.checking_new_version");
+    tone = "info";
   } else if (updateStatus === "error") {
     title = t("ui.update.error_title", "Không thể cập nhật");
-    tone = "red";
+    tone = "danger";
   } else if (updateStatus === "success") {
     title = t("update_manager.update_downloaded_success");
-    tone = "green";
+    tone = "success";
   } else if (updateStatus === "downloading") {
     title = t("ui.update.downloading_version", "Đang tải bản {{version}}", { version: latestVersion || "" });
-    tone = "blue";
+    tone = "info";
   } else if (updateStatus === "installing") {
     title = t("update_manager.installing");
-    tone = "blue";
+    tone = "info";
   } else if (isUpdateAvailable) {
-    title = `${t("update_manager.new_version_available")}: v${latestVersion}`;
-    tone = "blue";
+    title = `${t("update_manager.new_version_available")}: ${latestVersion}`;
+    tone = "info";
   } else if (lastChecked || latestVersion) {
     title = t("update_manager.using_latest_version");
-    tone = "green";
+    tone = "success";
   } else {
     title = t("ui.update.not_checked", "Chưa kiểm tra cập nhật");
   }
 
-  const StatusIcon = tone === "red" ? ExclamationCircleIcon : tone === "green" ? CheckCircleIcon : updateStatus === "checking" ? ArrowPathIcon : ArrowDownTrayIcon;
-  const iconTone = {
-    slate: "bg-slate-100 text-slate-500 dark:bg-slate-700 dark:text-slate-300",
-    blue: "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300",
-    green: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
-    red: "bg-red-100 text-red-600 dark:bg-red-950 dark:text-red-300",
-  }[tone];
+  // Figma M11: chip trạng thái "Bước 2/3 · Đang tải" phía trên tiêu đề
+  const chipText =
+    step > 0
+      ? `${t("ui.update.step_n", "Bước {{n}}/3", { n: step })} · ${stepLabels[step - 1]}`
+      : updateStatus === "error"
+        ? t("ui.update.chip_error", "Lỗi")
+        : updateStatus === "checking"
+          ? t("update_manager.checking")
+          : tone === "success"
+            ? t("ui.update.chip_latest", "Mới nhất")
+            : t("ui.update.chip_idle", "Chưa kiểm tra");
 
   const changelog = updateInfo && Array.isArray(updateInfo.changelog) ? updateInfo.changelog : [];
+  const sizeText = updateInfo?.size && updateInfo.size !== "Unknown" ? formatSize(updateInfo.size) : null;
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-4">
-      {/* Trạng thái cập nhật: 1 thẻ đổi theo bước */}
-      <Card padded={false} className="p-5" aria-labelledby="upd-status">
-        <div className="flex flex-wrap items-start gap-3">
-          <div className={cx("flex h-10 w-10 shrink-0 items-center justify-center rounded-full", iconTone)}>
-            <StatusIcon className={cx("h-5 w-5", updateStatus === "checking" && "animate-spin")} aria-hidden="true" />
-          </div>
-          <div className="min-w-[200px] flex-1">
-            <h2 id="upd-status" className={cx("text-base font-semibold", ui.text)} aria-live="polite">
-              {title}
-            </h2>
-            <p className={cx("mt-0.5 text-sm", ui.muted)}>
-              {t("update_manager.current_version")} <b className={ui.text}>v{currentVersion}</b>
-              {isUpdateAvailable && updateInfo && (
-                <>
-                  {" · "}
-                  {t("update_manager.release_date")} {updateInfo.releaseDate}
-                  {updateInfo.size && updateInfo.size !== "Unknown" && (
-                    <>
-                      {" · "}
-                      {t("update_manager.size")} {formatSize(updateInfo.size)}
-                    </>
-                  )}
-                </>
-              )}
-            </p>
-          </div>
-          {step > 0 && <Pill tone="blue">{t("ui.update.step_n", "Bước {{n}}/3", { n: step })}</Pill>}
-        </div>
-
-        {step > 0 && (
-          <ol aria-label={t("ui.update.steps_aria", "Các bước cập nhật")} className="mt-4 flex flex-wrap gap-2 text-sm">
-            {stepLabels.map((label, i) => {
-              const n = i + 1;
-              const done = n < step;
-              const current = n === step;
-              return (
-                <li
-                  key={label}
-                  aria-current={current ? "step" : undefined}
-                  className={cx(
-                    "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-semibold",
-                    done && "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300",
-                    current && "border-blue-300 bg-blue-50 text-blue-800 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300",
-                    !done && !current && "border-slate-200 text-slate-500 dark:border-slate-700 dark:text-slate-400"
-                  )}
-                >
-                  {done ? <CheckIcon className="h-4 w-4" aria-hidden="true" /> : <span aria-hidden="true">{n}.</span>}
-                  {label}
-                </li>
-              );
-            })}
-          </ol>
-        )}
-
-        {(updateStatus === "downloading" || updateStatus === "installing") && (
-          <div className="mt-4">
-            <div className={cx("mb-1.5 flex justify-between text-sm", ui.muted)}>
-              <span>{updateStatus === "downloading" ? t("update_manager.downloading") : t("update_manager.installing")}</span>
-              {updateStatus === "downloading" && <span className={cx("font-semibold tabular-nums", ui.text)}>{percent}%</span>}
-            </div>
-            <ProgressBar value={updateStatus === "downloading" ? percent : 100} className="h-2" label={t("ui.update.progress_aria", "Tiến độ tải")} />
-          </div>
-        )}
-
-        {updateStatus === "error" && errorMessage && (
-          <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
-            {errorMessage}
-          </p>
-        )}
-
-        {updateStatus === "success" && <p className={cx("mt-3 text-sm", ui.muted)}>{t("update_manager.click_to_install_restart")}</p>}
-        {isUpdateAvailable && updateStatus !== "success" && (
-          <p className={cx("mt-3 text-sm", ui.muted)}>
-            {t("ui.update.install_hint", "Nên cài đặt khi không có trận đang diễn ra. Dữ liệu giải và cấu hình được giữ nguyên.")}
-          </p>
-        )}
-
-        <div className="mt-4 flex flex-wrap gap-2">
-          {updateStatus === "success" ? (
-            <Btn variant="primary" icon={PowerIcon} onClick={installUpdate}>
-              {t("update_manager.install_and_restart")}
-            </Btn>
-          ) : isUpdateAvailable && updateInfo ? (
-            <Btn variant="primary" icon={ArrowDownTrayIcon} onClick={downloadAndInstall} disabled={updateStatus === "downloading" || updateStatus === "installing"}>
-              {updateStatus === "downloading"
-                ? t("update_manager.downloading_short")
-                : updateStatus === "installing"
-                  ? t("update_manager.installing_short")
-                  : t("update_manager.download_and_install")}
-            </Btn>
-          ) : null}
-          <Btn
-            variant={updateStatus === "success" || (isUpdateAvailable && updateInfo) ? "secondary" : "primary"}
-            icon={ArrowPathIcon}
-            onClick={checkForUpdates}
-            disabled={busy}
-          >
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        className="!mb-0"
+        eyebrow={t("ui.nav.group_system", "Hệ thống")}
+        title={t("ui.update.page_title", "Cập nhật phần mềm")}
+        actions={
+          <Btn onClick={checkForUpdates} disabled={busy}>
             {updateStatus === "checking" ? t("update_manager.checking") : t("update_manager.check_now")}
           </Btn>
-        </div>
-      </Card>
+        }
+      />
 
-      {/* Ghi chú phát hành */}
-      {isUpdateAvailable && updateInfo && (
-        <Card padded={false} className="p-5">
-          <SectionTitle title={t("ui.update.whats_new", "Có gì mới trong v{{version}}", { version: updateInfo.version })} className="mb-3" />
-          {changelog.length > 0 ? (
-            <ul className={cx("flex list-disc flex-col gap-1.5 pl-5 text-sm", ui.text)}>
-              {changelog.map((item, index) => (
-                <li key={index}>{noteText(item)}</li>
-              ))}
-            </ul>
-          ) : (
-            <p className={cx("text-sm", ui.muted)}>{t("ui.update.no_notes", "Bản phát hành không kèm ghi chú.")}</p>
+      <div className="flex max-w-[916px] flex-col gap-4">
+        {/* Trạng thái cập nhật: 1 thẻ đổi theo bước */}
+        <Card className="!p-6" aria-labelledby="upd-status">
+          <StatusChip tone={tone}>{chipText}</StatusChip>
+          <h2 id="upd-status" className={cx("mt-2 text-xl font-semibold", ui.text)} aria-live="polite">
+            {title}
+          </h2>
+          <p className={cx("mt-1 text-sm", ui.muted)}>
+            {t("ui.update.using", "Bạn đang dùng {{version}}", { version: currentVersion })}
+            {isUpdateAvailable && updateInfo?.releaseDate && ` · ${t("ui.update.released", "phát hành {{date}}", { date: updateInfo.releaseDate })}`}
+            {isUpdateAvailable && sizeText && ` · ${sizeText}`}
+          </p>
+
+          {(updateStatus === "downloading" || updateStatus === "installing") && (
+            <div className="mt-4 max-w-[832px]">
+              <ProgressBar value={updateStatus === "downloading" ? percent : 100} label={t("ui.update.progress_aria", "Tiến độ tải")} />
+              <p className={cx("mt-2 font-mono text-xs", ui.muted)}>
+                {updateStatus === "downloading" ? `${percent}%` : t("update_manager.installing")}
+              </p>
+            </div>
+          )}
+
+          {updateStatus === "error" && errorMessage && (
+            <p role="alert" className="mt-3 text-sm text-status-danger">
+              {errorMessage}
+            </p>
+          )}
+
+          {updateStatus === "success" && <p className={cx("mt-3 text-sm", ui.muted)}>{t("update_manager.click_to_install_restart")}</p>}
+          {isUpdateAvailable && updateStatus !== "success" && (
+            <p className="mt-3 text-sm text-amber-700 dark:text-amber-400">
+              {t("ui.update.install_hint", "Nên cài đặt khi không có trận đang diễn ra. Dữ liệu giải và cấu hình được giữ nguyên.")}
+            </p>
+          )}
+
+          {(updateStatus === "success" || (isUpdateAvailable && updateInfo)) && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {updateStatus === "success" ? (
+                <Btn variant="primary" onClick={installUpdate}>
+                  {t("update_manager.install_and_restart")}
+                </Btn>
+              ) : (
+                <Btn variant="primary" onClick={downloadAndInstall} disabled={updateStatus === "downloading" || updateStatus === "installing"}>
+                  {updateStatus === "downloading"
+                    ? t("update_manager.downloading_short")
+                    : updateStatus === "installing"
+                      ? t("update_manager.installing_short")
+                      : t("update_manager.download_and_install")}
+                </Btn>
+              )}
+            </div>
           )}
         </Card>
-      )}
 
-      {/* Thông tin phiên bản */}
-      <Card padded={false} className="p-5" aria-label={t("update_manager.system_info")}>
-        <dl className="grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
-          <div>
-            <dt className={ui.muted}>{t("update_manager.current_version")}</dt>
-            <dd className={cx("font-semibold", ui.text)}>v{currentVersion}</dd>
-          </div>
-          <div>
-            <dt className={ui.muted}>{t("ui.update.last_checked", "Kiểm tra lần cuối")}</dt>
-            <dd className={cx("font-semibold", ui.text)}>{lastChecked ? lastChecked.toLocaleTimeString("vi-VN", { hour12: false }) : "—"}</dd>
-          </div>
-          <div>
-            <dt className={ui.muted}>{t("update_manager.operating_system")}</dt>
-            <dd className={cx("font-semibold", ui.text)}>{navigator.platform}</dd>
-          </div>
-          <div>
-            <dt className={ui.muted}>{t("update_manager.browser")}</dt>
-            <dd className={cx("break-all font-semibold", ui.text)}>{navigator.userAgent.split(" ").slice(-1)[0]}</dd>
-          </div>
-        </dl>
-      </Card>
+        {/* Ghi chú phát hành */}
+        {isUpdateAvailable && updateInfo && (
+          <Card className="!p-5">
+            <h2 className={cx("text-lg font-semibold", ui.text)}>
+              {t("ui.update.whats_new2", "Có gì mới trong {{version}}", { version: updateInfo.version })}
+            </h2>
+            {changelog.length > 0 ? (
+              <ul className={cx("mt-2 flex flex-col gap-1 text-sm", ui.text)}>
+                {changelog.map((item, index) => (
+                  <li key={index}>· {noteText(item)}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className={cx("mt-2 text-sm", ui.muted)}>{t("ui.update.no_notes", "Bản phát hành không kèm ghi chú.")}</p>
+            )}
+          </Card>
+        )}
+
+        {/* Thông tin phiên bản */}
+        <Card className="!px-5 !pb-3 !pt-2" aria-label={t("update_manager.system_info")}>
+          <InfoList
+            rows={[
+              { key: "v", label: t("update_manager.current_version"), value: currentVersion, mono: true },
+              {
+                key: "last",
+                label: t("ui.update.last_checked", "Kiểm tra lần cuối"),
+                value: lastChecked ? lastChecked.toLocaleTimeString("vi-VN", { hour12: false, hour: "2-digit", minute: "2-digit" }) : "—",
+              },
+              { key: "os", label: t("update_manager.operating_system"), value: navigator.platform },
+            ]}
+          />
+        </Card>
+      </div>
     </div>
   );
 }

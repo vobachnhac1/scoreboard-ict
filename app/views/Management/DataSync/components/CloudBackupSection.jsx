@@ -1,7 +1,6 @@
 import React from "react";
 import {
   ArrowPathIcon,
-  ArrowUturnLeftIcon,
   CloudArrowUpIcon,
   CloudIcon,
   ExclamationTriangleIcon,
@@ -9,7 +8,6 @@ import {
 import { Btn, Card, EmptyState, Pill, ProgressBar, SectionTitle, cx, ui } from "../../../../components/ui";
 import { fmtBytes, fmtDateTime } from "../../../../common/cloudApi";
 
-const KIND_TONE = { MANUAL: "blue", SCHEDULED: "slate", PRE_RESTORE: "amber", TOURNAMENT_END: "green" };
 
 export const cloudKindLabel = (t, kind) =>
   ({
@@ -141,19 +139,19 @@ const CloudBackupSection = ({ t, cloud, showConfirm, showDanger, showAlert, show
 
       <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3">
         <Card>
-          <div className={cx("text-sm font-semibold", ui.muted)}>{t("ui.cloud.storage", { defaultValue: "Dung lượng đã dùng" })}</div>
-          <div className={cx("mt-1 text-lg font-bold tabular-nums", ui.text)}>
-            {fmtBytes(usedBytes)} <span className={cx("text-sm font-medium", ui.muted)}>/ {fmtBytes(quotaBytes)}</span>
+          <div className={cx("text-sm font-medium", ui.text)}>{t("ui.cloud.storage", { defaultValue: "Dung lượng đã dùng" })}</div>
+          <div className={cx("mt-1.5 text-[30px] font-semibold leading-9 tabular-nums tracking-tight", ui.text)}>
+            {fmtBytes(usedBytes)} / {fmtBytes(quotaBytes)}
           </div>
           <ProgressBar value={pct} className="mt-2" label={t("ui.cloud.storage", { defaultValue: "Dung lượng đã dùng" })} />
-          <p className={cx("mt-2 text-xs", ui.muted)}>
+          <p className={cx("mt-1 text-xs", ui.muted)}>
             {t("ui.cloud.storage_hint", { defaultValue: "Khi đầy, các bản cũ nhất không ghim sẽ tự được xoá." })}
           </p>
         </Card>
         <Card>
-          <div className={cx("text-sm font-semibold", ui.muted)}>{t("ui.cloud.last_backup", { defaultValue: "Lần sao lưu cuối" })}</div>
-          <div className={cx("mt-1 text-lg font-bold", ui.text)}>{fmtDateTime(lastBackupAt)}</div>
-          <p className={cx("mt-2 text-xs", ui.muted)}>
+          <div className={cx("text-sm font-medium", ui.text)}>{t("ui.cloud.last_backup", { defaultValue: "Lần sao lưu cuối" })}</div>
+          <div className={cx("mt-1.5 text-[30px] font-semibold leading-9 tabular-nums tracking-tight", ui.text)}>{fmtDateTime(lastBackupAt)}</div>
+          <p className={cx("mt-1 text-xs", ui.muted)}>
             {status?.autoBackup?.enabled !== false
               ? t("ui.cloud.auto_every", {
                   hours: status?.autoBackup?.intervalHours || 24,
@@ -164,7 +162,7 @@ const CloudBackupSection = ({ t, cloud, showConfirm, showDanger, showAlert, show
         </Card>
         <Card>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className={cx("text-sm font-semibold", ui.muted)}>{t("ui.cloud.customer", { defaultValue: "Khách hàng" })}</div>
+            <div className={cx("text-sm font-medium", ui.text)}>{t("ui.cloud.customer", { defaultValue: "Khách hàng" })}</div>
             {status &&
               (connected ? (
                 <Pill tone="green" dot>{t("ui.cloud.connected", { defaultValue: "Đã kết nối" })}</Pill>
@@ -172,8 +170,8 @@ const CloudBackupSection = ({ t, cloud, showConfirm, showDanger, showAlert, show
                 <Pill tone="amber" dot>{t("ui.cloud.not_connected_short", { defaultValue: "Chưa kết nối máy chủ" })}</Pill>
               ))}
           </div>
-          <div className={cx("mt-1 truncate text-lg font-bold", ui.text)}>{status?.customer?.name || "—"}</div>
-          <p className={cx("mt-2 text-xs", ui.muted)}>
+          <div className={cx("mt-1.5 truncate text-[30px] font-semibold leading-9 tracking-tight", ui.text)}>{status?.customer?.name || "—"}</div>
+          <p className={cx("mt-1 text-xs", ui.muted)}>
             {t("ui.cloud.last_online", { defaultValue: "Xác thực online lần cuối" })}: {fmtDateTime(status?.lastOnlineAt)}
           </p>
         </Card>
@@ -197,23 +195,18 @@ const CloudBackupSection = ({ t, cloud, showConfirm, showDanger, showAlert, show
             <tbody>
               {backups.map((b) => (
                 <tr key={b.id} className={ui.tr}>
-                  <td className={cx(ui.td, "whitespace-nowrap tabular-nums")}>{fmtDateTime(b.createdAt)}</td>
+                  <td className={cx(ui.td, "whitespace-nowrap font-mono")}>{fmtDateTime(b.createdAt)}</td>
                   <td className={ui.td}>{b.device?.name || b.device?.deviceId || "—"}</td>
                   <td className={ui.td}>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Pill tone={KIND_TONE[b.kind] || "slate"}>{cloudKindLabel(t, b.kind)}</Pill>
-                      {b.pinned && <Pill tone="purple">{t("ui.cloud.pinned", { defaultValue: "Đã ghim" })}</Pill>}
-                    </div>
+                    {cloudKindLabel(t, b.kind)}
                   </td>
-                  <td className={cx(ui.td, "whitespace-nowrap tabular-nums")}>{fmtBytes(b.sizeBytes)}</td>
-                  <td className={cx(ui.td, "max-w-[260px] truncate")} title={b.note || b.meta?.label || ""}>
-                    {b.note || b.meta?.label || "—"}
+                  <td className={cx(ui.td, "whitespace-nowrap font-mono")}>{fmtBytes(b.sizeBytes)}</td>
+                  <td className={cx(ui.td, "max-w-[260px] truncate", ui.muted)} title={b.note || b.meta?.label || ""}>
+                    {[b.pinned && t("ui.cloud.pinned", { defaultValue: "Đã ghim" }), b.note || b.meta?.label].filter(Boolean).join(" · ")}
                   </td>
                   <td className={cx(ui.td, "text-right")}>
                     <Btn
                       size="sm"
-                      variant="ghost"
-                      icon={ArrowUturnLeftIcon}
                       onClick={() => handleRestore(b)}
                       disabled={!!busy}
                       loading={busy === "restore"}

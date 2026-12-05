@@ -149,7 +149,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     await openCfg(p);
     const before = await getCfg(a.api);
     const field = (id) => p.locator('#' + id);
-    const errOf = (id) => field(id).locator('xpath=ancestor::div[contains(@class,"flex-col")][1]').locator('span.text-red-600');
+    const errOf = (id) => field(id).locator('xpath=ancestor::div[contains(@class,"flex-col")][1]').locator('span.text-status-danger');
     const trySave = async () => { await clearToasts(p); await saveCfg(p); await sleep(700); };
     const notSaved = async (label) => {
       const now = await getCfg(a.api);

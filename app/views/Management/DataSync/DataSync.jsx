@@ -4,8 +4,6 @@ import { useNavigate } from "react-router-dom";
 import {
   ArrowDownTrayIcon,
   ArrowPathIcon,
-  ArrowUpTrayIcon,
-  CloudArrowUpIcon,
   PaperAirplaneIcon,
   TrashIcon,
 } from "@heroicons/react/24/outline";
@@ -30,13 +28,13 @@ const API_BASE = "http://localhost:6789/api/sync";
 
 /** Thẻ trạng thái nhỏ ở đầu trang */
 const StatusCard = ({ id, title, status, detail, actions }) => (
-  <section aria-labelledby={id} className={cx(ui.card, "flex flex-col gap-2 p-4")}>
-    <h2 id={id} className={cx("text-sm font-semibold", ui.muted)}>
+  <section aria-labelledby={id} className={cx(ui.card, "flex flex-col px-5 pb-4 pt-5")}>
+    <h2 id={id} className={cx("text-lg font-semibold", ui.text)}>
       {title}
     </h2>
-    <div className={cx("text-base font-bold", ui.text)}>{status}</div>
-    {detail && <div className={cx("text-sm", ui.muted)}>{detail}</div>}
-    <div className="mt-1 flex flex-wrap gap-2">{actions}</div>
+    <div className={cx("mt-1.5 text-sm", ui.text)}>{status}</div>
+    {detail && <div className={cx("mt-1.5 text-sm", ui.muted)}>{detail}</div>}
+    <div className="mt-2.5 flex flex-wrap gap-2">{actions}</div>
   </section>
 );
 
@@ -45,7 +43,7 @@ const Dot = ({ tone }) => (
     aria-hidden="true"
     className={cx(
       "mr-1.5 inline-block h-2 w-2 rounded-full align-middle",
-      tone === "green" ? "bg-emerald-500" : tone === "red" ? "bg-red-500" : tone === "amber" ? "bg-amber-500" : "bg-slate-400"
+      tone === "green" ? "bg-status-success" : tone === "red" ? "bg-status-danger" : tone === "amber" ? "bg-status-warning" : "bg-ws-muted"
     )}
   />
 );
@@ -211,17 +209,17 @@ const DataSync = () => {
     <div className="flex flex-col gap-4">
       <PageHeader
         className="!mb-0"
+        eyebrow={t("ui.nav.group_after", { defaultValue: "Sau giải" })}
         title={t("ui.sync.title", { defaultValue: "Đồng bộ & sao lưu" })}
-        subtitle={t("data_sync.description")}
         actions={
           <>
             {/* Figma N2 / N3: ghép máy theo nhóm sân thay cho gửi tay */}
-            <Btn variant="primary" onClick={() => navigate("/management/court-group")}>
+            <Btn variant="ghost" onClick={() => navigate("/management/court-group")}>
               {t("ui.group.title_short", { defaultValue: "Nhóm sân" })}
             </Btn>
-            <Btn onClick={() => setWebDialog("web")}>{t("ui.web.title", { defaultValue: "Đưa kết quả lên web" })}</Btn>
-            <Btn icon={ArrowPathIcon} onClick={handleRefreshAll} loading={isRefreshing || isScanning}>
-              {(isRefreshing || isScanning) ? t("data_sync.scanning") : t("data_sync.refresh_data")}
+            <Btn variant="ghost" onClick={() => setWebDialog("web")}>{t("ui.web.title", { defaultValue: "Đưa kết quả lên web" })}</Btn>
+            <Btn onClick={handleRefreshAll} loading={isRefreshing || isScanning}>
+              {(isRefreshing || isScanning) ? t("data_sync.scanning") : t("ui.sync.refresh", { defaultValue: "Làm mới" })}
             </Btn>
           </>
         }
@@ -252,7 +250,7 @@ const DataSync = () => {
       <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-3">
         <StatusCard
           id="sync-card-lan"
-          title={t("ui.sync.lan_title", { defaultValue: "Kết nối mạng LAN" })}
+          title={t("ui.sync.lan_title", { defaultValue: "Mạng nội bộ" })}
           status={
             isManualConnected && manualServerInfo ? (
               <><Dot tone="green" />{t("ui.sync.lan_connected", { name: targetName, defaultValue: "Đã nối với {{name}}" })}</>
@@ -274,7 +272,7 @@ const DataSync = () => {
                 <Btn size="sm" onClick={handleQuickSyncAll} loading={syncing}>
                   {syncing ? t("data_sync.processing") : t("ui.sync.quick_sync_all", { defaultValue: "Gửi toàn bộ dữ liệu" })}
                 </Btn>
-                <Btn size="sm" variant="danger-outline" onClick={handleManualDisconnect}>
+                <Btn size="sm" variant="ghost" onClick={handleManualDisconnect}>
                   {t("ui.sync.disconnect_short", { defaultValue: "Ngắt" })}
                 </Btn>
               </>
@@ -290,7 +288,7 @@ const DataSync = () => {
                 >
                   {isScanning ? t("data_sync.scanning") : t("data_sync.scan_network")}
                 </Btn>
-                <Btn size="sm" onClick={() => setShowConnectDialog(true)}>
+                <Btn size="sm" variant="ghost" onClick={() => setShowConnectDialog(true)}>
                   {t("ui.sync.connect_ellipsis", { defaultValue: "Kết nối…" })}
                 </Btn>
               </>
@@ -301,15 +299,15 @@ const DataSync = () => {
         <StatusCard
           id="sync-card-local"
           title={t("ui.sync.local_title", { defaultValue: "Sao lưu trên máy" })}
-          status={t("ui.sync.local_status", { defaultValue: "Tệp CSDL .sqlite" })}
+          status={<><Dot tone="slate" />{t("ui.sync.local_status_file", { defaultValue: "Tệp .sqlite" })}</>}
           detail={t("ui.sync.local_detail", { defaultValue: "Tải bản sao về máy hoặc khôi phục từ tệp có sẵn" })}
           actions={
             <>
-              <Btn size="sm" icon={ArrowDownTrayIcon} onClick={handleLocalBackup}>
+              <Btn size="sm" onClick={handleLocalBackup}>
                 {t("ui.sync.backup_now", { defaultValue: "Sao lưu ngay" })}
               </Btn>
-              <Btn size="sm" icon={ArrowUpTrayIcon} onClick={() => restoreInputRef.current?.click()}>
-                {t("ui.sync.restore_file", { defaultValue: "Khôi phục từ file…" })}
+              <Btn size="sm" variant="ghost" onClick={() => restoreInputRef.current?.click()}>
+                {t("ui.sync.restore_from_file", { defaultValue: "Khôi phục từ tệp" })}
               </Btn>
               <input
                 ref={restoreInputRef}
@@ -350,14 +348,13 @@ const DataSync = () => {
               <>
                 <Btn
                   size="sm"
-                  icon={CloudArrowUpIcon}
                   onClick={handleCloudBackupNow}
                   loading={cloud.busy === "backup"}
                   disabled={!cloud.status?.connected || !!cloud.busy}
                 >
                   {t("ui.cloud.backup_now", { defaultValue: "Sao lưu ngay" })}
                 </Btn>
-                <Btn size="sm" onClick={() => setActiveTab("cloud")}>
+                <Btn size="sm" variant="ghost" onClick={() => setActiveTab("cloud")}>
                   {t("ui.cloud.view_backups", { defaultValue: "Xem bản sao lưu" })}
                 </Btn>
               </>

@@ -382,7 +382,14 @@ class SyncController {
      */
     async importToStaging(req, res) {
         try {
-            const { table, data, session_id, source_ip, meta, partial_rows } = req.body;
+            const { table, data, session_id, source_ip, partial_rows, source_name, scope } = req.body;
+            // Figma S1e: tên máy gửi + gửi đầy đủ / một phần đi kèm meta của từng bản ghi
+            let { meta } = req.body;
+            if ((source_name || scope) && (meta == null || (typeof meta === 'object' && !Array.isArray(meta)))) {
+                meta = { ...(meta || {}) };
+                if (source_name) meta.source_name = String(source_name).slice(0, 64);
+                if (scope === 'full' || scope === 'partial') meta.scope = scope;
+            }
 
             if (!table || !data || !session_id) {
                 return res.status(400).json({
@@ -430,7 +437,8 @@ class SyncController {
                         session_id,
                         table,
                         count: result.saved,
-                        source_ip: clientIP
+                        source_ip: clientIP,
+                        source_name: meta?.source_name || null
                     }
                 });
             }

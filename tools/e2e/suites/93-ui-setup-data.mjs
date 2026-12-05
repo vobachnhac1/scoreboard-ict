@@ -778,8 +778,8 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
   const sendAll = async (p) => {
     await clearToasts(p);
     await btn(p, 'Gửi toàn bộ dữ liệu').click();
-    const dlg = await openDialog(p, 'đồng bộ toàn bộ');
-    await dlg.getByRole('button', { name: 'OK', exact: true }).click();
+    // Figma S1b: hộp "Gửi dữ liệu sang …" chọn nhóm dữ liệu (thay cho hộp xác nhận OK)
+    await p.getByTestId('lan-send-confirm').click();
   };
   const sessionsOf = async (api) => (await api.get('/sync/staging/sessions')).body?.data || [];
   /** Máy B (không giao diện) duyệt & áp dụng mọi phiên đang chờ – như bấm "Áp dụng vào hệ thống" */
@@ -797,15 +797,21 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     if (r.status !== 200) throw new Error('B gửi sang A lỗi ' + r.status);
     return session_id;
   };
-  /** Máy A (giao diện): banner phiên chờ → Xem & áp dụng → (tuỳ chỉnh) → Áp dụng vào hệ thống */
+  /** Máy A (giao diện): banner gói chờ duyệt → Xem và duyệt → (tuỳ chỉnh) → Áp dụng N mục (Figma S1e/S1f) */
   const applyOnA = async (p, before) => {
     await openSync(p);
-    await p.getByText(/phiên dữ liệu nhận đang chờ áp dụng/).waitFor({ timeout: 15000 });
-    await btn(p, 'Xem & áp dụng').click();
-    await btn(p, 'Áp dụng vào hệ thống').waitFor({ timeout: 15000 });
+    await p.getByText(/gói dữ liệu nhận đang chờ duyệt/).waitFor({ timeout: 15000 });
+    await btn(p, 'Xem và duyệt').first().click();
+    // nhiều gói đang chờ → danh sách gói: mở gói mới nhất
+    if (!(await p.getByTestId('lan-review').count())) {
+      await p.getByTestId('lan-packages').waitFor({ timeout: 15000 });
+      await p.getByTestId('lan-packages').getByRole('button', { name: 'Xem và duyệt' }).first().click();
+    }
+    await p.getByTestId('lan-apply').waitFor({ timeout: 15000 });
+    await p.getByTestId('lan-review-row').first().waitFor({ timeout: 15000 });
     if (before) await before();
     await clearToasts(p);
-    await btn(p, 'Áp dụng vào hệ thống').click();
+    await p.getByTestId('lan-apply').click();
     return toast(p, 'Áp dụng thành công');
   };
   const SYN_DK = `DK-Đồng bộ ${S.tag}`;
@@ -813,7 +819,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
 
   ui({
     id: 'SYN-M-01', area: '70-sync', title: 'Đồng bộ toàn bộ giữa 2 máy trong cùng mạng LAN (cả 2 chiều)', kind: 'happy', priority: 'P0',
-    steps: ['Máy A (app): Đồng bộ & sao lưu → Kết nối… → nhập IP:cổng của máy B → Kết nối', 'Máy A: Gửi toàn bộ dữ liệu → OK', 'Máy B: duyệt các phiên chờ → áp dụng', 'Chiều ngược lại: máy B gửi 1 giải sang A; máy A thấy thông báo phiên chờ → Xem & áp dụng → Áp dụng vào hệ thống'],
+    steps: ['Máy A (app): Đồng bộ & sao lưu → Kết nối… → nhập IP:cổng của máy B → Kết nối', 'Máy A: Gửi toàn bộ dữ liệu → Gửi N bản ghi', 'Máy B: duyệt các phiên chờ → áp dụng', 'Chiều ngược lại: máy B gửi 1 giải sang A; máy A thấy thông báo gói chờ duyệt → Xem và duyệt → Áp dụng N mục'],
     expected: 'A báo "Kết nối thành công" và "Đã nối với <B>"; gửi xong báo "Đồng bộ toàn bộ dữ liệu thành công!"; B có giải đối kháng đủ 3 trận và nội dung quyền đúng 2 VĐV (không nhân đôi); A nhận giải của B đủ 4 trận, phiên chuyển hết chờ',
   }, async (c, a) => {
     const p = a.page;
@@ -904,7 +910,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
   ui({
     id: 'SYN-M-03', area: '70-sync', title: 'Máy đích tắt / sai IP / khác mạng', kind: 'error', priority: 'P1',
     steps: ['Kết nối tới IP không tồn tại (10.255.255.1)', 'Kết nối tới IP:cổng không có máy nào chạy', 'Nhập địa chỉ sai định dạng', 'Kết nối đúng máy C rồi tắt máy C → Gửi toàn bộ dữ liệu', 'Quét mạng'],
-    expected: 'IP không tồn tại: báo hết thời gian chờ dưới ô nhập trong ≤ 10 giây; cổng không có máy: báo "Không kết nối được máy kia"; địa chỉ sai: báo "Địa chỉ chưa đúng"; máy đích tắt: báo lỗi đồng bộ, nút trở lại bình thường; quét mạng xong (≤ 90 giây) báo kết quả, không treo',
+    expected: 'IP không tồn tại: báo hết thời gian chờ dưới ô nhập trong ≤ 10 giây; cổng không có máy: báo "Không kết nối được máy kia"; địa chỉ sai: báo "Địa chỉ chưa đúng"; máy đích tắt: bảng "Mất kết nối với …" có "Gửi tiếp từ lô k", nút trở lại bình thường; quét mạng xong (≤ 90 giây) báo kết quả, không treo',
   }, async (c, a) => {
     const p = a.page;
     await openSync(p);
@@ -931,8 +937,12 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     await C.stop();
     t0 = Date.now();
     await sendAll(p);
-    await toast(p, 'Lỗi khi đồng bộ toàn bộ', { timeout: 40000 });
+    // Figma S1d: bảng "Mất kết nối với …" giữ lô đang dở, có "Gửi tiếp từ lô k"
+    const panel = p.getByTestId('lan-send-progress');
+    await panel.filter({ hasText: 'Mất kết nối với' }).waitFor({ timeout: 40000 });
     c.check(Date.now() - t0 <= 35000, `Báo lỗi sau ${Date.now() - t0} ms`);
+    c.check(await panel.getByRole('button', { name: /^Gửi tiếp từ lô \d+/ }).isVisible(), 'Thiếu nút Gửi tiếp');
+    await panel.getByRole('button', { name: 'Đóng', exact: true }).click();
     await waitFor(async () => btn(p, 'Gửi toàn bộ dữ liệu').isEnabled(), { timeout: 5000, label: 'nút Gửi toàn bộ trở lại' });
     await btn(p, 'Ngắt').click();
     // Quét mạng (màn hình tự quét 1 lần khi mở – chờ xong rồi bấm quét lại)
@@ -943,13 +953,13 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     const dlgText = await p.locator('[role="dialog"]').last().innerText();
     const none = dlgText.includes('Không tìm thấy máy nào đang trực tuyến');
     c.note(`Quét mạng ${Math.round((Date.now() - t0) / 1000)} giây – ${none ? 'không tìm thấy máy' : 'có máy khác trong mạng LAN thật'}`);
-    c.check(none || /Kết nối ngay/.test(dlgText), 'Quét xong không hiện kết quả');
+    c.check(none || /Máy tìm thấy trong mạng · [1-9]/.test(dlgText), 'Quét xong không hiện kết quả');
     await p.keyboard.press('Escape');
   });
 
   ui({
     id: 'SYN-M-04', area: '70-sync', title: 'Xung đột: cả 2 máy cùng sửa một giải', kind: 'error', priority: 'P1',
-    steps: ['A và B cùng có giải X (6 trận); A (máy nhận) sửa VĐV dòng 3, B sửa VĐV dòng 5', 'B gửi giải X sang A', 'A: Xem & áp dụng → Cách xử lý: Cập nhật → chọn bản ghi đích = giải X của A → Xác nhận → Áp dụng'],
+    steps: ['A và B cùng có giải X (6 trận); A (máy nhận) sửa VĐV dòng 3, B sửa VĐV dòng 5', 'B gửi giải X sang A', 'A: Xem và duyệt → dòng X → Đổi → Cập nhật vào nội dung có sẵn → đích = giải X của A → Lưu cách xử lý → Áp dụng'],
     expected: 'Trước khi áp dụng A thấy cảnh báo "Bản ghi ID … trên máy này sẽ bị THAY bằng dữ liệu nhận"; sau áp dụng A vẫn 1 giải X, dữ liệu = bản của B (dòng 5 mới, dòng 3 về bản B), danh sách trận đủ 6 trận với tên mới',
   }, async (c, a) => {
     const p = a.page;
@@ -968,14 +978,15 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     await bSendToA([X]);
     let warned = false;
     await applyOnA(p, async () => {
-      await btn(p, 'Thêm mới', { exact: true }).click();
-      await btn(p, 'Cập nhật', { exact: true }).click();
-      await p.getByText('Chọn bản ghi đích').first().click();
+      // Figma S1f/S1g: dòng của X → Đổi → Cập nhật vào nội dung có sẵn → chọn đích = X của A → Lưu cách xử lý
+      const row = p.getByTestId('lan-review-row').filter({ hasText: X }).first();
+      await row.getByRole('button', { name: /^Đổi cách xử lý/ }).click();
+      await p.getByLabel('Cập nhật vào nội dung có sẵn').check();
       await p.locator('#pcm-search').fill(X);
-      await p.getByRole('button', { name: new RegExp(`^ID ${xA.id}\\b`) }).click();
-      await btn(p, 'Xác nhận', { exact: true }).click();
-      await p.getByText(`Đích: ID ${xA.id}`).or(p.getByText(`ID ${xA.id}`)).first().waitFor({ timeout: 5000 });
+      await p.getByRole('option', { name: new RegExp(`ID ${xA.id}\\b`) }).click();
       warned = await p.getByText(new RegExp(`Bản ghi ID ${xA.id} trên máy này sẽ bị THAY bằng dữ liệu nhận`)).isVisible();
+      await p.getByTestId('lan-map-save').click();
+      await row.filter({ hasText: 'Cập nhật' }).waitFor({ timeout: 5000 });
     });
     c.check(warned, 'Không cảnh báo dữ liệu máy nhận sẽ bị thay');
     const after = await dkByName(a.api, X);
@@ -991,7 +1002,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
   ui({
     id: 'SYN-M-05', area: '70-sync', title: 'Mất mạng giữa lúc gửi dữ liệu nhiều phần', kind: 'error', priority: 'P1',
     steps: ['Máy A có > 100 bản ghi giải', 'Kết nối qua đường mạng giả (proxy) tới máy B → Gửi toàn bộ dữ liệu', 'Mạng đứt ngay sau phần đầu tiên (100 bản ghi)', 'Máy B xem danh sách phiên, xoá phiên dở dang'],
-    expected: 'A báo lỗi gửi, nút trở lại bình thường; B chỉ có 1 phiên mới (100 bản ghi) ở trạng thái chờ, KHÔNG tự áp dụng (số giải trên B không đổi); xoá được phiên dở dang',
+    expected: 'A hiện bảng "Mất kết nối" dừng ở lô 2, nút trở lại bình thường; B chỉ có 1 phiên mới (100 bản ghi) ở trạng thái chờ, KHÔNG tự áp dụng (số giải trên B không đổi); xoá được phiên dở dang',
   }, async (c, a) => {
     const p = a.page;
     const need = 105 - (await listDk(a.api)).length;
@@ -1010,7 +1021,11 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
       await connectTo(p, proxy.url.replace(/^http:\/\//, '').replace(/\/.*$/, ''));
       await toast(p, 'Kết nối thành công');
       await sendAll(p);
-      await toast(p, 'Lỗi khi đồng bộ toàn bộ', { timeout: 45000 });
+      // Figma S1d: bảng "Mất kết nối với …" (đã gửi 100/N, dừng ở lô 2)
+      const panel = p.getByTestId('lan-send-progress').filter({ hasText: 'Mất kết nối với' });
+      await panel.waitFor({ timeout: 45000 });
+      c.check(/dừng ở lô 2\//.test(await panel.innerText()), 'Không nêu lô đang dở: ' + (await panel.innerText()).replace(/\s+/g, ' '));
+      await panel.getByRole('button', { name: 'Đóng', exact: true }).click();
       await waitFor(async () => btn(p, 'Gửi toàn bộ dữ liệu').isEnabled(), { timeout: 5000, label: 'nút Gửi toàn bộ trở lại' });
       const fresh = (await sessionsOf(S.B.api)).filter((s) => !bSes.has(s.session_id));
       c.eq(fresh.length, 1, 'Số phiên mới trên B');

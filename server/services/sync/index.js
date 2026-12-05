@@ -632,6 +632,7 @@ class SyncService {
                     MIN(received_at) as received_at,
                     COUNT(*) as total_records,
                     COUNT(DISTINCT table_name) as total_tables,
+                    GROUP_CONCAT(DISTINCT table_name) as table_names,
                     SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pending_count,
                     SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END) as approved_count,
                     (SELECT meta FROM sync_staging WHERE session_id = s.session_id LIMIT 1) as meta_sample

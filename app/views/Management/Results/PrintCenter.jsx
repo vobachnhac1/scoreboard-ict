@@ -5,16 +5,29 @@ import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import { Btn, Card, Checkbox, Kbd, PageHeader, cx, ui } from "../../../components/ui";
 import { printContext } from "../Draw/drawUtils";
-import { MEDAL, RESULTS_PATH, api, disciplineLabel, errMsg, pad2 } from "./resultsUtils";
+import { MEDAL, RESULTS_PATH, api, disciplineLabel, errMsg, fmtDateTime, pad2 } from "./resultsUtils";
 import { A4, buildPages, signerList } from "./ResultPrintPages";
+import { A4_LANDSCAPE, certEntries, certPages, recordPages } from "./ResultRecordPages";
 
 /**
  * Figma R6 · In / xuất kết quả. Trái: mẫu in, phạm vi, số bản, phần kèm theo. Phải: xem trước đúng trang sẽ in.
  * In → hộp in của hệ thống; Xuất PDF (app desktop) và Xuất Excel lưu file.
- * Query: ?dk=&content= (Nội dung này) · ?scope=locked · ?template=tally&disc=
+ * Query: ?dk=&content= (Nội dung này) · ?scope=locked · ?template=tally&disc= · ?template=record&match= (một trận / lượt) · ?template=cert
  */
 const PREVIEW_SCALE = 0.62;
 const OPTS_KEY = "ds.results.print";
+
+/** Trang của một lệnh in: biên bản / giấy chứng nhận dựng ở đây, mẫu còn lại ở buildPages */
+function buildAll({ t, job, ctx, opts }) {
+  if (job.template !== "record" && job.template !== "cert") return buildPages({ t, job, ctx, opts });
+  const printedAt = fmtDateTime();
+  const one =
+    job.template === "cert"
+      ? certPages({ t, contents: job.contents, ctx, opts, printedAt })
+      : job.contents.flatMap((d) => recordPages({ t, d, records: job.records[job.recKey(d)] || [], ctx, opts, printedAt }));
+  const copies = Math.max(1, Math.min(10, Number(opts.copies) || 1));
+  return Array.from({ length: copies }, (_, c) => one.map((p) => React.cloneElement(p, { key: `${c}-${p.key}` }))).flat();
+}
 
 const fileSafe = (s) => String(s || "").replace(/[\\/:*?"<>|]+/g, "-").trim().slice(0, 80);
 
@@ -23,7 +36,9 @@ export default function PrintCenter({ t }) {
   const q = new URLSearchParams(search);
   const ctxDk = q.get("dk") ? Number(q.get("dk")) : null;
   const ctxContent = q.get("content");
-  const [template, setTemplate] = useState(q.get("template") === "tally" ? "tally" : "content");
+  const ctxMatch = q.get("match") ? Number(q.get("match")) : null;
+  const [template, setTemplate] = useState(["tally", "record", "cert"].includes(q.get("template")) ? q.get("template") : "content");
+  const [records, setRecords] = useState({}); // key nội dung (#trận) → biên bản (R8 · R11 · R12)
   const [scope, setScope] = useState(ctxDk ? "this" : "locked");
   const [picked, setPicked] = useState([]);
   const [details, setDetails] = useState(null);
@@ -62,6 +77,7 @@ export default function PrintCenter({ t }) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const keyOf = (d) => `${d.dk_id}|${d.content ?? ""}`;
+  const recKey = (d) => `${keyOf(d)}${scope === "this" && ctxMatch ? `#${ctxMatch}` : ""}`;
   const withRows = (details || []).filter((d) => d.total > 0);
   const lockedList = withRows.filter((d) => d.locked);
   const thisOne = ctxDk ? withRows.find((d) => d.dk_id === ctxDk && (ctxContent == null || String(d.content ?? "") === ctxContent)) : null;
@@ -71,15 +87,32 @@ export default function PrintCenter({ t }) {
     return withRows.filter((d) => picked.includes(keyOf(d)));
   }, [scope, thisOne, details, picked]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Biên bản: tải theo từng nội dung trong phạm vi (một trận / lượt khi mở từ R2 / R3 với ?match=)
+  useEffect(() => {
+    if (template !== "record") return;
+    const need = contents.filter((d) => !records[recKey(d)]);
+    if (!need.length) return;
+    let alive = true;
+    Promise.all(need.map((d) => api.records(d.dk_id, d.content, scope === "this" ? ctxMatch : null).then((r) => [recKey(d), r.records])))
+      .then((list) => alive && setRecords((m) => ({ ...m, ...Object.fromEntries(list) })))
+      .catch((e) => alive && setError(errMsg(e)));
+    return () => {
+      alive = false;
+    };
+  }, [template, contents, scope]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const jobOf = () => (template === "tally" ? { template, tally } : { template, contents, records, recKey });
   const pages = useMemo(() => {
     if (!ctx) return [];
-    if (template === "tally") return tally ? buildPages({ t, job: { template, tally }, ctx, opts: { ...opts, copies: 1 } }) : [];
-    return buildPages({ t, job: { template, contents }, ctx, opts: { ...opts, copies: 1 } });
-  }, [ctx, template, tally, contents, opts, t]);
+    if (template === "tally") return tally ? buildAll({ t, job: jobOf(), ctx, opts: { ...opts, copies: 1 } }) : [];
+    return buildAll({ t, job: jobOf(), ctx, opts: { ...opts, copies: 1 } });
+  }, [ctx, template, tally, contents, records, opts, t]); // eslint-disable-line react-hooks/exhaustive-deps
   const printPages = useMemo(
-    () => (job && ctx ? buildPages({ t, job: template === "tally" ? { template, tally } : { template, contents }, ctx, opts }) : null),
+    () => (job && ctx ? buildAll({ t, job: jobOf(), ctx, opts }) : null),
     [job] // eslint-disable-line react-hooks/exhaustive-deps
   );
+  const landscape = template === "cert";
+  const paper = landscape ? A4_LANDSCAPE : A4;
   const drafts = template === "tally" ? (tally && !tally.final ? 1 : 0) : contents.filter((d) => !d.locked).length;
   const canPrint = pages.length > 0 && !busy;
 
@@ -89,7 +122,7 @@ export default function PrintCenter({ t }) {
     const id = setTimeout(async () => {
       try {
         if (job.mode === "pdf" && window.electron?.printToPdf) {
-          const bytes = await window.electron.printToPdf({});
+          const bytes = await window.electron.printToPdf({ landscape });
           saveAs(new Blob([bytes], { type: "application/pdf" }), `${fileName()}.pdf`);
           setJob(null);
           setBusy(false);
@@ -112,10 +145,11 @@ export default function PrintCenter({ t }) {
     return () => clearTimeout(id);
   }, [job]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const fileName = () =>
-    template === "tally"
-      ? fileSafe(`Tổng sắp huy chương${tally?.final ? "" : " (tạm tính)"}`)
-      : fileSafe(contents.length === 1 ? `Kết quả ${contents[0].name}` : `Kết quả ${contents.length} nội dung`);
+  const fileName = () => {
+    if (template === "tally") return fileSafe(`Tổng sắp huy chương${tally?.final ? "" : " (tạm tính)"}`);
+    const what = template === "record" ? "Biên bản" : template === "cert" ? "Giấy chứng nhận" : "Kết quả";
+    return fileSafe(contents.length === 1 ? `${what} ${contents[0].name}` : `${what} ${contents.length} nội dung`);
+  };
 
   const run = (mode) => {
     if (!canPrint) return;
@@ -161,6 +195,48 @@ export default function PrintCenter({ t }) {
         tally.rows.forEach((r) => ws.addRow([r.rank, r.unit, r.gold, r.silver, r.bronze, r.total]));
         ws.addRow(["", `Tổng cộng ${tally.rows.length} đơn vị`, tally.sum.gold, tally.sum.silver, tally.sum.bronze, tally.sum.total]).font = { bold: true };
         ws.getColumn(2).width = 36;
+      } else if (template === "cert") {
+        const ws = wb.addWorksheet(sheetName("Giấy chứng nhận"));
+        head(ws, t("ui.results.cert_list", "Danh sách giấy chứng nhận"), `${contents.length} nội dung`);
+        ws.addRow(["Số", "Họ tên / đơn vị", "Đơn vị", "Huy chương", "Nội dung", "Hạng", "Điểm", "Trạng thái"]).font = { bold: true };
+        certEntries(t, contents).forEach((e) => ws.addRow([e.no, e.name, e.unit, medalText(e.medal), e.d.name, e.rank ?? "", e.total ?? "", e.d.locked ? "Đã chốt" : "Bản nháp"]));
+        [2, 3, 5].forEach((c) => (ws.getColumn(c).width = 30));
+      } else if (template === "record") {
+        for (const d of contents) {
+          const recs = records[recKey(d)] || [];
+          const ws = wb.addWorksheet(sheetName(`BB ${d.name}`));
+          head(ws, `Biên bản ${d.discipline === "dk" ? "trận" : "lượt thi"} – ${d.name}`, d.locked ? `Đã chốt · ${d.lock.confirmer}` : "Bản nháp, chưa chốt");
+          if (d.discipline === "dk") {
+            ws.addRow(["Trận", "Vòng", "Giáp đỏ", "Giáp xanh", "Hiệp", "Điểm đỏ", "Điểm xanh", "Nhắc nhở", "Cảnh cáo", "Đòn chân", "Y tế", "Thắng", "Lý do", "Mã xác thực"]).font = { bold: true };
+            recs.forEach((r) => {
+              const line = (label, a, b) => ws.addRow([r.no, r.roundName, r.red.name, r.blue.name, label, a.score, b.score, `${a.remind}-${b.remind}`, `${a.warn}-${b.warn}`, `${a.kick}-${b.kick}`, `${a.medical}-${b.medical}`]);
+              r.rounds.forEach((x) => line(`Hiệp ${x.round}`, x.red, x.blue));
+              const row = line("Tổng", r.totals.red, r.totals.blue);
+              row.getCell(12).value = r.winner === "red" ? "Đỏ" : r.winner === "blue" ? "Xanh" : "";
+              row.getCell(13).value = r.reason;
+              row.getCell(14).value = r.code;
+              row.font = { bold: true };
+            });
+            [3, 4, 13].forEach((c) => (ws.getColumn(c).width = 26));
+          } else {
+            const n = recs[0]?.nJudges || d.nJudges;
+            ws.addRow(["Lượt", "VĐV / đội", "Đơn vị", ...Array.from({ length: n }, (_, i) => `GĐ${i + 1}`), "Bị loại", "Tổng", "Hạng", "Huy chương", "Mã xác thực"]).font = { bold: true };
+            recs.forEach((r) =>
+              ws.addRow([
+                pad2(r.turn),
+                r.kind === "vonhac" ? r.team : r.athletes.map((a) => a.name).join(", "),
+                r.kind === "vonhac" ? r.athletes.length + " VĐV" : r.team,
+                ...r.judges.map((j) => j.score ?? ""),
+                r.judges.filter((j) => j.dropped).map((j) => `GĐ${j.seat}`).join(", "),
+                r.total ?? "",
+                r.rank ?? "",
+                medalText(r.medal),
+                r.code,
+              ])
+            );
+            ws.getColumn(2).width = 30;
+          }
+        }
       } else {
         for (const d of contents) {
           const ws = wb.addWorksheet(sheetName(d.name));
@@ -204,11 +280,10 @@ export default function PrintCenter({ t }) {
     {
       key: "record",
       title: t("ui.results.tpl_record", "Biên bản trận / lượt"),
-      desc: t("ui.results.tpl_record_desc", "In ở danh sách trận / lượt → tab Kết quả & biên bản"),
-      disabled: true,
+      desc: t("ui.results.tpl_record_desc2", "Mỗi trận / lượt một trang: điểm theo hiệp hoặc từng giám định, kết quả, chữ ký"),
     },
     { key: "tally", title: t("ui.results.tpl_tally", "Tổng sắp huy chương"), desc: t("ui.results.tpl_tally_desc", "Theo đơn vị, chỉ nội dung đã chốt") },
-    { key: "cert", title: t("ui.results.tpl_cert", "Giấy chứng nhận"), desc: t("ui.results.tpl_cert_desc", "Cho VĐV đạt huy chương · sắp có"), disabled: true },
+    { key: "cert", title: t("ui.results.tpl_cert", "Giấy chứng nhận"), desc: t("ui.results.tpl_cert_desc2", "Cho VĐV / đơn vị đạt huy chương · A4 ngang") },
   ];
   const signers = ctx ? signerList(t, ctx, null) : [];
 
@@ -221,6 +296,8 @@ export default function PrintCenter({ t }) {
             label:
               template === "tally"
                 ? t("ui.results.tpl_tally", "Tổng sắp huy chương")
+                : template === "record" && scope === "this" && ctxMatch && contents.length === 1
+                ? `${contents[0].name} · ${t("ui.results.crumb_one_record", "một trận / lượt")}`
                 : contents.length === 1
                 ? `${contents[0].name} · ${contents[0].locked ? t("ui.results.crumb_locked", "đã chốt") : t("ui.results.crumb_unlocked", "chưa chốt")}`
                 : t("ui.results.n_contents", { n: contents.length, defaultValue: "{{n}} nội dung" }),
@@ -270,12 +347,12 @@ export default function PrintCenter({ t }) {
             </div>
           </fieldset>
 
-          {template === "content" && (
+          {template !== "tally" && (
             <fieldset>
               <legend className="mb-2 text-sm font-medium text-ws-text">{t("ui.results.scope", "Phạm vi")}</legend>
               <div className="flex flex-wrap gap-2" role="group">
                 {[
-                  thisOne && { key: "this", label: t("ui.results.scope_this", "Nội dung này") },
+                  thisOne && { key: "this", label: template === "record" && ctxMatch ? t("ui.results.scope_this_one", "Trận / lượt này") : t("ui.results.scope_this", "Nội dung này") },
                   { key: "locked", label: t("ui.results.scope_locked", { n: lockedList.length, defaultValue: "Tất cả đã chốt ({{n}})" }) },
                   { key: "pick", label: t("ui.results.scope_pick", "Chọn…") },
                 ]
@@ -313,7 +390,9 @@ export default function PrintCenter({ t }) {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <div className="mb-1 text-xs text-ws-muted">{t("ui.results.paper_size", "Khổ")}</div>
-                <div className={cx(ui.input, "flex items-center")}>A4 dọc</div>
+                <div className={cx(ui.input, "flex items-center")} data-testid="print-paper">
+                  {landscape ? t("ui.results.paper_a4l", "A4 ngang") : t("ui.results.paper_a4p", "A4 dọc")}
+                </div>
               </div>
               <div>
                 <label htmlFor="print-copies" className="mb-1 block text-xs text-ws-muted">
@@ -363,8 +442,8 @@ export default function PrintCenter({ t }) {
           </p>
           <div className="ds-print-preview mx-auto flex flex-col items-center gap-4" data-testid="print-preview">
             {pages.map((p, i) => (
-              <div key={i} className="overflow-hidden bg-white shadow-lg" style={{ width: A4.w * PREVIEW_SCALE, height: A4.h * PREVIEW_SCALE }}>
-                <div style={{ transform: `scale(${PREVIEW_SCALE})`, transformOrigin: "top left", width: A4.w }}>{p}</div>
+              <div key={i} className="overflow-hidden bg-white shadow-lg" style={{ width: paper.w * PREVIEW_SCALE, height: paper.h * PREVIEW_SCALE }}>
+                <div style={{ transform: `scale(${PREVIEW_SCALE})`, transformOrigin: "top left", width: paper.w }}>{p}</div>
               </div>
             ))}
           </div>
@@ -374,7 +453,7 @@ export default function PrintCenter({ t }) {
       {printPages &&
         createPortal(
           <div className="ds-print-root" data-testid="results-print">
-            <style>{`@media print { @page { size: A4 portrait; margin: 0; } body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }`}</style>
+            <style>{`@media print { @page { size: A4 ${landscape ? "landscape" : "portrait"}; margin: 0; } body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }`}</style>
             {printPages}
           </div>,
           document.body

@@ -1161,9 +1161,10 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     await medals.waitFor({ timeout: 15000 });
     await waitFor(async () => (await medals.innerText()).includes('Vàng Đỏ Một'), { timeout: 10000, label: 'huy chương ĐK' });
     const items = (await medals.locator('li').allInnerTexts()).map((s) => s.replace(/\s+/g, ' '));
-    c.check(/Vàng.*Vàng Đỏ Một/.test(items[0]), 'HCV: ' + items[0]);
-    c.check(items.some((s) => /Bạc.*Bạc Xanh Hai/.test(s)), 'HCB: ' + items.join(' | '));
-    c.eq(items.filter((s) => /Đồng.*(Đồng Xanh Một|Đồng Đỏ Hai)/.test(s)).length, 2, '2 HCĐ là người thua bán kết: ' + items.join(' | '));
+    const has = (name, medal) => items.some((s) => s.includes(name) && new RegExp(`${medal}$`).test(s));
+    c.check(has('Vàng Đỏ Một', 'Vàng'), 'HCV: ' + items.join(' | '));
+    c.check(has('Bạc Xanh Hai', 'Bạc'), 'HCB: ' + items.join(' | '));
+    c.check(has('Đồng Xanh Một', 'Đồng') && has('Đồng Đỏ Hai', 'Đồng'), '2 HCĐ là người thua bán kết: ' + items.join(' | '));
     // Chốt
     const lockBtn = p.locator('[data-testid=ranking-lock]');
     c.eq(await lockBtn.isDisabled(), false, 'Chốt kết quả vẫn khoá khi đã đủ trận');
@@ -1273,6 +1274,58 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     c.eq(a.errors.slice(errs0).length, 0, 'Lỗi JS: ' + a.errors.slice(errs0).join(' | '));
   });
   const printPathE2E = (q) => `${RES}/print?${new URLSearchParams(q)}`;
+
+  ui({
+    id: 'RES-UI-05', area: '55-results', title: 'Biên bản trận / lượt và giấy chứng nhận: mở từ nhánh / bảng xếp hạng, in, xuất PDF (R8 · R9 · R11)', kind: 'happy', priority: 'P1',
+    steps: ['ĐK 3 trận đã thi xong → Xếp hạng → bấm trận chung kết trên nhánh', 'Quyền đã chấm đủ → Xếp hạng → bấm dòng hạng nhất', 'In / xuất → mẫu Giấy chứng nhận → In, Xuất PDF'],
+    expected: 'Bấm trận → In / xuất mẫu Biên bản, phạm vi "Trận / lượt này", 1 trang có tỷ số 6 – 3, bảng theo hiệp, người thắng; bấm dòng Quyền → 1 trang biên bản lượt, 5 giám định có 2 điểm bị loại (cao nhất / thấp nhất); giấy chứng nhận: A4 ngang, 1 trang mỗi huy chương (Vàng, Bạc, Đồng), tên VĐV hạng nhất, có số GCN-; In gọi hộp in, PDF tải về được',
+  }, async (c, a) => {
+    const p = a.page;
+    const B = await bracketData(a.api);
+    if ((await resRank(a.api, B.dkId)).status !== 'complete' && !(await resRank(a.api, B.dkId)).locked) await finishDk(a.api, B.ms[2], 'red', 6, 3);
+    const R = await rankedData(a.api);
+    if ((await resRank(a.api, R.dkId, R.content)).status !== 'complete') await R.save(R.teams[3], [7, 7, 7, 7, 7], 21);
+    const errs0 = a.errors.length;
+    const info = () => p.locator('[data-testid=print-preview-info]').innerText();
+    const pv = p.locator('[data-testid=print-preview]');
+    // R8 · bấm trận chung kết trên nhánh
+    await go(p, '/');
+    await go(p, `${RES}/${B.dkId}`);
+    await p.locator('[data-testid=result-bracket]').waitFor({ timeout: 15000 });
+    await p.getByRole('button', { name: /^Trận 3:/ }).click();
+    await waitFor(async () => /template=record/.test(p.url()) && /match=/.test(p.url()), { timeout: 10000, label: 'mở In / xuất mẫu biên bản' });
+    await pv.locator('[data-testid=results-record-score]').first().waitFor({ timeout: 15000 });
+    c.check(/· 1 trang/.test(await info()), 'Số trang biên bản trận: ' + (await info()));
+    c.eq((await pv.locator('[data-testid=results-record-score]').innerText()).trim(), '6 – 3', 'Tỷ số trên biên bản');
+    c.check((await pv.locator('[data-testid=results-record-result]').innerText()).includes('Vàng Đỏ Một'), 'Biên bản không ghi người thắng');
+    c.eq(await p.locator('input[name=print-template][value=record]').isChecked(), true, 'Mẫu Biên bản chưa được chọn');
+    c.eq(await p.getByRole('button', { name: 'Trận / lượt này' }).getAttribute('aria-pressed'), 'true', 'Phạm vi Trận / lượt này');
+    // R11 · bấm dòng hạng nhất ở R2
+    await go(p, `${RES}/${R.dkId}?content=${encodeURIComponent(R.content)}`);
+    await p.locator('[data-testid=ranking-row]').first().waitFor({ timeout: 15000 });
+    await p.locator('[data-testid=ranking-row]').first().click();
+    await waitFor(async () => /template=record/.test(p.url()), { timeout: 10000, label: 'mở biên bản lượt' });
+    const judges = pv.locator('[data-testid=results-record-judges]').first();
+    await judges.waitFor({ timeout: 15000 });
+    const jt = await judges.innerText();
+    c.check(jt.includes('Loại · cao nhất') && jt.includes('Loại · thấp nhất'), 'Biên bản lượt không đánh dấu điểm bị loại: ' + jt.replace(/\s+/g, ' ').slice(0, 200));
+    c.check((await pv.innerText()).includes(R.names[0]), 'Biên bản lượt không có tên VĐV');
+    c.check(/· 1 trang/.test(await info()), 'Số trang biên bản lượt: ' + (await info()));
+    // R9 · giấy chứng nhận
+    await go(p, printPathE2E({ template: 'cert', dk: R.dkId, content: R.content }));
+    await pv.locator('[data-testid=results-cert-page]').first().waitFor({ timeout: 15000 });
+    c.eq(await pv.locator('[data-testid=results-cert-page]').count(), 3, 'Số giấy chứng nhận (Vàng, Bạc, Đồng)');
+    c.eq((await p.locator('[data-testid=print-paper]').innerText()).trim(), 'A4 ngang', 'Khổ giấy chứng nhận');
+    c.eq((await pv.locator('[data-testid=results-cert-name]').first().innerText()).trim(), R.names[0], 'Tên trên giấy chứng nhận Vàng');
+    c.check(/Huy chương Vàng/.test(await pv.locator('[data-testid=results-cert-medal]').first().innerText()), 'Giấy đầu tiên không phải HCV');
+    c.check(/GCN-\d{4}-/.test(await pv.locator('[data-testid=results-print-code]').first().innerText()), 'Thiếu số chứng nhận');
+    await stubPrint(p);
+    await p.locator('[data-testid=print-go]').click();
+    await waitFor(async () => (await printCount(p)) === 1, { timeout: 10000, label: 'hộp thoại in giấy chứng nhận' });
+    const pdf = await expectDownload(a, () => p.locator('[data-testid=print-pdf]').click(), { timeout: 30000 });
+    c.eq(fs.readFileSync(pdf.file).subarray(0, 4).toString(), '%PDF', 'PDF giấy chứng nhận hỏng: ' + pdf.file);
+    c.eq(a.errors.slice(errs0).length, 0, 'Lỗi JS: ' + a.errors.slice(errs0).join(' | '));
+  });
 
   // ════════════════════════ 70 · Đồng bộ LAN (A = app thật, B = máy thứ hai) ════════════════════════
   const openSync = async (p) => {

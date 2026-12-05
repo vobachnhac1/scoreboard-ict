@@ -1,5 +1,6 @@
 const express = require('express');
 const results = require('../services/results');
+const { recordsOf } = require('../services/results/records');
 
 /**
  * /api/results – Kết quả, xếp hạng, chốt, tổng sắp (Figma R1–R5)
@@ -10,6 +11,7 @@ const results = require('../services/results');
  * POST /ranking/:dkId/unlock     – { content?, reason, by? }
  * PUT  /ranking/:dkId/decision   – Tổng trọng tài quyết: { content?, ids: [id lượt trên → dưới] }
  * GET  /tally?discipline         – R5: tổng sắp huy chương (chỉ nội dung đã chốt)
+ * GET  /records/:dkId?content&id – R8 · R11 · R12: biên bản trận / lượt đã thi (id: chỉ một trận / lượt)
  */
 const router = express.Router();
 
@@ -27,6 +29,10 @@ router.put('/rules', wrap((req) => results.saveRules(req.body || {})));
 router.get('/tally', wrap((req) => results.tally({ discipline: req.query.discipline })));
 router.get('/details', wrap(() => results.allDetails().map(({ d, dk }) => ({ dk_id: dk.id, ...d }))));
 router.get('/ranking/:dkId', wrap((req) => results.rankingOf(req.params.dkId, req.query.content)));
+router.get('/records/:dkId', wrap((req) => {
+  const d = results.detailOf(req.params.dkId, req.query.content);
+  return { detail: d, records: recordsOf(d, { only: req.query.id }) };
+}));
 router.post('/ranking/:dkId/lock', wrap((req) => results.lock(req.params.dkId, req.body?.content, req.body || {})));
 router.post('/ranking/:dkId/unlock', wrap((req) => results.unlock(req.params.dkId, req.body?.content, req.body || {})));
 router.put('/ranking/:dkId/decision', wrap((req) => results.decide(req.params.dkId, req.body?.content, req.body || {})));

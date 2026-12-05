@@ -151,7 +151,7 @@ export default function RankingDetail({ t, dkId }) {
 
       <div className="flex flex-col gap-6 xl:flex-row xl:items-start">
         <div className="min-w-0 flex-1">
-          {isDk ? <DkMain t={t} data={data} navigate={navigate} /> : <PerformanceMain t={t} data={data} onDecide={(tie) => setDialog({ tie })} />}
+          {isDk ? <DkMain t={t} data={data} navigate={navigate} /> : <PerformanceMain t={t} data={data} onDecide={(tie) => setDialog({ tie })} onRecord={(r) => navigate(printPath({ template: "record", dk: data.dk_id, content: data.content, match: r.id }))} />}
         </div>
 
         <aside className="flex w-full shrink-0 flex-col gap-4 xl:w-[340px] min-[1800px]:w-[400px]">
@@ -169,7 +169,7 @@ export default function RankingDetail({ t, dkId }) {
 
 /* ------------------------------ R2 ------------------------------ */
 
-function PerformanceMain({ t, data, onDecide }) {
+function PerformanceMain({ t, data, onDecide, onRecord }) {
   const kind = data.discipline;
   const n = data.nJudges;
   const enabled = data.rules || [];
@@ -233,7 +233,15 @@ function PerformanceMain({ t, data, onDecide }) {
               {data.rows.map((r) => {
                 const m = r.medal && MEDAL[r.medal];
                 return (
-                  <tr key={r.id} className={cx(ui.tr, r.tie && "border-l-4 border-l-status-warning bg-ws-bg", !r.finished && "opacity-60")} data-testid="ranking-row">
+                  <tr
+                    key={r.id}
+                    className={cx(ui.tr, r.tie && "border-l-4 border-l-status-warning bg-ws-bg", !r.finished && "opacity-60", r.finished && "cursor-pointer")}
+                    data-testid="ranking-row"
+                    title={r.finished ? t("ui.results.open_record", "Bấm để in biên bản lượt thi") : undefined}
+                    tabIndex={r.finished ? 0 : undefined}
+                    onClick={r.finished ? () => onRecord(r) : undefined}
+                    onKeyDown={r.finished ? (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onRecord(r)) : undefined}
+                  >
                     <td className={cx(ui.td, "font-semibold tabular-nums")}>
                       {r.rank ?? "—"}
                       {r.needsDecision && <span className="sr-only"> {t("ui.results.shared_rank", "đồng hạng")}</span>}
@@ -363,7 +371,9 @@ function DkMain({ t, data, navigate }) {
         <EmptyState title={t("ui.results.no_matches", "Nội dung chưa có trận")} description={t("ui.results.no_matches_desc", "Bốc thăm hoặc nhập danh sách trận trước.")} />
       </Card>
     );
-  return <FitBracket t={t} data={data} onOpen={() => navigate(`/management/competition-data/${data.dk_id}`)} />;
+  // Trận đã có kết quả → biên bản trận (R8); trận chưa thi → danh sách trận để thi / nhập kết quả
+  const open = (m) => (m.done ? navigate(printPath({ template: "record", dk: data.dk_id, match: m.id })) : navigate(`/management/competition-data/${data.dk_id}`));
+  return <FitBracket t={t} data={data} onOpen={open} />;
 }
 
 /** Thu nhỏ nhánh cho vừa chiều ngang khung (tối thiểu 55%, nhỏ hơn thì cuộn ngang) */

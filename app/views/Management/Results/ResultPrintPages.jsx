@@ -12,7 +12,7 @@ import { MEDAL, disciplineLabel, fmtDate, fmtDateTime, fmtLockTime, fmtScore, fo
  */
 export const A4 = { w: 794, h: 1123 };
 
-function useQr(text) {
+export function useQr(text) {
   const [src, setSrc] = useState(null);
   useEffect(() => {
     let alive = true;
@@ -26,7 +26,7 @@ function useQr(text) {
   return src;
 }
 
-const tournamentDates = (tn) => {
+export const tournamentDates = (tn) => {
   const f = (v) => {
     if (!v) return "";
     const d = new Date(v);
@@ -37,7 +37,7 @@ const tournamentDates = (tn) => {
   return a && b && a !== b ? `${a} – ${b}` : a || b;
 };
 
-function Header({ t, ctx, opts }) {
+export function Header({ t, ctx, opts }) {
   const tn = ctx.tournament;
   return (
     <div className="flex items-center gap-3">
@@ -52,7 +52,7 @@ function Header({ t, ctx, opts }) {
   );
 }
 
-function Signers({ t, list }) {
+export function Signers({ t, list }) {
   return (
     <div className="mt-6 grid grid-cols-3 gap-6 text-center" data-testid="results-print-signers">
       {list.map((s) => (
@@ -67,7 +67,7 @@ function Signers({ t, list }) {
   );
 }
 
-function Footer({ t, opts, code, qrText, page, pages, printedAt }) {
+export function Footer({ t, opts, code, qrText, page, pages, printedAt }) {
   const qr = useQr(qrText);
   return (
     <div className="mt-auto flex items-end gap-4 border-t border-slate-300 pt-3">
@@ -89,7 +89,7 @@ function Footer({ t, opts, code, qrText, page, pages, printedAt }) {
   );
 }
 
-function Watermark({ text }) {
+export function Watermark({ text }) {
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden" data-testid="results-print-draft">
       <div className="-rotate-[35deg] whitespace-nowrap text-[64px] font-bold uppercase tracking-wider text-slate-900/[0.08]">{text}</div>
@@ -97,14 +97,14 @@ function Watermark({ text }) {
   );
 }
 
-const Page = ({ children, draft, testid }) => (
+export const Page = ({ children, draft, testid }) => (
   <section className="ds-print-page relative flex flex-col bg-white px-[72px] py-[56px] text-slate-900" style={{ width: A4.w, height: A4.h }} data-testid={testid}>
     {draft && <Watermark text={draft} />}
     {children}
   </section>
 );
 
-const Info = ({ rows }) => (
+export const Info = ({ rows }) => (
   <div className="mt-4 grid grid-cols-2 gap-x-10 gap-y-1 text-[12px]">
     {rows.map(([k, v]) => (
       <div key={k} className="flex gap-3">
@@ -115,8 +115,8 @@ const Info = ({ rows }) => (
   </div>
 );
 
-const th = "border border-slate-400 bg-slate-100 px-2 py-1.5 text-left text-[10.5px] font-semibold";
-const td = "border border-slate-300 px-2 py-1.5 text-[11px]";
+export const th = "border border-slate-400 bg-slate-100 px-2 py-1.5 text-left text-[10.5px] font-semibold";
+export const td = "border border-slate-300 px-2 py-1.5 text-[11px]";
 
 const chunk = (arr, first, rest) => {
   const out = [arr.slice(0, first)];
@@ -133,7 +133,7 @@ export const signerList = (t, ctx, d) => [
   { role: t("ui.results.pr_head", "Trưởng ban tổ chức"), name: ctx.rules?.signers?.head },
 ];
 
-function statusLine(t, d) {
+export function statusLine(t, d) {
   if (!d.locked) return t("ui.results.pr_draft_status", "Bản nháp, chưa chốt");
   const s = t("ui.results.pr_locked", { at: fmtLockTime(d.lock.at), by: d.lock.confirmer, defaultValue: "Đã chốt {{at}} · {{by}}" });
   return d.editedAfterLock ? `${s} · ${t("ui.results.pr_edited", { n: d.unlocks.length, defaultValue: "Đã sửa sau khi chốt ({{n}} lần mở khoá)" })}` : s;

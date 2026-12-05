@@ -17,6 +17,10 @@ export const api = {
   decide: (dkId, body) => axios.put(`${API}/ranking/${dkId}/decision`, body).then((r) => r.data.data),
   tally: (discipline) => axios.get(`${API}/tally`, { params: discipline && discipline !== "all" ? { discipline } : {} }).then((r) => r.data.data),
   details: () => axios.get(`${API}/details`).then((r) => r.data.data),
+  records: (dkId, content, id) =>
+    axios
+      .get(`${API}/records/${dkId}`, { params: { ...(content !== null && content !== undefined ? { content } : {}), ...(id ? { id } : {}) } })
+      .then((r) => r.data.data),
 };
 
 /** Đường dẫn chi tiết (R2 / R3) và trang In / xuất (R6) */
@@ -43,6 +47,15 @@ export const fmtDateTime = (iso) => {
   return `${pad(d.getHours())}:${pad(d.getMinutes())} ngày ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
 };
 /** SQLite "YYYY-MM-DD HH:MM:SS" (UTC) hoặc ISO → dd/mm/yyyy */
+/** HH:MM:SS (giờ máy) từ ISO / chuỗi SQLite UTC */
+export const fmtClock = (v) => {
+  if (!v) return "";
+  const d = new Date(/Z$|T/.test(v) ? v : `${String(v).replace(" ", "T")}Z`);
+  return Number.isNaN(d.getTime()) ? "" : `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+};
+/** 125 giây → 2:05 */
+export const fmtSec = (s) => (s === null || s === undefined || s === "" ? "" : `${Math.floor(Number(s) / 60)}:${pad(Number(s) % 60)}`);
+
 export const fmtDate = (v) => {
   if (!v) return "";
   const d = new Date(/Z$|T/.test(v) ? v : `${String(v).replace(" ", "T")}Z`);

@@ -35,6 +35,8 @@ app.use('/api/cloud/events', bodyParser.json({ limit: '50mb' }));
 app.use('/api/sync', bodyParser.json({ limit: '50mb' }));
 // Nhóm sân: lô đồng bộ LAN và gói kết quả USB có thể lớn hơn 100kb mặc định
 app.use('/api/court', bodyParser.json({ limit: '50mb' }));
+// Bốc thăm: nhập cả tệp danh sách đăng ký (nhiều sheet)
+app.use('/api/draw', bodyParser.json({ limit: '50mb' }));
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: false }));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -86,6 +88,7 @@ app.use('/api/sync', syncRoutes);
 app.use('/api/cloud', cloudRoutes);
 app.use('/api/court', courtRoutes);
 app.use('/api/overview', require('./server/routes/overview.routes'));
+app.use('/api/draw', require('./server/routes/draw.routes'));
 // app.use('/api', commonRoutes);
 // app.use('/api', championRoutes);
 // app.use('/api', athleteRoutes);

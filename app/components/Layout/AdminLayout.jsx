@@ -93,9 +93,9 @@ const AdminLayout = ({ children }) => {
         },
         {
           name: t('ui.nav.draw', 'Bốc thăm'),
-          href: `${COMPETITION_PATH}?view=bracket`,
+          href: '/management/draw',
           icon: QueueListIcon,
-          isActive: (loc) => loc.pathname === COMPETITION_PATH && /[?&]view=bracket/.test(loc.search),
+          isActive: (loc) => loc.pathname.startsWith('/management/draw') || (loc.pathname === COMPETITION_PATH && /[?&]view=bracket/.test(loc.search)),
           ...lockAct,
         },
       ],

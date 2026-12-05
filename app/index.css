@@ -145,3 +145,28 @@ html.dark {
 .ant-message-custom-content span[aria-label="check-circle"] {
   @apply !text-emerald-500;
 }
+/*
+ * Bản in (Figma D6 – sơ đồ thi đấu, thứ tự lượt): chỉ in phần .ds-print-root, luôn nền sáng
+ * kể cả khi app đang ở chế độ tối. Mỗi trang là một .ds-print-page.
+ */
+.ds-print-root { display: none; }
+html .ds-print-root,
+html.dark .ds-print-root {
+  --ws-bg: #ffffff;
+  --ws-surface: #ffffff;
+  --ws-subtle: #f1f5f9;
+  --ws-line: #cbd5e1;
+  --ws-control-border: #64748b;
+  --ws-text: #0f172a;
+  --ws-text-muted: #475569;
+  --ws-primary: #1847c2;
+  --status-danger: #dc2626;
+  color: #0f172a;
+  background: #ffffff;
+}
+@media print {
+  body > *:not(.ds-print-root) { display: none !important; }
+  .ds-print-root { display: block !important; }
+  .ds-print-page { break-after: page; page-break-after: always; }
+  .ds-print-page:last-child { break-after: auto; page-break-after: auto; }
+}

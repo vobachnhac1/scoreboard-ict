@@ -9,7 +9,7 @@ import AdminLayout from '../components/Layout/AdminLayout';
 import {
   Connect, ConfigSystem, CompetitionManagement,
   CompetitionDataDetail, CompetitionDataOther,
-  DataSync, CourtSplit, CourtGroup
+  DataSync, CourtSplit, CourtGroup, Draw
 } from '../views/Management';
 import BangDiemQuyen from '../views/BangDiemQuyen';
 import BangDiemVoNhac from '../views/BangDiemVoNhac';
@@ -64,6 +64,9 @@ const Routers = () => {
     { path: '/management/competition-data/:id', element: <AdminLayout><CompetitionDataDetail /></AdminLayout> },
     // Nhóm sân – chia sân (Figma N1)
     { path: '/management/court-split', element: <AdminLayout><CourtSplit /></AdminLayout> },
+    // Figma D1–D6: bốc thăm trong app
+    { path: '/management/draw', element: <AdminLayout><Draw /></AdminLayout> },
+    { path: '/management/draw/:id', element: <AdminLayout><Draw /></AdminLayout> },
     // Nhóm sân – tạo nhóm / tham gia giải (Figma N2 / N3), cùng gói với Đồng bộ & sao lưu
     { path: '/management/court-group', element: <AdminLayout><CourtGroup /></AdminLayout>, requiredTier: PACKAGE_TIERS.ENTERPRISE },
     { path: '/management/competition-data-other/:id', element: <AdminLayout><CompetitionDataOther /></AdminLayout> },

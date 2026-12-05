@@ -518,7 +518,7 @@ export default function CompetitionManagement() {
       subtitle: t("competition_management.referee_list_desc"),
     },
     bracket: {
-      label: t("ui.competition.auto_bracket", "Bốc thăm"),
+      label: t("ui.competition.merge_bracket", "Tạo sơ đồ gộp từ Excel"),
       subtitle: t("bracket_merge.step_1_desc"),
     },
     import: {
@@ -542,7 +542,7 @@ export default function CompetitionManagement() {
             <>
               <Btn onClick={() => setView("referees")}>{t("ui.competition.referees", "Trọng tài")}</Btn>
               <Btn onClick={() => setView("online")}>{t("ui.online.title", "Giải trực tuyến")}</Btn>
-              <Btn onClick={() => setView("bracket")}>{t("ui.competition.auto_bracket", "Bốc thăm")}</Btn>
+              <Btn onClick={() => navigate("/management/draw")}>{t("ui.competition.auto_bracket", "Bốc thăm")}</Btn>
               {/* Figma N1: chia trận Đối kháng cho nhiều sân */}
               <Btn onClick={() => navigate("/management/court-split")}>{t("ui.split.title_short", "Chia sân")}</Btn>
               <Btn variant="primary" onClick={() => setView("import")}>

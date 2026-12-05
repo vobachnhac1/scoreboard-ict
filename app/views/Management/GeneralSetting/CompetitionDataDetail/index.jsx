@@ -553,6 +553,16 @@ export default function CompetitionDataDetail() {
   const byNo = (a, b) => Number(a.data[0] || 0) - Number(b.data[0] || 0);
   const nextRow = liveRows.filter(playable).sort(byNo)[0] || tableData.filter((r) => r.match_status === "WAI" && playable(r)).sort(byNo)[0] || null;
   const goNext = () => nextRow && openAction(Constants.ACTION_MATCH_START, nextRow);
+  // Nội dung tạo từ màn Bốc thăm (Figma D3) → mở đúng sơ đồ; còn lại → màn tạo sơ đồ gộp từ Excel như cũ
+  const openBracket = async () => {
+    try {
+      const r = await fetch(`http://localhost:6789/api/draw/by-dk/${id}`).then((x) => x.json());
+      if (r?.data?.id) return navigate(`/management/draw/${r.data.id}`);
+    } catch (e) {
+      /* bỏ qua – dùng màn cũ */
+    }
+    navigate("/management/general-setting/competition-management?view=bracket");
+  };
   hotkeyRef.current = { enter: activeTab === "matches" && nextRow ? goNext : null, print: () => window.print() };
   const drawnAt = (() => {
     const v = sheetData.created_at;
@@ -647,7 +657,7 @@ export default function CompetitionDataDetail() {
         }
         actions={
           <>
-            <Btn onClick={() => navigate("/management/general-setting/competition-management?view=bracket")}>
+            <Btn onClick={openBracket}>
               {t("ui.matches.view_bracket", "Xem sơ đồ")}
             </Btn>
             <Btn onClick={() => window.print()}>

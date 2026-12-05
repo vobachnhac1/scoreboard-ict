@@ -13,6 +13,7 @@ import { defineSuite } from '../lib/harness.mjs';
 import { createAdminWithPool, createKey, runTag } from '../lib/be.mjs';
 import { startMachine, startProxy, deadPort, sqlite, sessionGet, sessionSet } from '../lib/cloud-helpers.mjs';
 import { importSheet } from '../lib/tournament.mjs';
+import { createRequire } from 'node:module';
 import { bracket, buildPackage, dkDrawnDivision, teamDivision, athletesOf, teamsOf as onlTeamsOf, uuid } from '../lib/online-package.mjs';
 import { createPortalEvent, onlineBackendReady } from '../lib/ui-online.mjs';
 import {
@@ -20,6 +21,8 @@ import {
 } from '../lib/ui-app.mjs';
 
 const CM = '/management/general-setting/competition-management';
+const DRAW = '/management/draw';
+const drawLib = createRequire(import.meta.url)('../../../server/shared/draw.js');
 const CFG = '/management/general-setting/config-system';
 const SYNC = '/management/data-sync';
 
@@ -414,8 +417,9 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
       const ath = bracket.athletesFromHCRows(n, sheets[n]);
       return { sheetName: n, matches: bracket.generateKnockoutMatches(ath, bracket.DEFAULT_BYE_POSITION), weight: bracket.sheetWeight(n, ath) };
     }));
+    // Màn "Tạo sơ đồ gộp từ Excel" (bản cũ "Tạo sơ đồ tự động"); nút Bốc thăm ở M2 nay mở màn bốc thăm trong app (D1)
     await openCM(p);
-    await btn(p, 'Bốc thăm', { exact: true }).click(); // Figma M2: bản cũ "Tạo sơ đồ tự động"
+    await go(p, CM + '?view=bracket');
     await p.locator('#bm-file').setInputFiles(file);
     await btn(p, 'Xác Nhận & Xem Trước Bracket').waitFor({ timeout: 15000 });
     const step2 = await p.locator('main').innerText();
@@ -456,6 +460,180 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     await p.getByText('Hiển thị 1–12 / 12').waitFor({ timeout: 15000 });
     const nums = await p.locator('tbody tr td:first-child span.font-mono').allInnerTexts();
     c.eq(nums.map((x) => x.trim()).join(','), Array.from({ length: 12 }, (_, i) => i + 1).join(','), 'Thứ tự trận trên danh sách');
+  });
+
+
+  // ════════════════════════ 20 · Bốc thăm trong app (Figma D1–D6) ════════════════════════
+  const drawList = async (api) => (await api.get('/draw')).body?.data || { contents: [], stats: {} };
+  const drawGet = async (api, id) => (await api.get('/draw/' + id)).body?.data;
+  const DRW_UNITS = ['CLB Biên Hòa', 'CLB Thủ Đức', 'CLB Biên Hòa', 'CLB Long Khánh', 'CLB Long Thành', 'CLB Trảng Bom', 'CLB Biên Hòa', 'CLB Nhơn Trạch', 'CLB Định Quán', 'CLB Xuân Lộc', 'CLB Tân Phú'];
+  const DRW_HC = [['STT', 'HẠNG CÂN', 'NHÓM THI', 'HỌ TÊN', 'ĐƠN VỊ', 'NĂM SINH', 'THỨ TỰ ƯU TIÊN'],
+    ...DRW_UNITS.map((u, i) => [i + 1, '54KG - NAM', 1, `Bốc ${S.tag} ${String(i + 1).padStart(2, '0')}`, u, 2005, null])];
+  const DRW_DOL = [['DOL', 'Mã', 'Họ tên', 'Đơn vị', 'Nội dung thi'],
+    ...['A', 'A', 'B', 'C', 'A', 'D'].map((u, i) => [i + 1, 'DOL', `Quyền ${S.tag} ${i + 1}`, `CLB ${u}`, `Long hổ quyền ${S.tag}`])];
+  const DRW_NAME = `54kg ${S.tag}`;
+
+  ui({
+    id: 'DRW-UI-01', title: 'Bốc thăm Đối kháng trong app: nhập danh sách, hạt giống, sơ đồ nhánh, tạo trận và khoá (D1–D4)', kind: 'happy', priority: 'P0',
+    steps: ['Bốc thăm → Nhập từ Excel: tệp có sheet HC-54kg (11 VĐV, 3 VĐV cùng CLB Biên Hòa) và sheet DOL', 'Mở 54kg → hạt giống 1, 2 → Bốc thăm (Enter)', 'Enter → hộp Tạo 10 trận → Tạo trận và khoá sơ đồ'],
+    expected: 'D1 có 2 nội dung Chưa bốc thăm; D2 báo quy mô "11 VĐV → sơ đồ 16 · 5 miễn đấu"; D3 có mã lần bốc, sơ đồ đúng thuật toán server/shared/bracket.js trên thứ tự bốc, bốc lại cùng mã ra cùng kết quả, hạt giống 1–2 miễn đấu, 3 VĐV cùng đơn vị không gặp nhau ở vòng đầu; D4 tóm tắt Vòng loại 1 Trận 1–3 … Chung kết Trận 10; sau khi tạo: nội dung HC_AUTO_<tên> có 10 trận khớp sơ đồ, trạng thái Đã tạo 10 trận · đã khoá',
+  }, async (c, a) => {
+    const p = a.page;
+    const file = writeTmp(S.A, `drw-${S.tag}.xlsx`, await workbookBuffer({ [`HC-54kg ${S.tag}`]: DRW_HC, 'DOL-Quyền': DRW_DOL }));
+    await go(p, '/');
+    await go(p, DRAW);
+    await p.getByRole('heading', { name: 'Bốc thăm' }).first().waitFor({ timeout: 15000 });
+    await btn(p, 'Nhập từ Excel').click();
+    await p.locator('[data-testid=draw-import-file]').setInputFiles(file);
+    await p.locator('[data-testid=draw-import-result]').waitFor({ timeout: 15000 });
+    c.check(/Đã thêm 2 nội dung/.test(await p.locator('[data-testid=draw-import-result]').innerText()), 'Nhập danh sách không ra 2 nội dung');
+    await p.keyboard.press('Escape');
+    const L = await drawList(a.api);
+    S.drwDk = L.contents.find((x) => x.kind === 'DK' && x.name === DRW_NAME);
+    S.drwTeam = L.contents.find((x) => x.kind === 'TEAM' && x.name === `Long hổ quyền ${S.tag}`);
+    c.check(S.drwDk && S.drwDk.entry_count === 11 && S.drwDk.status === 'new', 'Thiếu nội dung 54kg / sai số VĐV: ' + JSON.stringify(S.drwDk));
+    c.check(S.drwTeam && S.drwTeam.entry_count === 6, 'Thiếu nội dung Quyền / sai số VĐV');
+    const row = p.locator('[data-testid=draw-row]').filter({ hasText: DRW_NAME });
+    c.check(/Chưa bốc thăm/.test(await row.innerText()), 'D1: trạng thái không phải Chưa bốc thăm');
+    await row.getByRole('button', { name: `Bốc thăm: ${DRW_NAME}` }).click();
+    await p.locator('[data-testid=draw-scale]').waitFor({ timeout: 15000 });
+    c.eq((await p.locator('[data-testid=draw-scale]').innerText()).trim(), '11 VĐV → sơ đồ 16 · 5 miễn đấu', 'Quy mô sơ đồ');
+    const names = DRW_HC.slice(1).map((r) => r[3]);
+    await p.getByLabel(`Hạt giống của ${names[0]}`, { exact: true }).fill('1');
+    await p.getByLabel(`Hạt giống của ${names[1]}`, { exact: true }).fill('2');
+    await p.fill('#draw-by', 'Thư ký E2E');
+    await p.locator('main h1').first().click();
+    await p.keyboard.press('Enter');
+    await p.locator('[data-testid=draw-bracket]').waitFor({ timeout: 15000 });
+    const d = await drawGet(a.api, S.drwDk.id);
+    c.eq(d.status, 'drawn', 'Trạng thái sau bốc');
+    c.check(/^[0-9A-F]{4}-[0-9A-F]{4}$/.test(d.draw.code), 'Mã lần bốc sai dạng: ' + d.draw.code);
+    c.check((await p.locator('[data-testid=draw-strip]').innerText()).includes(d.draw.code), 'Dải trên không ghi mã lần bốc');
+    c.eq(d.draw.by, 'Thư ký E2E', 'Người bốc');
+    c.eq(JSON.stringify(d.draw.seeds), '[0,1]', 'Hạt giống');
+    // Bốc lại với cùng mã → cùng kết quả (kiểm tra lại khi khiếu nại)
+    const again = drawLib.drawKnockout(d.entries, { method: 'random', seeds: { 0: 1, 1: 2 }, byePosition: 'bottom', separateUnits: true, code: d.draw.code });
+    c.eq(JSON.stringify(again.order), JSON.stringify(d.draw.order), 'Cùng mã lần bốc không ra cùng thứ tự');
+    const athletes = drawLib.knockoutAthletes(d.entries, d.draw);
+    const exp = bracket.generateKnockoutMatches(athletes, 'bottom').filter((m) => !m.isVirtual);
+    c.eq(exp.length, 10, 'Số trận theo thuật toán');
+    const r1 = exp.filter((m) => m.roundIndex === 1);
+    c.check(r1.every((m) => ![m.red_name, m.blue_name].some((x) => x === names[0] || x === names[1])), 'Hạt giống 1/2 phải miễn đấu vòng 1');
+    const unitOf = (nm) => DRW_UNITS[names.indexOf(nm)];
+    c.check(r1.every((m) => unitOf(m.red_name) !== unitOf(m.blue_name)), 'Có cặp vòng 1 cùng đơn vị: ' + JSON.stringify(r1.map((m) => [m.red_name, m.blue_name])));
+    // Sơ đồ trên màn = thuật toán (mỗi trận vòng 1 có đúng 2 VĐV)
+    const shown = await p.locator('[data-testid=draw-bracket]').innerText();
+    for (const m of r1) c.check(shown.includes(m.red_name) && shown.includes(m.blue_name), 'Sơ đồ thiếu VĐV trận ' + m.matchNo);
+    c.check(/Thắng trận 10/.test(shown), 'Cột Vô địch không phải Thắng trận 10');
+    // D4
+    await p.locator('main h1').first().click();
+    await p.keyboard.press('Enter');
+    await p.locator('[data-testid=draw-create-confirm]').waitFor({ timeout: 10000 });
+    const dlg = (await p.getByRole('dialog').innerText()).replace(/\s+/g, ' ');
+    c.check(/Tạo 10 trận cho/.test(dlg) && /Vòng loại 1 Trận 1–3/.test(dlg) && /Chung kết Trận 10/.test(dlg) && /5 VĐV vào thẳng vòng 2/.test(dlg), 'Hộp Tạo trận sai: ' + dlg.slice(0, 300));
+    await p.locator('[data-testid=draw-create-confirm]').click();
+    await p.locator('[data-testid=draw-open-matches]').waitFor({ timeout: 15000 });
+    const d2 = await drawGet(a.api, S.drwDk.id);
+    c.eq(d2.status, 'created', 'Trạng thái sau tạo trận');
+    const dk = (await listDk(a.api)).find((x) => x.id === d2.competition_dk_id);
+    c.eq(dk?.sheet_name, `HC_AUTO_${DRW_NAME}`, 'Tên nội dung đã tạo');
+    const ms = (await matchesOf(a.api, d2.competition_dk_id)).sort((x, y) => Number(x.match_no) - Number(y.match_no));
+    c.eq(JSON.stringify(ms.map((m) => [m.red_name, m.blue_name])), JSON.stringify(exp.map((m) => [m.red_name, m.blue_name])), 'Trận đã tạo khác sơ đồ');
+    c.check(/Đã tạo 10 trận · đã khoá/.test(await p.locator('[data-testid=draw-strip]').innerText()), 'Không báo đã khoá');
+    // Tạo lại / bốc lại khi đã khoá bị từ chối ở máy chủ
+    c.eq((await a.api.post(`/draw/${S.drwDk.id}/draw`, { method: 'random', reason: 'thử' })).status, 409, 'Bốc lại khi đã tạo trận phải bị chặn');
+    c.eq((await a.api.post(`/draw/${S.drwDk.id}/create`, {})).status, 409, 'Tạo trận lần 2 phải bị chặn');
+  });
+
+  ui({
+    id: 'DRW-UI-02', title: 'Bốc lại phải ghi lý do; huỷ trận chỉ khi chưa trận nào bắt đầu (D3 · D4)', kind: 'error', priority: 'P1',
+    steps: ['Trên nội dung đã tạo trận: cho 1 trận bắt đầu → nút Huỷ trận để bốc lại bị khoá', 'Trả trận về chờ → Huỷ trận để bốc lại, chưa ghi lý do / ghi lý do', 'Bốc lại: chưa ghi lý do / ghi lý do'],
+    expected: 'Có trận bắt đầu → không huỷ được (API 409); hộp huỷ chưa có lý do thì nút bị khoá; huỷ xong các trận và nội dung bị xoá, sơ đồ mở khoá, lịch sử ghi "Huỷ trận" kèm lý do; bốc lại chưa ghi lý do thì nút bị khoá (API 400), có lý do ra mã lần bốc mới',
+  }, async (c, a) => {
+    const p = a.page;
+    c.check(S.drwDk, 'Cần DRW-UI-01 chạy trước');
+    const d = await drawGet(a.api, S.drwDk.id);
+    const dkId = d.competition_dk_id;
+    const ms = await matchesOf(a.api, dkId);
+    await a.api.put(`/competition-match/${ms[0].id}/status`, { status: 'IN' });
+    await go(p, '/');
+    await go(p, `${DRAW}/${S.drwDk.id}`);
+    await p.locator('[data-testid=draw-cancel-matches]').waitFor({ timeout: 15000 });
+    c.check(await p.locator('[data-testid=draw-cancel-matches]').isDisabled(), 'Có trận đang đấu mà vẫn huỷ được');
+    c.eq((await a.api.post(`/draw/${S.drwDk.id}/cancel`, { reason: 'thử' })).status, 409, 'API huỷ khi có trận bắt đầu');
+    await a.api.put(`/competition-match/${ms[0].id}/status`, { status: 'WAI' });
+    await go(p, '/');
+    await go(p, `${DRAW}/${S.drwDk.id}`);
+    await p.locator('[data-testid=draw-cancel-matches]').click();
+    await p.locator('[data-testid=draw-cancel-confirm]').waitFor({ timeout: 10000 });
+    c.check(await p.locator('[data-testid=draw-cancel-confirm]').isDisabled(), 'Huỷ trận chưa có lý do mà nút vẫn bấm được');
+    await p.fill('#draw-cancel-reason', 'Nhập sai hạt giống');
+    await p.locator('[data-testid=draw-cancel-confirm]').click();
+    await p.locator('[data-testid=draw-create]').waitFor({ timeout: 15000 });
+    const d2 = await drawGet(a.api, S.drwDk.id);
+    c.eq(d2.status, 'drawn', 'Trạng thái sau huỷ trận');
+    c.check(!(await listDk(a.api)).some((x) => x.id === dkId), 'Nội dung đã tạo chưa bị xoá');
+    c.eq((await matchesOf(a.api, dkId)).length, 0, 'Còn trận của nội dung đã huỷ');
+    c.check(d2.history.some((h) => h.action === 'cancel' && h.reason === 'Nhập sai hạt giống'), 'Lịch sử không ghi huỷ trận + lý do');
+    // Bốc lại
+    await p.locator('[data-testid=draw-redraw]').click();
+    await p.locator('#draw-reason').waitFor({ timeout: 10000 });
+    c.check(await p.locator('[data-testid=draw-submit]').isDisabled(), 'Bốc lại chưa ghi lý do mà nút vẫn bấm được');
+    c.eq((await a.api.post(`/draw/${S.drwDk.id}/draw`, { method: 'random' })).status, 400, 'API bốc lại không lý do');
+    await p.fill('#draw-reason', 'Đại diện đơn vị đề nghị bốc lại');
+    await p.locator('[data-testid=draw-submit]').click();
+    await p.locator('[data-testid=draw-strip]').waitFor({ timeout: 15000 });
+    const d3 = await drawGet(a.api, S.drwDk.id);
+    c.check(d3.draw.code !== d2.draw.code, 'Bốc lại không ra mã lần bốc mới');
+    c.check(d3.history.some((h) => h.action === 'redraw' && h.reason === 'Đại diện đơn vị đề nghị bốc lại' && h.code === d2.draw.code), 'Lịch sử không ghi lần bốc cũ + lý do');
+  });
+
+  ui({
+    id: 'DRW-UI-03', title: 'Bốc thứ tự lượt Quyền, tạo lượt và in sơ đồ / thứ tự (D5 · D6)', kind: 'happy', priority: 'P1',
+    steps: ['Mở nội dung Quyền → Máy bốc ngẫu nhiên, không để 2 VĐV cùng đơn vị thi liền nhau → Bốc thăm', 'Tạo 6 lượt', 'In (Ctrl P) ở D3 và D5; In sơ đồ / thứ tự ở D1'],
+    expected: 'Bảng Lượt 01–06 có số thăm; không 2 VĐV cùng đơn vị liền nhau; tạo lượt ghi 6 lượt đúng thứ tự (match_no 1..6 theo thứ tự bốc) vào nội dung DOL-<tên>; mỗi lần In gọi hộp in, trang in có "Sơ đồ thi đấu · Đối kháng" / "Thứ tự thi" và mã xác thực',
+  }, async (c, a) => {
+    const p = a.page;
+    c.check(S.drwTeam, 'Cần DRW-UI-01 chạy trước');
+    await go(p, '/');
+    await go(p, `${DRAW}/${S.drwTeam.id}`);
+    await p.locator('[data-testid=draw-submit]').waitFor({ timeout: 15000 });
+    await p.locator('[data-testid=draw-submit]').click();
+    await p.locator('[data-testid=draw-order]').waitFor({ timeout: 15000 });
+    const d = await drawGet(a.api, S.drwTeam.id);
+    const units = d.draw.order.map((i) => d.entries[i].unit);
+    for (let i = 1; i < units.length; i++) c.check(units[i] !== units[i - 1], `Lượt ${i} và ${i + 1} cùng đơn vị: ${units.join(', ')}`);
+    const turns = await p.locator('[data-testid=draw-order] tbody tr td:first-child').allInnerTexts();
+    c.eq(turns.map((x) => x.trim()).join(','), '01,02,03,04,05,06', 'Cột Lượt');
+    await stubPrint(p);
+    await p.locator('[data-testid=draw-print]').click();
+    await waitFor(async () => (await printCount(p)) === 1, { timeout: 10000, label: 'hộp in D5' });
+    c.check(/Thứ tự thi/.test(await p.evaluate(() => document.querySelector('.ds-print-root')?.textContent || '')), 'Trang in thiếu tiêu đề Thứ tự thi');
+    await btn(p, 'Tạo 6 lượt').click();
+    await p.locator('[data-testid=draw-create-confirm]').click();
+    await p.locator('[data-testid=draw-open-matches]').waitFor({ timeout: 15000 });
+    const d2 = await drawGet(a.api, S.drwTeam.id);
+    const teams = (await teamsOf(a.api, d2.competition_dk_id)).sort((x, y) => Number(x.match_no) - Number(y.match_no));
+    c.eq(teams.length, 6, 'Số lượt đã tạo');
+    c.eq(JSON.stringify(teams.map((x) => (x.athletes || [])[0]?.athlete_name)), JSON.stringify(d.draw.order.map((i) => d.entries[i].name)), 'Thứ tự lượt khác kết quả bốc');
+    c.eq((await listDk(a.api)).find((x) => x.id === d2.competition_dk_id)?.sheet_name, `DOL-Long hổ quyền ${S.tag}`, 'Tên nội dung Quyền đã tạo');
+    // In sơ đồ D6 từ D3
+    await go(p, '/');
+    await go(p, `${DRAW}/${S.drwDk.id}`);
+    await p.locator('[data-testid=draw-bracket]').waitFor({ timeout: 15000 });
+    await stubPrint(p);
+    await p.keyboard.press('Control+p');
+    await waitFor(async () => (await printCount(p)) === 1, { timeout: 10000, label: 'hộp in D6' });
+    const printed = await p.evaluate(() => document.querySelector('.ds-print-root')?.textContent || '');
+    c.check(printed.includes(`Sơ đồ thi đấu · Đối kháng ${DRW_NAME}`) && /Mã xác thực SD-/.test(printed), 'Trang in sơ đồ thiếu tiêu đề / mã xác thực');
+    // In tất cả ở D1
+    await go(p, DRAW);
+    await p.locator('[data-testid=draw-list]').waitFor({ timeout: 15000 });
+    await stubPrint(p);
+    await p.locator('[data-testid=draw-print-all]').click();
+    await waitFor(async () => (await printCount(p)) === 1, { timeout: 15000, label: 'hộp in D1' });
+    const pages = await p.evaluate(() => document.querySelectorAll('.ds-print-root .ds-print-page').length);
+    c.check(pages >= 2, 'In tất cả phải có ít nhất 2 trang (sơ đồ + thứ tự): ' + pages);
   });
 
   // ════════════════════════ 20 · Giám định ════════════════════════

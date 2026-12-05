@@ -671,6 +671,14 @@ const DataSync = () => {
         show={showRecordDetail}
         record={detailRecord}
         onClose={handleCloseRecordDetail}
+        onDelete={
+          selectedTableForRecords
+            ? async (rec) => {
+                handleCloseRecordDetail();
+                await handleDeleteRecord(selectedTableForRecords, rec.id);
+              }
+            : undefined
+        }
       />
 
       {/* ===== DỌN DẸP CSDL ===== */}

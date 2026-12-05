@@ -549,6 +549,11 @@ const BangDiemDoiKhang = () => {
   ); // Lưu theo 0.1s
   const [isRunning, setIsRunning] = useState(false);
   // Figma M19: báo cho tiến trình chính khi đồng hồ đang chạy để hỏi lại lúc đóng cửa sổ
+  const closeInfoRef = useRef(null);
+  useEffect(() => {
+    window.__dsCloseItems = () => (closeInfoRef.current ? closeInfoRef.current() : []);
+    return () => { delete window.__dsCloseItems; };
+  }, []);
   useEffect(() => {
     if (!window.electron?.setCloseGuard) return undefined;
     window.electron.setCloseGuard(
@@ -1696,6 +1701,12 @@ const BangDiemDoiKhang = () => {
         .padStart(2, "0")}`,
       decimal: `.${tenths}`,
     };
+
+  // Figma M19: mô tả trận đang dở cho hộp "Thoát DigiSports?" (đọc giá trị mới nhất lúc người dùng bấm đóng)
+  closeInfoRef.current = () => {
+    const name = [matchData.match_no && `Trận ${matchData.match_no}`, matchData.match_level, matchData.match_weight].filter(Boolean).join(" · ") || "Trận hiện tại";
+    return [{ title: `${name} đang đếm giờ (hiệp ${currentRound}, còn ${formatTime(timeLeft).main})`, note: "Tự tạm dừng và lưu tới thao tác cuối" }];
+  };
   };
 
   // Start break time (từ Timer.jsx)

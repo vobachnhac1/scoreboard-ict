@@ -10,6 +10,7 @@ import { connectSocket, disconnectSocket } from './config/redux/reducers/socket-
 import { useSocketEvent, emitSocketEvent } from './config/hooks/useSocketEvents';
 import { ThemeProvider } from './contexts/ThemeContext';
 import AntdThemeBridge from './components/ui/AntdThemeBridge';
+import CloseConfirmDialog from './components/CloseConfirmDialog';
 
 import { checkLicenseStatus, setLicenseStatus } from './config/redux/controller/licenseSlice';
 
@@ -54,6 +55,7 @@ const App = () => {
         <HashRouter>
           <Routes />
         </HashRouter>
+        <CloseConfirmDialog />
       </AntdThemeBridge>
     </ThemeProvider>
   );

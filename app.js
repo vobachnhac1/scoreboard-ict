@@ -126,6 +126,15 @@ if (isDevelopment) {
 // Cổng mặc định 6789 (app Electron/renderer dùng cố định). Biến DESKTOP_PORT chỉ dùng khi chạy server
 // độc lập để kiểm thử song song (tools/e2e), không ảnh hưởng bản phát hành.
 const PORT = Number(process.env.DESKTOP_PORT) || 6789;
+// Figma M18: ghi lại lỗi mở cổng (vd EADDRINUSE) để màn "Không khởi động được" nói đúng nguyên nhân
+server.on('error', (err) => {
+  global.__dsServerStartError = { code: err.code || 'ERROR', message: err.message, port: PORT };
+  console.error('Không mở được cổng máy chủ:', err.message);
+});
+// Màn M18 "Thử lại": mở lại cổng nếu lần trước không mở được
+global.__dsServerListen = () => {
+  if (!server.listening) server.listen(PORT);
+};
 server.listen(PORT, () => {
   console.log(`Server đang chạy tại http://localhost:${PORT}`);
   // Heartbeat + tự sao lưu đám mây (chạy sau 10 giây)

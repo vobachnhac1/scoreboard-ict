@@ -60,6 +60,12 @@ contextBridge.exposeInMainWorld('electron', {
 
   // Figma M19: bảng điểm báo việc đang dở để hỏi lại khi đóng cửa sổ ({ active, title, detail } | null)
   setCloseGuard: (info) => ipcRenderer.send('app:close-guard', info || null),
+  onConfirmClose: (callback) => {
+    ipcRenderer.removeAllListeners('app:confirm-close');
+    ipcRenderer.on('app:confirm-close', (event, info) => callback(info));
+  },
+  closeAck: () => ipcRenderer.send('app:close-ack'),
+  closeDecision: (quit) => ipcRenderer.send('app:close-decision', !!quit),
 
   // Secondary Display APIs
   openSecondaryDisplay: (data) => ipcRenderer.invoke('secondary-display:open', data),

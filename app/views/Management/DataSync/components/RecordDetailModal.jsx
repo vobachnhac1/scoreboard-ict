@@ -353,10 +353,10 @@ const KVObjectDisplay = ({ data, type = "blue" }) => {
   );
 };
 
-const RecordDetailModal = ({ show, record, onClose }) => {
+const RecordDetailModal = ({ show, record, onClose, onDelete }) => {
   const { t, i18n } = useTranslation();
 
-  const [activeTab, setActiveTab] = useState("table"); // "table" | "json" | "config" | "scores" | "referrers"
+  const [activeTab, setActiveTab] = useState("info"); // "info" | "table" | "scores" | "referrers" | "logs" | "config" | "json"
 
   if (!show || !record) return null;
 
@@ -364,12 +364,13 @@ const RecordDetailModal = ({ show, record, onClose }) => {
   const hasConfig = "config_system" in record && record.config_system;
   const hasScores = "scores" in record && record.scores;
   const hasReferrers = "referrers" in record && record.referrers;
+  const logsKey = ["logs", "history", "action_log"].find((k) => k in record && record[k]);
 
-  // Loại bỏ tất cả DATA_FIELDS khỏi cột thông tin
-  const metaEntries = Object.entries(record).filter(([k]) => !DATA_FIELDS.includes(k));
+  // Trường thông tin (không gồm các trường dữ liệu lớn)
+  const metaEntries = Object.entries(record).filter(([k]) => !DATA_FIELDS.includes(k) && k !== logsKey);
 
   const tryParse = (val) => {
-    if (typeof val !== 'string') return val;
+    if (typeof val !== "string") return val;
     try { return JSON.parse(val); } catch (e) { return val; }
   };
 
@@ -377,35 +378,44 @@ const RecordDetailModal = ({ show, record, onClose }) => {
   const configValue = tryParse(record.config_system);
   const scoresValue = tryParse(record.scores);
   const referrersValue = record.referrers;
+  const logsValue = logsKey ? tryParse(record[logsKey]) : null;
 
-  const renderMetaValue = (key, value) => {
-    if (value === null || value === undefined)
-      return <span className={cx("text-xs", ui.muted)}>null</span>;
+  const fmtDate = (str) => {
+    const d = new Date(str);
+    return isNaN(d) ? str : d.toLocaleString(i18n.language === "vi" ? "vi-VN" : "en-US");
+  };
+
+  const renderMetaValue = (value) => {
+    if (value === null || value === undefined) return <span className={ui.muted}>—</span>;
     if (typeof value === "object")
       return (
-        <pre className="max-h-20 overflow-y-auto rounded bg-slate-100 p-1.5 font-mono text-xs text-slate-700 dark:bg-slate-900 dark:text-slate-300">
+        <pre className="max-h-24 overflow-y-auto rounded bg-ws-subtle p-1.5 text-left font-mono text-xs">
           {JSON.stringify(cleanObject(value), null, 2)}
         </pre>
       );
     const str = String(value);
-    if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
-      const d = new Date(str);
-      return (
-        <span className="text-sm text-slate-700 dark:text-slate-300">
-          {isNaN(d) ? str : d.toLocaleString(i18n.language === "vi" ? "vi-VN" : "en-US")}
-        </span>
-      );
-    }
-    return <span className={cx("break-all text-sm font-semibold", ui.text)}>{str}</span>;
+    if (/^\d{4}-\d{2}-\d{2}/.test(str)) return fmtDate(str);
+    return <span className="break-all">{str}</span>;
   };
 
-  // Figma M15: tab nghiệp vụ trước, Dữ liệu gốc (JSON, cho kỹ thuật) để cuối
+  // Tiêu đề: tên bản ghi nếu có, kèm mã
+  const name = record.name || record.ten_noi_dung || record.title || record.sheet_name || t("data_sync.system_record_detail");
+  const subtitle = [
+    record.sheet_name && record.sheet_name !== name ? `Sheet ${record.sheet_name}` : record.file_name,
+    (record.updated_at || record.updatedAt) && t("ui.sync.updated_at", { defaultValue: "cập nhật {{date}}", date: fmtDate(record.updated_at || record.updatedAt) }),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  // Figma M15: Dữ liệu · Điểm số · Trọng tài · Nhật ký · Dữ liệu gốc (JSON, cho kỹ thuật) ở cuối
   const tabItems = [
-    hasData && { key: "table", label: t("data_sync.data") },
+    { key: "info", label: t("data_sync.data") },
+    hasData && { key: "table", label: t("ui.sync.tab_rows", "Bảng dữ liệu") },
     hasScores && { key: "scores", label: t("data_sync.scores") },
     hasReferrers && { key: "referrers", label: t("data_sync.referees") },
+    logsKey && { key: "logs", label: t("ui.sync.tab_logs", "Nhật ký") },
     hasConfig && { key: "config", label: t("data_sync.config_tab", "Cấu hình") },
-    { key: "json", label: t("data_sync.raw_json_tab", "Dữ liệu gốc (JSON)") },
+    { key: "json", label: t("ui.sync.tab_raw", "Dữ liệu gốc") },
   ].filter(Boolean);
   const currentTab = tabItems.some((x) => x.key === activeTab) ? activeTab : tabItems[0].key;
 
@@ -417,79 +427,52 @@ const RecordDetailModal = ({ show, record, onClose }) => {
       size="xl"
       title={
         <span className="inline-flex flex-wrap items-center gap-2">
-          {t("data_sync.system_record_detail")}
-          <Pill tone="slate">ID #{record.id}</Pill>
+          {name}
+          <span className={cx("font-mono text-sm font-normal", ui.muted)}>#{record.id}</span>
         </span>
       }
-      description={t("data_sync.check_data_properties")}
-      closeLabel={t("data_sync.close_details")}
-      bodyClassName="!px-0 !py-0 flex min-h-0 !overflow-hidden"
+      description={subtitle || null}
+      closeLabel={t("ui.common.close", "Đóng")}
+      bodyClassName="!px-6 !py-0 flex min-h-0 flex-col !overflow-hidden"
       footer={
-        <>
-          <div className={cx("mr-auto flex flex-wrap items-center gap-2 text-sm", ui.muted)}>
-            <span>{Object.keys(record).length} {t("data_sync.fields_detected")}</span>
-            {hasData && <Pill tone="blue">{t("data_sync.data")}</Pill>}
-            {hasScores && <Pill tone="blue">{t("data_sync.scores")}</Pill>}
-            {hasReferrers && <Pill tone="blue">{t("data_sync.referees")}</Pill>}
-          </div>
-          <Btn variant="secondary" onClick={onClose}>{t("data_sync.close_details")}</Btn>
-        </>
+        onDelete ? (
+          <Btn variant="ghost" className="mr-auto" onClick={() => onDelete(record)}>
+            {t("ui.sync.delete_record", "Xoá bản ghi")}
+          </Btn>
+        ) : null
       }
     >
-      {/* Cột thông tin */}
-      <aside className="flex w-64 shrink-0 flex-col overflow-hidden border-r border-slate-200 dark:border-slate-700">
-        <div className={cx("border-b border-slate-200 px-4 py-2.5 text-sm font-semibold dark:border-slate-700", ui.text)}>
-          {t("data_sync.metadata")}
-        </div>
-        <dl className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
-          {metaEntries.map(([key, value]) => (
-            <div key={key}>
-              <dt className={cx("text-xs", ui.muted)}>
-                {t(`data_sync.meta_labels.${key}`, { defaultValue: key.replace(/_/g, ' ') })}
-              </dt>
-              <dd className="mt-0.5">{renderMetaValue(key, value)}</dd>
-            </div>
-          ))}
-        </dl>
-      </aside>
-
-      {/* Nội dung chính */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {(hasData || hasConfig || hasScores || hasReferrers) ? (
-          <>
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-2">
-              {tabItems.length > 0 && <Tabs items={tabItems} value={currentTab} onChange={setActiveTab} className="flex-1" />}
-              {record.file_name && (
-                <span className={cx("text-sm", ui.muted)}>
-                  <b className={ui.text}>{record.file_name}</b> · {record.sheet_name || t("data_sync.master_sheet")}
-                </span>
-              )}
-            </div>
-
-            <div className="flex-1 overflow-auto p-4">
-              {currentTab === "table" && hasData ? (
-                <CompDKDataTable value={dataValue} fileName={record.file_name} />
-              ) : currentTab === "config" && hasConfig ? (
-                <KVObjectDisplay data={configValue} type="blue" />
-              ) : currentTab === "scores" && hasScores ? (
-                <KVObjectDisplay data={scoresValue} type="blue" />
-              ) : currentTab === "referrers" && hasReferrers ? (
-                <ReferrersTable value={referrersValue} />
-              ) : currentTab === "json" ? (
-                <pre className="h-full overflow-auto rounded-lg bg-slate-900 p-4 font-mono text-xs leading-relaxed text-slate-100">
-                  {JSON.stringify(record, null, 2)}
-                </pre>
-              ) : null}
-            </div>
-          </>
-        ) : (
-          <div className="flex flex-1 flex-col overflow-hidden p-4">
-            <h3 className={cx("mb-2 text-sm font-semibold", ui.text)}>{t("data_sync.json_data_structure")}</h3>
-            <pre className="flex-1 overflow-auto rounded-lg border border-slate-200 bg-slate-50 p-4 font-mono text-xs leading-relaxed text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
-              {JSON.stringify(record, null, 2)}
-            </pre>
-          </div>
-        )}
+      <Tabs items={tabItems} value={currentTab} onChange={setActiveTab} />
+      <div className="min-h-0 flex-1 overflow-auto py-4">
+        {currentTab === "info" ? (
+          <dl className="flex flex-col">
+            {metaEntries.map(([key, value]) => (
+              <div key={key} className="flex items-start justify-between gap-4 border-b border-ws-line py-2.5 text-sm">
+                <dt className={ui.muted}>
+                  {t(`data_sync.meta_labels.${key}`, { defaultValue: key.replace(/_/g, " ") })}
+                  <span className="ml-2 font-mono text-xs opacity-70">{key}</span>
+                </dt>
+                <dd className={cx("min-w-0 max-w-[60%] text-right font-medium", ui.text)}>{renderMetaValue(value)}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : currentTab === "table" && hasData ? (
+          <CompDKDataTable value={dataValue} fileName={record.file_name} />
+        ) : currentTab === "config" && hasConfig ? (
+          <KVObjectDisplay data={configValue} type="blue" />
+        ) : currentTab === "scores" && hasScores ? (
+          <KVObjectDisplay data={scoresValue} type="blue" />
+        ) : currentTab === "referrers" && hasReferrers ? (
+          <ReferrersTable value={referrersValue} />
+        ) : currentTab === "logs" && logsKey ? (
+          <pre className="overflow-auto whitespace-pre-wrap rounded-lg bg-ws-subtle p-3 font-mono text-xs">
+            {typeof logsValue === "string" ? logsValue : JSON.stringify(cleanObject(logsValue), null, 2)}
+          </pre>
+        ) : currentTab === "json" ? (
+          <pre className="overflow-auto rounded-lg bg-slate-900 p-4 font-mono text-xs leading-relaxed text-slate-100">
+            {JSON.stringify(record, null, 2)}
+          </pre>
+        ) : null}
       </div>
     </PanelModal>
   );

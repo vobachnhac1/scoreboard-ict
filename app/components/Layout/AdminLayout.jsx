@@ -130,6 +130,11 @@ const AdminLayout = ({ children }) => {
     },
   ];
 
+  // Tên màn hiện tại (cho trang lỗi M16)
+  const pageName = groups
+    .flatMap((g) => g.items)
+    .find((it) => (it.isActive ? it.isActive(location) : it.href === '/' ? location.pathname === '/' : location.pathname.startsWith(it.href.split('?')[0])))?.name;
+
   const toggle = () => {
     setCollapsed((c) => {
       try {
@@ -148,7 +153,7 @@ const AdminLayout = ({ children }) => {
         <main className="flex min-h-full flex-col px-12 pb-8">
           <TopBar tournament={tournament} />
           <div className="mt-6 flex min-h-0 flex-1 flex-col">
-            <PageErrorBoundary resetKey={location.pathname}>{children}</PageErrorBoundary>
+            <PageErrorBoundary resetKey={location.pathname} pageName={pageName}>{children}</PageErrorBoundary>
           </div>
         </main>
         <ShortcutsDialog />

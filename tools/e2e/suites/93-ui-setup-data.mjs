@@ -231,14 +231,14 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     await p.getByText('Chọn sheet cần nhập').waitFor({ timeout: 20000 });
     for (const name of check) await p.getByRole('checkbox', { name, exact: true }).check();
     await btn(p, 'Tiếp tục xác nhận').click();
-    await btn(p, `Nhập ${expectN} nội dung`).click();
+    await btn(p, `Nhập ${expectN} sheet`).click();
     await p.getByText(/Đã nhập \d+\/\d+ nội dung vào dữ liệu\./).waitFor({ timeout: 60000 });
     return p.locator('table').first().innerText();
   };
 
   ui({
     id: 'SET-M-03', title: 'Tải file Excel mẫu và nhập giải đầy đủ', kind: 'happy', priority: 'P0',
-    steps: ['Giải & nội dung → Nhập từ Excel → "Tải file mẫu Excel" (file tải về thật)', 'Điền vào file mẫu: sheet DK 8 trận (có win.N), DOL, SOL, VON, REF; giữ sheet SKIP-Master và 1 sheet HC', 'Chọn file → kiểm tra → tích thêm sheet REF → Tiếp tục xác nhận → Nhập 5 nội dung', 'Về danh sách nội dung'],
+    steps: ['Giải & nội dung → Nhập từ Excel → "Tải file mẫu Excel" (file tải về thật)', 'Điền vào file mẫu: sheet DK 8 trận (có win.N), DOL, SOL, VON, REF; giữ sheet SKIP-Master và 1 sheet HC', 'Chọn file → kiểm tra → tích thêm sheet REF → Tiếp tục xác nhận → Nhập 5 sheet', 'Về danh sách nội dung'],
     expected: 'File mẫu tải về có đủ sheet DK/DOL/SOL/VON/REF; bước kiểm tra không liệt kê sheet SKIP/HC; kết quả từng sheet: DK 8 mục, DOL 3, SOL 2 đội, VON 1 đội, REF 3; danh sách nội dung có đủ 4 nội dung; dữ liệu trên máy đúng (8 trận, win.N giữ nguyên)',
   }, async (c, a) => {
     const p = a.page;
@@ -278,7 +278,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     c.eq(await p.getByRole('checkbox', { name: S.names.ref, exact: true }).isChecked(), false, 'Sheet REF không được chọn sẵn');
     await p.getByRole('checkbox', { name: S.names.ref, exact: true }).check();
     await btn(p, 'Tiếp tục xác nhận').click();
-    await btn(p, 'Nhập 5 nội dung').click();
+    await btn(p, 'Nhập 5 sheet').click();
     await p.getByText('Đã nhập 5/5 nội dung vào dữ liệu.').waitFor({ timeout: 60000 });
     await toast(p, 'Đã nhập 5 nội dung');
     const rowText = async (n) => p.locator('tr').filter({ hasText: n }).first().innerText();
@@ -357,8 +357,8 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     const panel = await p.locator('section[aria-labelledby="cm-sheets-h"]').innerText();
     c.eq((panel.match(/Ghi đè/g) || []).length, 2, 'Số sheet báo "Ghi đè"');
     await btn(p, 'Tiếp tục xác nhận').click();
-    c.eq(await p.getByText('Thay thế nội dung cùng tên đã có (kèm các trận của nó)').count(), 2, 'Bước xác nhận không báo thay thế');
-    await btn(p, 'Nhập 2 nội dung').click();
+    c.eq(await p.getByText(/Thay nội dung .+ đã có \(kèm các trận của nó\)/).count(), 2, 'Bước xác nhận không báo thay thế');
+    await btn(p, 'Nhập 2 sheet').click();
     await p.getByText('Đã nhập 2/2 nội dung vào dữ liệu.').waitFor({ timeout: 60000 });
     const dks = await dkByName(a.api, S.names.dk);
     c.eq(dks.length, 1, 'Nội dung DK bị nhân đôi');
@@ -1057,7 +1057,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
   ui({
     ...ONL, id: 'ONL-UI-02', title: 'Giải trực tuyến: xem trước theo sân rồi nạp về máy', kind: 'happy', priority: 'P0',
     steps: ['Chọn Sân 1 → Xem trước', 'Nạp vN về máy', 'Xem trước lại', 'Về danh sách nội dung'],
-    expected: 'Xem trước chỉ có nội dung sân 1 (ĐK, "Thêm mới", số trận); không có Đơn luyện sân 2; nạp báo "Đã nạp gói vN"; mục "Đã nạp trên máy này" có giải (Sân 1), nhãn "Mới nhất"; xem trước lại: "Đã có bản này" và không cho nạp; danh sách nội dung có nội dung ĐK vừa nạp',
+    expected: 'Xem trước chỉ có nội dung sân 1 (ĐK, "Thêm mới", số trận); không có Đơn luyện sân 2; nạp hiện hộp "Đã nạp gói vN về máy"; mục "Đã nạp trên máy này" có giải (Sân 1), nhãn "Mới nhất"; xem trước lại: "Đã có bản này" và không cho nạp; danh sách nội dung có nội dung ĐK vừa nạp',
   }, async (c, a) => {
     if (!S.onl) return 'skip';
     const p = a.page;
@@ -1073,8 +1073,12 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     c.check(/Thêm mới/.test(pvText), 'Không ghi cách nạp "Thêm mới"');
     await clearToasts(p);
     await btn(p, /^Nạp v\d+ về máy/).click();
-    const msg = await toast(p, `Đã nạp gói v${S.onlVersion}`, { timeout: 30000 });
-    c.check(msg.includes(S.onl.ev.name), 'Thông báo nạp thiếu tên giải');
+    // Figma S6b: hộp tổng kết thay cho thông báo nổi
+    const dlg = p.locator('[role=dialog]').filter({ hasText: `Đã nạp gói v${S.onlVersion} về máy` });
+    // Gốc [role=dialog] của WsDialog rộng 0px (con là fixed) → Playwright coi là ẩn; chờ nút bên trong
+    await dlg.getByRole('button', { name: /Đóng/ }).waitFor({ timeout: 30000 });
+    c.check((await dlg.innerText()).includes(S.onl.ev.name), 'Hộp tổng kết thiếu tên giải');
+    await dlg.getByRole('button', { name: /Đóng/ }).click();
     await p.getByText('Đã nạp trên máy này').waitFor({ timeout: 15000 });
     const row = p.locator('tbody tr').filter({ hasText: S.onl.ev.name }).first();
     c.check((await row.innerText()).includes('Mới nhất'), 'Nhãn phiên bản không phải "Mới nhất"');
@@ -1103,7 +1107,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
   ui({
     ...ONL, id: 'ONL-UI-03', title: 'Giải trực tuyến: nhập gói từ file (USB) – xem trước rồi nạp', kind: 'happy', priority: 'P0',
     steps: ['Giải trực tuyến → Nhập gói từ file → chọn file .json (gói 2 nội dung)', 'Xem trước từ file → Nạp v3 về máy'],
-    expected: 'Xem trước ghi "Từ file: <tên file>", 2 nội dung "Thêm mới"; nạp báo "Đã nạp gói v3"; "Đã nạp trên máy này" có giải; trên máy có nội dung ĐK 4 VĐV (3 trận) và Đơn luyện 3 VĐV',
+    expected: 'Xem trước ghi "Từ file: <tên file>", 2 nội dung "Thêm mới"; nạp hiện hộp "Đã nạp gói v3 về máy"; "Đã nạp trên máy này" có giải; trên máy có nội dung ĐK 4 VĐV (3 trận) và Đơn luyện 3 VĐV',
   }, async (c, a) => {
     const p = a.page;
     const F = filePackage();
@@ -1117,7 +1121,10 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     c.eq((pvText.match(/Thêm mới/g) || []).length >= 2, true, 'Cách nạp không phải "Thêm mới"');
     await clearToasts(p);
     await btn(p, 'Nạp v3 về máy').click();
-    await toast(p, 'Đã nạp gói v3', { timeout: 30000 });
+    const dlg3 = p.locator('[role=dialog]').filter({ hasText: 'Đã nạp gói v3 về máy' });
+    // Gốc [role=dialog] của WsDialog rộng 0px (con là fixed) → Playwright coi là ẩn; chờ nút bên trong
+    await dlg3.getByRole('button', { name: /Đóng/ }).waitFor({ timeout: 30000 });
+    await dlg3.getByRole('button', { name: /Đóng/ }).click();
     await waitFor(async () => (await p.locator('main').innerText()).includes(F.event.name), { timeout: 10000, label: 'mục đã nạp có giải từ file' });
     const all = await listDk(a.api);
     const dk = all.find((x) => x.sheet_name === F.dk.sheetName);

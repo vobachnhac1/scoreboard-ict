@@ -193,6 +193,9 @@ router.delete('/staging/:sessionId', SyncController.deleteStagingSession);
 // GET /api/sync/backup - Tải về bản sao lưu database SQLite
 router.get('/backup', SyncController.backupDatabase);
 
+// POST /api/sync/restore/inspect - Figma S2a: đọc thông tin tệp sao lưu (không ghi gì)
+router.post('/restore/inspect', upload.single('db_file'), SyncController.inspectRestoreFile);
+
 // POST /api/sync/restore - Tải lên bản sao lưu và khôi phục
 router.post('/restore', upload.single('db_file'), SyncController.restoreDatabase);
 

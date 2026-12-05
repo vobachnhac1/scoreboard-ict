@@ -84,7 +84,9 @@ async function getStatus() {
         },
         backupEnabled: s.backupEnabled !== false,
         backupBusy: backup.busy,
+        backupStage: backup.stage || null,
         maxPhones: s.maxPhones ?? null,
+        maxComputers: s.maxComputers ?? null,
         phones: phoneList,
         messages: store.listMessages({ unreadOnly: true, limit: 20 }),
     };

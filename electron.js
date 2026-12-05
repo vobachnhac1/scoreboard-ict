@@ -44,6 +44,57 @@ if (!gotTheLock) {
   autoUpdater.autoDownload = false; // Không tự động download, để user quyết định
   autoUpdater.autoInstallOnAppQuit = true; // Tự động install khi quit app
 
+  // ===== Figma S4: trạng thái cập nhật (một nguồn duy nhất, đẩy về renderer qua 'update:state') =====
+  const UPDATE_RECHECK_MS = 6 * 60 * 60 * 1000; // kiểm tra lại mỗi 6 giờ
+  let updateCancelToken = null;
+  const skipFile = () => path.join(app.getPath('userData'), 'update-skip.json');
+  const readSkippedVersion = () => {
+    try {
+      return JSON.parse(fs.readFileSync(skipFile(), 'utf8')).version || null;
+    } catch (e) {
+      return null;
+    }
+  };
+  const writeSkippedVersion = (version) => {
+    try {
+      fs.writeFileSync(skipFile(), JSON.stringify({ version, at: new Date().toISOString() }));
+    } catch (e) {
+      log.warn('Không ghi được update-skip.json:', e.message);
+    }
+  };
+  let updateState = {
+    status: 'idle', // idle | checking | latest | available | downloading | downloaded | error
+    currentVersion: app.getVersion(),
+    version: null,
+    releaseDate: null,
+    size: null,
+    releaseNotes: null,
+    percent: 0,
+    transferred: 0,
+    total: 0,
+    bytesPerSecond: 0,
+    error: null,
+    checkedAt: null,
+    skippedVersion: readSkippedVersion(),
+    installOnQuit: false,
+  };
+  function setUpdateState(patch) {
+    updateState = { ...updateState, ...patch };
+    try {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('update:state', updateState);
+    } catch (e) {
+      /* cửa sổ đã đóng */
+    }
+  }
+  const runUpdateCheck = () => {
+    if (updateState.status === 'downloading') return;
+    setUpdateState({ status: 'checking', error: null });
+    autoUpdater.checkForUpdates().catch((error) => {
+      log.error('Check for updates error:', error);
+      setUpdateState({ status: 'error', error: { code: error.code || 'ERR_UPDATE', message: error.message }, checkedAt: new Date().toISOString() });
+    });
+  };
+
   // Set userData path cho server code TRƯỚC KHI require app.js
   // Đảm bảo app.getPath('userData') luôn hoạt động
   const userDataPath = app.getPath('userData');
@@ -98,10 +149,13 @@ if (!gotTheLock) {
   ipcMain.handle('check-for-updates', async () => {
     try {
       log.info('Manual check for updates triggered');
+      if (updateState.status === 'downloading') return { busy: true };
+      setUpdateState({ status: 'checking', error: null });
       const result = await autoUpdater.checkForUpdates();
-      return result;
+      return { success: true, version: result?.updateInfo?.version || null };
     } catch (error) {
       log.error('Check for updates error:', error);
+      setUpdateState({ status: 'error', error: { code: error.code || 'ERR_UPDATE', message: error.message }, checkedAt: new Date().toISOString() });
       return { error: error.message };
     }
   });
@@ -109,12 +163,40 @@ if (!gotTheLock) {
   ipcMain.handle('download-update', async () => {
     try {
       log.info('Download update triggered');
-      await autoUpdater.downloadUpdate();
+      const { CancellationToken } = require('electron-updater');
+      updateCancelToken = new CancellationToken();
+      setUpdateState({ status: 'downloading', percent: 0, transferred: 0, total: updateState.size || 0, bytesPerSecond: 0, error: null });
+      await autoUpdater.downloadUpdate(updateCancelToken);
       return { success: true };
     } catch (error) {
+      if (updateCancelToken && updateCancelToken.cancelled) {
+        // Figma S4b "Huỷ tải": quay về trạng thái "Có bản mới"
+        setUpdateState({ status: 'available', percent: 0, error: null });
+        return { cancelled: true };
+      }
       log.error('Download update error:', error);
       return { error: error.message };
+    } finally {
+      updateCancelToken = null;
     }
+  });
+
+  // Figma S4: trạng thái cập nhật dùng chung cho toàn app (toast, chấm chuông, màn Cập nhật)
+  ipcMain.handle('update:get-state', () => updateState);
+  ipcMain.handle('update:cancel-download', () => {
+    if (updateCancelToken) updateCancelToken.cancel();
+    return { success: true };
+  });
+  ipcMain.handle('update:skip-version', (event, version) => {
+    writeSkippedVersion(version || updateState.version || null);
+    setUpdateState({ skippedVersion: readSkippedVersion() });
+    return { success: true };
+  });
+  // "Cài khi tắt phần mềm": autoInstallOnAppQuit đã bật – chỉ ghi nhận lựa chọn để màn hình hiển thị
+  ipcMain.handle('update:install-on-quit', () => {
+    autoUpdater.autoInstallOnAppQuit = true;
+    setUpdateState({ installOnQuit: true });
+    return { success: true };
   });
 
   ipcMain.handle('quit-and-install', () => {
@@ -279,66 +361,64 @@ if (!gotTheLock) {
 
   // Setup Auto-Updater
   function setupAutoUpdater() {
-    // Check for updates when app starts (after 3 seconds)
+    // Figma S4a: kiểm tra 3 giây sau khi mở và mỗi 6 giờ
     setTimeout(() => {
       log.info('Checking for updates...');
-      autoUpdater.checkForUpdates();
+      runUpdateCheck();
     }, 3000);
+    setInterval(runUpdateCheck, UPDATE_RECHECK_MS);
 
-    // Event: Update available
+    autoUpdater.on('checking-for-update', () => setUpdateState({ status: 'checking', error: null }));
+
     autoUpdater.on('update-available', (info) => {
       log.info('Update available:', info);
+      const size = (info.files || []).reduce((n, f) => n + (Number(f.size) || 0), 0) || null;
+      setUpdateState({
+        status: updateState.status === 'downloaded' && updateState.version === info.version ? 'downloaded' : 'available',
+        version: info.version,
+        releaseDate: info.releaseDate || null,
+        releaseNotes: info.releaseNotes || null,
+        size,
+        checkedAt: new Date().toISOString(),
+        error: null,
+      });
+      // Giữ sự kiện cũ cho tương thích
       if (mainWindow) {
         mainWindow.webContents.send('update-available', {
           version: info.version,
           releaseDate: info.releaseDate,
           releaseNotes: info.releaseNotes,
-          files: info.files.map(f => ({
-            url: f.url,
-            size: (f.size / 1024 / 1024).toFixed(2) + ' MB'
-          }))
+          files: (info.files || []).map((f) => ({ url: f.url, size: (f.size / 1024 / 1024).toFixed(2) + ' MB' })),
         });
       }
     });
 
-    // Event: Update not available
     autoUpdater.on('update-not-available', (info) => {
       log.info('Update not available:', info);
-      if (mainWindow) {
-        mainWindow.webContents.send('update-not-available', info);
-      }
+      setUpdateState({ status: 'latest', checkedAt: new Date().toISOString(), error: null });
+      if (mainWindow) mainWindow.webContents.send('update-not-available', info);
     });
 
-    // Event: Download progress
-    autoUpdater.on('download-progress', (progressObj) => {
-      log.info('Download progress:', progressObj.percent);
-      if (mainWindow) {
-        mainWindow.webContents.send('download-progress', {
-          percent: Math.round(progressObj.percent),
-          transferred: (progressObj.transferred / 1024 / 1024).toFixed(2),
-          total: (progressObj.total / 1024 / 1024).toFixed(2),
-          bytesPerSecond: (progressObj.bytesPerSecond / 1024).toFixed(2)
-        });
-      }
+    autoUpdater.on('download-progress', (p) => {
+      setUpdateState({
+        status: 'downloading',
+        percent: Math.round(p.percent || 0),
+        transferred: p.transferred || 0,
+        total: p.total || updateState.size || 0,
+        bytesPerSecond: p.bytesPerSecond || 0,
+      });
     });
 
-    // Event: Update downloaded
     autoUpdater.on('update-downloaded', (info) => {
       log.info('Update downloaded:', info);
-      if (mainWindow) {
-        mainWindow.webContents.send('update-downloaded', info);
-      }
+      setUpdateState({ status: 'downloaded', version: info.version || updateState.version, percent: 100, error: null });
+      if (mainWindow) mainWindow.webContents.send('update-downloaded', info);
     });
 
-    // Event: Error
     autoUpdater.on('error', (error) => {
       log.error('Update error:', error);
-      if (mainWindow) {
-        mainWindow.webContents.send('update-error', {
-          message: error.message,
-          stack: error.stack
-        });
-      }
+      if (updateCancelToken && updateCancelToken.cancelled) return;
+      setUpdateState({ status: 'error', error: { code: error.code || 'ERR_UPDATE', message: error.message }, checkedAt: new Date().toISOString() });
     });
   }
 

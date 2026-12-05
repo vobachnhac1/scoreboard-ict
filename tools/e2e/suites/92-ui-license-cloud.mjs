@@ -337,7 +337,7 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
     id: 'LIC-M-01', title: 'Máy mới: màn đầu tiên yêu cầu kích hoạt, chấm điểm bị khoá; kích hoạt key hợp lệ → thành công, gói, hạn, số ngày, key che bớt',
     kind: 'happy', priority: 'P0',
     steps: ['Mở app với DB trống, quan sát màn đầu tiên (Tổng quan)', 'Thử vào bảng điểm Đối kháng / Đồng bộ & sao lưu', 'Màn License & gói → nhập key hợp lệ → Kích hoạt'],
-    expected: 'Màn đầu (Figma M1b) "Kích hoạt để bắt đầu" có ô nhập mã, 4 bước sau và các mục thanh bên có ổ khoá, vào bảng điểm bị đưa về Tổng quan; sau kích hoạt: "Kích hoạt thành công!", gói ENTERPRISE, "Hết hạn dd/mm/yyyy · còn 365 ngày", mã key che bớt; bảng điểm mở khoá',
+    expected: 'Màn đầu (Figma M1b) "Kích hoạt để bắt đầu" có ô nhập mã, 4 bước sau và các mục thanh bên có ổ khoá, vào bảng điểm bị đưa về Tổng quan; sau kích hoạt: hộp "Đã kích hoạt gói …" (Figma S3b), gói ENTERPRISE, "Hết hạn dd/mm/yyyy · còn 365 ngày", mã key che bớt; bảng điểm mở khoá',
   }, async (c) => {
     const d = await open(S.M1);
     const { page } = d;
@@ -353,15 +353,17 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
         .catch(() => { throw new Error(`Chưa kích hoạt mà vào được ${h}`); });
     }
     // Ghi nhận cho LIC-M-05: khi chưa kích hoạt không có nút "Cổng khách hàng"
-    S.portalBtnBeforeActivation = await page.locator('button[aria-label="Cổng khách hàng"], button:has-text("Cổng khách hàng")').count();
+    // (Figma S3a có nút "Mở cổng khách hàng" = trang đăng nhập công khai, không phải link đăng nhập sẵn → không tính)
+    const portalRe = /^\s*Cổng khách hàng\s*$/;
+    S.portalBtnBeforeActivation = await page.locator('button[aria-label="Cổng khách hàng"]').count()
+      + await page.locator('button', { hasText: portalRe }).count();
     const lp = await licensePage(S.M1);
-    S.portalBtnBeforeActivation += await lp.locator('button:has-text("Cổng khách hàng")').count();
     await lp.fill('#license-page-key', S.key.licenseKey);
     await lp.locator('form button[type=submit]').click();
-    await U.waitText(lp, 'Kích hoạt thành công!', { timeout: 30000 });
+    await U.waitText(lp, /Đã kích hoạt gói/, { timeout: 30000 });
     S.activatedAt = Date.now();
     const txt = await U.bodyText(lp);
-    c.check(/ENTERPRISE/.test(txt), 'Không thấy tên gói');
+    c.check(/ENTERPRISE|Doanh nghiệp/.test(txt), 'Không thấy tên gói');
     c.check(/Đã kích hoạt/.test(txt), 'Không thấy "Đã kích hoạt"');
     const exp = txt.match(/Hết hạn\s+(\d{1,2}\/\d{1,2}\/\d{4})\s*·\s*còn\s+(\d+)\s+ngày/);
     c.check(exp, 'Không thấy "Hết hạn … · còn … ngày"');
@@ -631,22 +633,22 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
     const rowTime = (await row.innerText()).split('\t')[0].trim();
     const preCount = (await custBackups(S.A.admin, S.customerId)).filter((b) => b.kind === 'PRE_RESTORE').length;
     await row.locator('button', { hasText: 'Khôi phục' }).click();
-    const q = await dialogText(d.page, /bản sao lưu lúc/);
+    // Figma S2c: "Khôi phục bản {thời điểm}?"
+    const q = await dialogText(d.page, /Khôi phục bản/);
     c.check(q.includes(rowTime), `Hộp xác nhận không nêu thời điểm ${rowTime}: ${q}`);
-    c.check(/thay thế/.test(q), 'Thiếu cảnh báo thay thế dữ liệu');
+    c.check(/thay bằng/.test(q), 'Thiếu cảnh báo thay thế dữ liệu');
     c.check(/sao lưu dữ liệu hiện tại/.test(q), 'Thiếu thông tin sao lưu trước khôi phục');
     c.check(/bản quyền được giữ nguyên/i.test(q), 'Thiếu thông tin bản quyền giữ nguyên');
-    await dialogClick(d.page, 'Hủy');
+    await dialogClick(d.page, /Huỷ|Hủy/);
     await sleep(1500);
     c.eq(JSON.stringify(await names(S.M1)), JSON.stringify(changed), 'Hủy mà dữ liệu vẫn đổi');
     c.eq((await custBackups(S.A.admin, S.customerId)).filter((b) => b.kind === 'PRE_RESTORE').length, preCount, 'Hủy mà vẫn tạo bản Trước khôi phục');
     await row.locator('button', { hasText: 'Khôi phục' }).click();
-    await dialogText(d.page, /bản sao lưu lúc/);
-    await dialogClick(d.page, 'Khôi phục');
-    await dialogText(d.page, /Khôi phục thành công/, 90000);
+    await dialogText(d.page, /Khôi phục bản/);
+    // Figma S2d: tiến trình từng bước rồi tự tải lại màn hình (không còn hộp "Khôi phục thành công" + OK)
     await d.page.evaluate(() => { window.__e2eMark = 1; });
-    await dialogClick(d.page, 'OK');
-    await waitFor(async () => (await d.page.evaluate(() => window.__e2eMark).catch(() => 1)) === undefined, { timeout: 15000, label: 'màn hình tải lại' });
+    await dialogClick(d.page, 'Khôi phục');
+    await waitFor(async () => (await d.page.evaluate(() => window.__e2eMark).catch(() => 1)) === undefined, { timeout: 90000, label: 'màn hình tải lại' });
     await waitReady(S.M1);
     c.eq(JSON.stringify(await names(S.M1)), JSON.stringify(S.markNames), 'Giải sau khôi phục');
     c.eq((await d.api.get('/license/status')).body?.data?.valid, true, 'License sau khôi phục');
@@ -729,7 +731,7 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
       const sec = await syncPage(S.M1);
       const row = sec.locator('tbody tr', { hasText: `Mốc khôi phục ${tag}` }).first();
       await row.locator('button', { hasText: 'Khôi phục' }).click();
-      await dialogText(d.page, /bản sao lưu lúc/);
+      await dialogText(d.page, /Khôi phục bản/);
       await dialogClick(d.page, 'Khôi phục');
       await waitFor(() => held, { timeout: 60000, label: 'app đang khôi phục' });
       const newSafe = () => (fs.existsSync(safeDir) ? fs.readdirSync(safeDir).filter((f) => !safeBefore.has(f) && f.endsWith('.sqlite')) : []);
@@ -784,15 +786,11 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
     await syncPage(S.M1);
     await d.page.evaluate(() => { window.__e2eMark = 2; });
     await d.page.locator('section[aria-labelledby="sync-card-local"] input[type=file]').setInputFiles(f);
-    // Figma M9: hộp Nguy hiểm "Khôi phục từ tệp sao lưu?" (bản cũ: "CẢNH BÁO: Ghi đè dữ liệu…")
-    await dialogText(d.page, /Khôi phục từ tệp sao lưu/);
-    // Chờ thông báo (sống 5 giây) song song với cú bấm: dialogClick có thể đợi tới 10 giây
-    // khi app còn hộp thoại khác đang mở (vd. thông báo quản trị gửi từ suite trước) → bắt trễ thì toast đã biến mất.
-    const toastP = toastText(d.page, /Lỗi|không hợp lệ/i, 30000);
-    toastP.catch(() => {});
-    await dialogClick(d.page, 'Khôi phục');
-    const msg = await toastP;
-    c.check(/không hợp lệ|không phải/i.test(msg), 'Thông báo: ' + msg);
+    // Figma S2a: hộp "Khôi phục từ tệp này?" – máy chủ đọc thử tệp trước, tệp sai thì báo ngay trong hộp và khoá nút khôi phục
+    const msg = await dialogText(d.page, /không hợp lệ|không phải|không đọc được/i, 30000);
+    c.check(/Khôi phục từ tệp này/.test(msg), 'Hộp thoại: ' + msg.replace(/\s+/g, ' ').slice(0, 200));
+    c.check(await d.page.locator('[data-testid=restore-file-confirm]').isDisabled(), 'Nút khôi phục vẫn bấm được với tệp sai');
+    await dialogClick(d.page, /Huỷ|Hủy/);
     await sleep(5000);
     c.eq(d.app.process().exitCode, null, 'Tiến trình app đã thoát');
     c.eq(await d.page.evaluate(() => window.__e2eMark), 2, 'Cửa sổ app đã tải lại/khởi động lại');
@@ -933,11 +931,11 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
     const bkList = (await d.api.get('/cloud/backups')).body.data.items;
     c.eq(bkList.find((b) => b.id === S.markBackup.id)?.device?.deviceId, S.M1.uuid, 'Bản mốc là của máy 1');
     await row.locator('button', { hasText: 'Khôi phục' }).click();
-    await dialogText(d.page, /bản sao lưu lúc/);
+    await dialogText(d.page, /Khôi phục bản/);
+    await d.page.evaluate(() => { window.__e2eMark = 1; });
     await dialogClick(d.page, 'Khôi phục');
-    await dialogText(d.page, /Khôi phục thành công/, 90000);
-    await dialogClick(d.page, 'OK');
-    await sleep(2000);
+    await waitFor(async () => (await d.page.evaluate(() => window.__e2eMark).catch(() => 1)) === undefined, { timeout: 90000, label: 'màn hình tải lại' });
+    await sleep(1000);
     await waitReady(S.M2);
     c.eq(JSON.stringify(await names(S.M2)), JSON.stringify(S.markNames), 'Giải trên máy 2');
     c.eq(sqlite(S.M2.d.dbPath, 'SELECT device_uuid FROM license_activation').device_uuid, S.M2.uuid, 'license máy 2');
@@ -1035,7 +1033,8 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
     c.check(/Máy này đã bị gỡ khỏi bản quyền/.test(await U.bodyText(d.page)), 'Màn bản quyền không nêu máy bị gỡ');
     await d.page.fill('#license-page-key', S.key.licenseKey);
     await d.page.locator('form button[type=submit]').click();
-    await U.waitText(d.page, 'Kích hoạt thành công!', { timeout: 30000 });
+    await U.waitText(d.page, /Đã kích hoạt gói/, { timeout: 30000 });
+    await d.page.locator('button', { hasText: 'Xem License & gói' }).click(); // Figma S3b: đóng hộp thành công
     await U.waitText(d.page, /Gói (ENTERPRISE|Doanh nghiệp)/);
     const sec = await syncPage(S.M1);
     await waitFor(async () => /Đã kết nối/.test(await sec.innerText()), { timeout: 15000, label: 'sao lưu đám mây kết nối lại' });
@@ -1172,7 +1171,8 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
     lp = await licensePage(S.M3);
     await lp.fill('#license-page-key', S.key.licenseKey);
     await lp.locator('form button[type=submit]').click();
-    await U.waitText(lp, 'Kích hoạt thành công!', { timeout: 30000 });
+    await U.waitText(lp, /Đã kích hoạt gói/, { timeout: 30000 });
+    await lp.locator('button', { hasText: 'Xem License & gói' }).click(); // Figma S3b: đóng hộp thành công
     await p.locator('button', { hasText: 'Làm mới' }).first().click();
     await sleep(1500);
     const r3 = p.locator('tr', { hasText: S.M3.uuid }).first();

@@ -18,6 +18,9 @@ router.post('/activate', licenseController.activateLicense);
 // Lấy trạng thái license hiện tại
 router.get('/status', licenseController.getLicenseStatus);
 
+// Thông tin máy (Figma S3a)
+router.get('/device', licenseController.getDeviceSummary);
+
 // Kiểm tra license cụ thể
 router.post('/check', licenseController.checkLicense);
 

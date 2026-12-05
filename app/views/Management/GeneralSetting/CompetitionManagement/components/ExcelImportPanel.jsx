@@ -9,7 +9,7 @@ import {
   ExclamationTriangleIcon,
   XCircleIcon,
 } from "@heroicons/react/24/outline";
-import { Btn, Card, EmptyState, Kbd, StatusChip, cx, ui } from "../../../../../components/ui";
+import { Btn, Card, EmptyState, Kbd, StatusChip, WsDialog, cx, ui } from "../../../../../components/ui";
 import { detectImportCode, getEventKindLabel, isRowMissingBasics, kindFromImportCode } from "./eventKind";
 
 const PREVIEW_LIMIT = 300;
@@ -46,6 +46,8 @@ export default function ExcelImportPanel({ savedData = [], importSheet, onImport
   const [activeName, setActiveName] = useState("");
   const [importing, setImporting] = useState(false);
   const [results, setResults] = useState(null); // { [sheetName]: { state, count, error } }
+  const [skippedNames, setSkippedNames] = useState([]); // sheet SKIP / HC bị bỏ qua
+  const [showResult, setShowResult] = useState(false); // Figma S5b
 
   const existingNames = useMemo(() => new Set((savedData || []).map((d) => d.sheet_name)), [savedData]);
 
@@ -56,6 +58,8 @@ export default function ExcelImportPanel({ savedData = [], importSheet, onImport
     setChecked({});
     setActiveName("");
     setResults(null);
+    setSkippedNames([]);
+    setShowResult(false);
     if (inputRef.current) inputRef.current.value = "";
   };
 
@@ -74,6 +78,7 @@ export default function ExcelImportPanel({ savedData = [], importSheet, onImport
         const firstPart = ele.split("-")[0].trim();
         return !ele.includes("SKIP") && !firstPart.includes("HC");
       });
+      setSkippedNames(names.filter((n) => !filtered.includes(n)));
 
       const parsed = [];
       for (const name of filtered) {
@@ -143,38 +148,84 @@ export default function ExcelImportPanel({ savedData = [], importSheet, onImport
   const allChecked = selectable.length > 0 && selectable.every((s) => checked[s.name]);
 
   // ---------- Bước 3: ghi thật ----------
-  const runImport = async () => {
-    if (selected.length === 0 || importing) return;
+  // only: danh sách sheet cần nhập lại (Figma S5b "Nhập lại sheet lỗi" – đọc lại sheet từ tệp đã sửa)
+  const runImport = async (only = null) => {
+    const list = only || selected;
+    if (list.length === 0 || importing) return;
     setImporting(true);
-    const init = {};
-    selected.forEach((s) => (init[s.name] = { state: "pending" }));
-    setResults(init);
-    let ok = 0;
-    for (const s of selected) {
-      setResults((prev) => ({ ...prev, [s.name]: { state: "running" } }));
+    setShowResult(false);
+    setResults((prev) => {
+      const next = only ? { ...(prev || {}) } : {};
+      list.forEach((sh) => (next[sh.name] = { state: "pending" }));
+      return next;
+    });
+    for (const sh of list) {
+      setResults((prev) => ({ ...prev, [sh.name]: { state: "running" } }));
+      let rows = sh.rows;
+      if (only && file) {
+        try {
+          const fresh = await readXlsxFile(file, { sheet: sh.name });
+          if (fresh && fresh.length) {
+            rows = fresh;
+            setSheets((prev) => prev.map((x) => (x.name === sh.name ? { ...x, rows: fresh, dataCount: fresh.length - 1 } : x)));
+          }
+        } catch (e) {
+          /* tệp không đọc lại được → dùng dữ liệu đã đọc lúc đầu */
+        }
+      }
       try {
-        const r = await importSheet(s.name, s.rows, file?.name || "");
-        ok += 1;
-        setResults((prev) => ({ ...prev, [s.name]: { state: "done", count: r?.count } }));
+        const r = await importSheet(sh.name, rows, file?.name || "");
+        setResults((prev) => ({ ...prev, [sh.name]: { state: "done", count: r?.count } }));
       } catch (error) {
-        console.error("Lỗi nhập sheet:", s.name, error);
+        console.error("Lỗi nhập sheet:", sh.name, error);
         setResults((prev) => ({
           ...prev,
-          [s.name]: { state: "error", error: error?.response?.data?.message || error?.message || "" },
+          [sh.name]: { state: "error", error: error?.response?.data?.message || error?.message || "" },
         }));
       }
     }
     setImporting(false);
+    setShowResult(true);
     if (onImported) onImported();
-    if (ok === selected.length) {
-      showSuccess?.(t("ui.competition.import_done_all", "Đã nhập {{n}} nội dung.", { n: ok }));
-    } else {
-      showError?.(t("ui.competition.import_done_partial", "Đã nhập {{ok}}/{{n}} nội dung – xem chi tiết lỗi.", { ok, n: selected.length }));
-    }
   };
 
+  // Thông báo tổng kết sau mỗi lần nhập (dựa trên kết quả cuối cùng)
+  const lastToast = useRef(null);
+  useEffect(() => {
+    if (!showResult || !results || importing) return;
+    const all = selected.length;
+    const ok = selected.filter((x) => results[x.name]?.state === "done").length;
+    const key = `${ok}/${all}`;
+    if (lastToast.current === key) return;
+    lastToast.current = key;
+    if (ok === all) showSuccess?.(t("ui.competition.import_done_all", "Đã nhập {{n}} nội dung.", { n: ok }));
+    else showError?.(t("ui.competition.import_done_partial", "Đã nhập {{ok}}/{{n}} nội dung – xem chi tiết lỗi.", { ok, n: all }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showResult, importing]);
+
   const finished = results && !importing;
-  const doneCount = results ? Object.values(results).filter((r) => r.state === "done").length : 0;
+  const doneCount = results ? selected.filter((x) => results[x.name]?.state === "done").length : 0;
+  const failedSheets = results ? selected.filter((x) => results[x.name]?.state === "error") : [];
+  const runningIdx = results ? selected.filter((x) => ["done", "error"].includes(results[x.name]?.state)).length : 0;
+  // Figma S5a "Sẽ làm gì"
+  const planText = (sh) => {
+    if (sh.code === "REF") return t("ui.competition.plan_ref", "Thêm {{n}} trọng tài (bỏ qua người trùng)", { n: sh.dataCount });
+    if (sh.overwrite) return t("ui.competition.plan_overwrite", "Thay nội dung {{name}} đã có (kèm các trận của nó)", { name: sh.name });
+    return t("ui.competition.plan_new", "Tạo nội dung mới {{name}}", { name: sh.name });
+  };
+  const summaryText = () => {
+    const done = selected.filter((x) => results?.[x.name]?.state === "done");
+    const nNew = done.filter((x) => x.code !== "REF" && !x.overwrite).length;
+    const nRep = done.filter((x) => x.code !== "REF" && x.overwrite).length;
+    const refs = done.filter((x) => x.code === "REF").reduce((n, x) => n + (Number(results[x.name]?.count) || 0), 0);
+    return [
+      nNew && t("ui.competition.sum_new", "{{n}} nội dung mới", { n: nNew }),
+      nRep && t("ui.competition.sum_replace", "{{n}} nội dung thay thế", { n: nRep }),
+      refs && t("ui.competition.sum_ref", "{{n}} trọng tài", { n: refs }),
+    ]
+      .filter(Boolean)
+      .join(", ");
+  };
 
   // Phím tắt thanh xác nhận (Figma M3): Enter = bước tiếp, Esc = quay lại (chỉ khi không gõ trong ô nào)
   const hotkeyRef = useRef(null);
@@ -227,31 +278,35 @@ export default function ExcelImportPanel({ savedData = [], importSheet, onImport
     return `${getEventKindLabel(s.kind, t)} · ${s.dataCount} ${t("ui.competition.unit_rows", "dòng")}`;
   };
 
+  const dot = (cls) => <span aria-hidden="true" className={cx("h-2 w-2 shrink-0 rounded-full", cls)} />;
   const resultCell = (name) => {
     const r = results?.[name];
     if (!r) return <span className={ui.muted}>{t("ui.competition.res_waiting", "Chờ xác nhận")}</span>;
-    if (r.state === "pending") return <span className={ui.muted}>{t("ui.competition.res_pending", "Trong hàng đợi")}</span>;
+    if (r.state === "pending")
+      return (
+        <span className="inline-flex items-center gap-2 text-ws-text">
+          {dot("bg-ws-muted")}
+          {t("ui.competition.res_pending", "Trong hàng đợi")}
+        </span>
+      );
     if (r.state === "running")
       return (
-        <span className="inline-flex items-center gap-1.5 text-ws-primary">
-          <ArrowPathIcon className="h-4 w-4 animate-spin" aria-hidden="true" />
-          {t("ui.competition.res_running", "Đang nhập…")}
+        <span className="inline-flex items-center gap-2 text-ws-text">
+          {dot("bg-status-info animate-pulse")}
+          {t("ui.competition.res_running2", "Đang ghi…")}
         </span>
       );
     if (r.state === "done")
       return (
-        <span className="inline-flex items-center gap-1.5 text-status-success">
-          <CheckCircleIcon className="h-4 w-4" aria-hidden="true" />
-          {r.count != null
-            ? t("ui.competition.res_done_n", "Đã nhập {{n}} mục", { n: r.count })
-            : t("ui.competition.res_done", "Đã nhập")}
+        <span className="inline-flex items-center gap-2 text-ws-text">
+          {dot("bg-status-success")}
+          {r.count != null ? t("ui.competition.res_done_n", "Đã nhập {{n}} mục", { n: r.count }) : t("ui.competition.res_done", "Đã nhập")}
         </span>
       );
     return (
-      <span className="inline-flex items-center gap-1.5 text-status-danger" title={r.error}>
-        <XCircleIcon className="h-4 w-4" aria-hidden="true" />
+      <span className="inline-flex items-center gap-2 text-status-danger" title={r.error}>
+        {dot("bg-status-danger")}
         {t("ui.competition.res_error", "Lỗi")}
-        {r.error ? `: ${r.error}` : ""}
       </span>
     );
   };
@@ -440,8 +495,8 @@ export default function ExcelImportPanel({ savedData = [], importSheet, onImport
         </>
       )}
 
-      {/* BƯỚC 2 & 3 */}
-      {step >= 2 && file && (
+      {/* BƯỚC 2 */}
+      {step === 2 && file && (
         <div className="flex flex-wrap items-stretch gap-6">
           {/* Danh sách sheet */}
           <section
@@ -464,7 +519,7 @@ export default function ExcelImportPanel({ savedData = [], importSheet, onImport
 
             <div className="flex items-center justify-between gap-2 border-t border-ws-line py-2 pl-5 pr-4">
               <h3 id="cm-sheets-h" className="text-xs font-medium leading-4 text-ws-muted">
-                {step === 2 ? t("ui.competition.pick_sheets", "Chọn sheet cần nhập") : t("ui.competition.sheets_to_import", "Sheet sẽ nhập")}
+                {t("ui.competition.pick_sheets", "Chọn sheet cần nhập")}
               </h3>
               {step === 2 && selectable.length > 0 && (
                 <Btn
@@ -486,7 +541,7 @@ export default function ExcelImportPanel({ savedData = [], importSheet, onImport
             )}
 
             <div className="min-h-0 flex-1 overflow-y-auto">
-              {(step === 2 ? sheets : selected).map((s) => {
+              {sheets.map((s) => {
                 const disabled = s.status !== "ok";
                 const isActive = s.name === activeName;
                 return (
@@ -519,70 +574,73 @@ export default function ExcelImportPanel({ savedData = [], importSheet, onImport
             </div>
           </section>
 
-          {/* Bên phải: xem trước (bước 2) hoặc xác nhận / kết quả (bước 3) */}
-          <section className={cx(ui.card, "flex min-w-0 flex-[999_1_520px] flex-col gap-3 px-6 py-5")}>
-            {step === 2 && renderPreview()}
-
-            {step === 3 && (
-              <>
-                <h3 className="text-[20px] font-semibold leading-7 text-ws-text">
-                  {t("ui.competition.confirm_title", "Xác nhận nhập · {{n}} sheet", { n: selected.length })}
-                </h3>
-                <div className={ui.tableWrap}>
-                  <table className={cx(ui.table, "min-w-[640px]")}>
-                    <thead>
-                      <tr>
-                        <th scope="col" className={ui.th}>{t("ui.competition.col_sheet", "Sheet")}</th>
-                        <th scope="col" className={ui.th}>{t("ui.competition.col_kind", "Loại")}</th>
-                        <th scope="col" className={ui.th}>{t("ui.competition.col_rows", "Số dòng")}</th>
-                        <th scope="col" className={ui.th}>{t("ui.competition.col_note", "Ghi chú")}</th>
-                        <th scope="col" className={ui.th}>{t("ui.competition.col_result", "Kết quả")}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {selected.map((s) => (
-                        <tr key={s.name} className={cx(ui.tr, "h-12")}>
-                          <td className={cx(ui.td, "font-medium")}>{s.name}</td>
-                          <td className={ui.td}>
-                            {getEventKindLabel(s.kind, t)}
-                            <span className="ml-1.5 font-mono text-xs text-ws-muted">{s.code}</span>
-                          </td>
-                          <td className={cx(ui.td, "tabular-nums")}>{s.dataCount}</td>
-                          <td className={ui.td}>
-                            {s.code === "REF" ? (
-                              t("ui.competition.note_ref", "Thêm vào danh sách trọng tài")
-                            ) : s.overwrite ? (
-                              <StatusChip tone="info">{t("ui.competition.note_overwrite", "Thay thế nội dung cùng tên đã có (kèm các trận của nó)")}</StatusChip>
-                            ) : (
-                              t("ui.competition.note_new", "Tạo nội dung mới")
-                            )}
-                            {s.missing.length > 0 && (
-                              <div className="mt-1">
-                                <StatusChip tone="warning">{t("ui.competition.st_missing", "{{n}} dòng cần xem", { n: s.missing.length })}</StatusChip>
-                              </div>
-                            )}
-                          </td>
-                          <td className={ui.td}>{resultCell(s.name)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                {finished && (
-                  <div className="flex flex-wrap items-center gap-3 rounded-xl border border-ws-line px-5 py-3">
-                    <StatusChip tone={doneCount === selected.length ? "success" : "warning"} className="flex-1">
-                      {t("ui.competition.import_summary", "Đã nhập {{ok}}/{{n}} nội dung vào dữ liệu.", { ok: doneCount, n: selected.length })}
-                    </StatusChip>
-                    <Btn onClick={reset}>{t("ui.competition.import_another", "Nhập file khác")}</Btn>
-                    <Btn variant="primary" onClick={onBackToList}>
-                      {t("ui.competition.back_to_list", "Về danh sách nội dung")}
-                    </Btn>
-                  </div>
-                )}
-              </>
-            )}
-          </section>
+          {/* Bên phải: xem trước sheet đang chọn */}
+          <section className={cx(ui.card, "flex min-w-0 flex-[999_1_520px] flex-col gap-3 px-6 py-5")}>{renderPreview()}</section>
         </div>
+      )}
+
+      {/* BƯỚC 3 – Figma S5a: tệp · bảng "Sẽ làm gì" · kết quả từng sheet */}
+      {step === 3 && file && (
+        <>
+          <div className={cx(ui.card, "flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3")}>
+            <span className="font-mono text-sm font-medium text-ws-text">{file.name}</span>
+            <span className="text-sm text-ws-muted">
+              {t("ui.competition.sheet_count", "{{n}} sheet", { n: sheets.length + skippedNames.length })}
+              {skippedNames.length > 0 &&
+                ` · ${t("ui.competition.sheets_skipped", "{{n}} sheet bỏ qua ({{names}})", {
+                  n: skippedNames.length,
+                  names: skippedNames.some((n) => /HC/.test(n.split("-")[0])) ? "HC" : "SKIP",
+                })}`}
+            </span>
+            <Btn size="sm" variant="ghost" className="ml-auto" onClick={reset} disabled={importing}>
+              {t("ui.competition.change_file", "Đổi file")}
+            </Btn>
+          </div>
+          <div className={ui.tableWrap}>
+            <table className={cx(ui.table, "min-w-[760px]")}>
+              <caption className="sr-only">{t("ui.competition.confirm_title", "Xác nhận nhập · {{n}} sheet", { n: selected.length })}</caption>
+              <thead>
+                <tr>
+                  <th scope="col" className={ui.th}>{t("ui.competition.col_sheet", "Sheet")}</th>
+                  <th scope="col" className={ui.th}>{t("ui.competition.col_kind", "Loại")}</th>
+                  <th scope="col" className={ui.th}>{t("ui.competition.col_rows", "Số dòng")}</th>
+                  <th scope="col" className={ui.th}>{t("ui.competition.col_plan", "Sẽ làm gì")}</th>
+                  <th scope="col" className={ui.th}>{t("ui.competition.col_result", "Kết quả")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {selected.map((sh) => (
+                  <tr key={sh.name} className={cx(ui.tr, "h-12")}>
+                    <td className={cx(ui.td, "font-mono")}>{sh.name}</td>
+                    <td className={ui.td}>{getEventKindLabel(sh.kind, t)}</td>
+                    <td className={cx(ui.td, "tabular-nums")}>{sh.dataCount}</td>
+                    <td className={ui.td}>
+                      {planText(sh)}
+                      {sh.missing.length > 0 && (
+                        <span className="ml-2 text-sm text-status-warning">· {t("ui.competition.st_missing", "{{n}} dòng cần xem", { n: sh.missing.length })}</span>
+                      )}
+                    </td>
+                    <td className={ui.td}>{resultCell(sh.name)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {finished && (
+            <div className={cx(ui.card, "flex flex-wrap items-center gap-3 px-5 py-3")}>
+              <span role="status" className="min-w-[240px] flex-1 text-sm text-ws-text">
+                {t("ui.competition.import_summary", "Đã nhập {{ok}}/{{n}} nội dung vào dữ liệu.", { ok: doneCount, n: selected.length })}
+              </span>
+              {failedSheets.length > 0 && (
+                <Btn onClick={() => runImport(failedSheets)}>{t("ui.competition.retry_failed", "Nhập lại sheet lỗi")}</Btn>
+              )}
+              <Btn onClick={reset}>{t("ui.competition.import_another", "Nhập file khác")}</Btn>
+              <Btn variant="primary" onClick={onBackToList}>
+                {t("ui.competition.back_to_list", "Về danh sách nội dung")}
+              </Btn>
+            </div>
+          )}
+        </>
       )}
 
       {/* Thanh xác nhận dưới cùng (Figma M3): thẻ trắng, Quay lại · Esc, nút chính · Enter */}
@@ -594,7 +652,9 @@ export default function ExcelImportPanel({ savedData = [], importSheet, onImport
               <> · {t("ui.competition.n_with_issues", "{{n}} sheet có dòng cần xem lại", { n: selectedWithIssues.length })}</>
             )}
             {" · "}
-            {importing ? t("ui.competition.writing", "Đang ghi vào dữ liệu…") : t("ui.competition.nothing_written", "Chưa có gì được ghi vào dữ liệu")}
+            {importing
+              ? t("ui.competition.writing_n", "Đang ghi vào dữ liệu · {{i}} / {{n}} sheet. Không đóng phần mềm.", { i: runningIdx, n: selected.length })
+              : t("ui.competition.nothing_written", "Chưa có gì được ghi vào dữ liệu")}
           </span>
           {step === 2 ? (
             <>
@@ -611,14 +671,50 @@ export default function ExcelImportPanel({ savedData = [], importSheet, onImport
               <Btn onClick={() => setStep(2)} disabled={importing || !!results}>
                 {t("ui.competition.back", "Quay lại")} <Kbd>Esc</Kbd>
               </Btn>
-              <Btn variant="primary" loading={importing} disabled={selected.length === 0 || !!results} onClick={runImport}>
-                {t("ui.competition.import_n", "Nhập {{n}} nội dung", { n: selected.length })}
+              <Btn variant="primary" loading={importing} disabled={selected.length === 0 || !!results} onClick={() => runImport()}>
+                {t("ui.competition.import_n_sheet", "Nhập {{n}} sheet", { n: selected.length })}
                 {!importing && <Kbd className="border-ws-on-primary text-ws-on-primary">Enter</Kbd>}
               </Btn>
             </>
           )}
         </div>
       )}
+
+      {/* Figma S5b: có sheet lỗi → hộp tổng kết, các sheet đã nhập vẫn giữ */}
+      <WsDialog
+        open={showResult && finished && failedSheets.length > 0}
+        onClose={() => setShowResult(false)}
+        width={500}
+        title={t("ui.competition.result_title", "Đã nhập {{ok}} / {{n}} sheet", { ok: doneCount, n: selected.length })}
+        description={t("ui.competition.result_desc", "Các sheet đã nhập vẫn giữ. Sửa tệp rồi nhập lại sheet lỗi.")}
+        footer={
+          <>
+            <Btn onClick={onBackToList}>{t("ui.competition.back_to_list", "Về danh sách nội dung")}</Btn>
+            <Btn variant="primary" autoFocus onClick={() => runImport(failedSheets)}>
+              {t("ui.competition.retry_failed", "Nhập lại sheet lỗi")}
+              <span aria-hidden="true">
+                <Kbd className="border-ws-on-primary text-ws-on-primary">Enter</Kbd>
+              </span>
+            </Btn>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-2">
+          {failedSheets.map((sh) => (
+            <div key={sh.name} className="rounded-lg bg-ws-subtle px-3.5 py-2.5 text-sm">
+              <p className="font-medium text-status-danger">
+                {sh.name} · {getEventKindLabel(sh.kind, t)}
+              </p>
+              <p className="mt-0.5 text-ws-text">{results?.[sh.name]?.error || t("ui.competition.res_error_unknown", "Không ghi được sheet này.")}</p>
+            </div>
+          ))}
+        </div>
+        {summaryText() && (
+          <p className="mt-3 text-sm text-ws-text">
+            {t("ui.competition.result_summary", "Kết quả: {{text}}", { text: summaryText() })}
+          </p>
+        )}
+      </WsDialog>
     </div>
   );
 }

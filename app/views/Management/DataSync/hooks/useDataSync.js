@@ -891,22 +891,7 @@ export const useDataSync = () => {
 
   const handleDeleteTables = async () => {
     if (selectedTablesToDelete.length === 0) { showAlert(t("data_sync.select_at_least_one_table_to_delete"), { title: t("data_sync.no_table_selected") }); return; }
-    // Figma S2f: một hộp Nguy hiểm, liệt kê tên dễ hiểu thay cho tên bảng SQL
-    const labelOf = (name) => allDatabaseTables.find((x) => x.name === name)?.label || name;
-    const confirmed = await showDanger(
-      t("data_sync.cleanup_danger_body", {
-        count: selectedTablesToDelete.length,
-        list: selectedTablesToDelete.map((n) => `• ${labelOf(n)}`).join("\n"),
-        defaultValue: "Xoá toàn bộ dữ liệu của {{count}} mục sau trên máy này:\n{{list}}",
-      }),
-      {
-        title: t("data_sync.cleanup_danger_title", "Dọn dữ liệu?"),
-        note: t("data_sync.cleanup_danger_note", "Không khôi phục được. Muốn giữ lại: sao lưu trên máy trước khi dọn."),
-        confirmText: t("data_sync.cleanup_danger_ok", { count: selectedTablesToDelete.length, defaultValue: "Xoá {{count}} mục" }),
-        cancelText: t("common.cancel"),
-      },
-    );
-    if (!confirmed) return;
+    // Figma S2f: hộp "Dọn dữ liệu trên máy này" đã bắt gõ XOÁ để xác nhận, không hỏi lại lần nữa
     try {
       setLoadingCleanup(true);
       const res = await axios.post(`${API}/delete-tables`, { tables: selectedTablesToDelete });

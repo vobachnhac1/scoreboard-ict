@@ -10,6 +10,16 @@ contextBridge.exposeInMainWorld('electron', {
   downloadUpdate: () => ipcRenderer.invoke('download-update'),
   quitAndInstall: () => ipcRenderer.invoke('quit-and-install'),
   getCurrentVersion: () => ipcRenderer.invoke('get-current-version'),
+  // Figma S4: trạng thái cập nhật dùng chung (toast, chấm chuông, màn Cập nhật)
+  getUpdateState: () => ipcRenderer.invoke('update:get-state'),
+  cancelUpdateDownload: () => ipcRenderer.invoke('update:cancel-download'),
+  skipUpdateVersion: (version) => ipcRenderer.invoke('update:skip-version', version),
+  installUpdateOnQuit: () => ipcRenderer.invoke('update:install-on-quit'),
+  onUpdateState: (callback) => {
+    const fn = (event, state) => callback(state);
+    ipcRenderer.on('update:state', fn);
+    return () => ipcRenderer.removeListener('update:state', fn);
+  },
 
   // Update event listeners
   onUpdateAvailable: (callback) => {

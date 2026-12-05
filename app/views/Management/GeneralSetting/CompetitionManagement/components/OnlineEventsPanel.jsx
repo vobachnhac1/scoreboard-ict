@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { CloudArrowDownIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
-import { Btn, Card, EmptyState, Kbd, StatusChip, cx, ui } from "../../../../../components/ui";
+import { Btn, Card, EmptyState, Kbd, StatCard, StatusChip, WsDialog, cx, ui } from "../../../../../components/ui";
 import { cloudApi, fmtDateTime } from "../../../../../common/cloudApi";
 
 /**
@@ -123,14 +123,8 @@ export default function OnlineEventsPanel({ onImported, showError, showSuccess, 
     }
   };
 
+  // Figma S6b: kết quả nạp hiện trong hộp tổng kết (ở lại tới khi bấm Đóng), không dùng thông báo nổi tự tắt
   const reportImported = (data) => {
-    const tt = data.totals || {};
-    const lines = [
-      `${t("ui.online.imported", "Đã nạp gói")} v${data.packageVersion} – ${data.event?.name || ""}`,
-      `${ACTION_LABEL.add}: ${tt.add || 0} · ${ACTION_LABEL.update}: ${tt.update || 0} · ${ACTION_LABEL.skip}: ${tt.skip || 0}`,
-    ];
-    if (data.ack && data.ack.ok === false) lines.push(t("ui.online.ack_failed", "Chưa báo được cho máy chủ (sẽ không ảnh hưởng dữ liệu trên máy)."));
-    showSuccess(lines.join("\n"));
     setLastImport(data);
   };
 
@@ -175,6 +169,28 @@ export default function OnlineEventsPanel({ onImported, showError, showSuccess, 
     return <StatusChip tone="warning">{t("ui.online.has_update", "Có bản mới")}</StatusChip>;
   };
 
+  // Figma S6a: cột "Thay đổi" mô tả bằng lời
+  const changeText = (d) => {
+    const c = d.counts || {};
+    if (d.mode === "conflict") return t("ui.online.chg_conflict", "Trên cổng đổi loại nội dung nhưng máy đã thi");
+    if (d.mode === "new") {
+      return [
+        t("ui.online.chg_new", "Mới trên cổng"),
+        t("ui.online.chg_items", "{{n}} trận/bài", { n: d.total }),
+        d.kind === "DK" && !d.drawn ? t("ui.online.auto_draw_short", "máy tự bốc thăm") : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    }
+    const parts = [
+      c.add ? t("ui.online.chg_add", "{{n}} trận thêm", { n: c.add }) : null,
+      c.update ? t("ui.online.chg_update", "{{n}} trận chưa thi đổi", { n: c.update }) : null,
+      c.remove ? t("ui.online.chg_remove", "{{n}} trận chưa thi bị xoá", { n: c.remove }) : null,
+      c.skip ? t("ui.online.chg_skip", "{{n}} trận đã thi giữ nguyên", { n: c.skip }) : null,
+    ].filter(Boolean);
+    return parts.length ? parts.join(" · ") : t("ui.online.chg_none", "Không có thay đổi");
+  };
+
   const pv = preview?.data;
   const canImport = pv && pv.divisions.some((d) => !["same_version", "conflict"].includes(d.mode));
   const serverImportable = preview?.source === "server" && canImport;
@@ -213,36 +229,6 @@ export default function OnlineEventsPanel({ onImported, showError, showSuccess, 
     <div className="flex flex-col gap-6">
       {headerSlot ? createPortal(headerActions, headerSlot) : <div className="flex justify-end gap-3">{headerActions}</div>}
       <input ref={fileRef} type="file" accept=".json,application/json" className="sr-only" onChange={onFile} aria-label={t("ui.online.import_file", "Nhập gói từ file")} />
-
-      {lastImport && (
-        <Card data-testid="online-import-result" className="px-6 py-5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <h3 className={h3}>{`${t("ui.online.imported", "Đã nạp gói")} v${lastImport.packageVersion} – ${lastImport.event?.name || ""}`}</h3>
-              <p className="mt-0.5 text-sm text-ws-muted">
-                {`${ACTION_LABEL.add}: ${lastImport.totals?.add || 0} · ${ACTION_LABEL.update}: ${lastImport.totals?.update || 0} · ${ACTION_LABEL.skip}: ${lastImport.totals?.skip || 0}`}
-              </p>
-            </div>
-            <Btn size="sm" variant="ghost" onClick={() => setLastImport(null)}>
-              {t("common.close", "Đóng")}
-            </Btn>
-          </div>
-          {lastImport.skipped?.length ? (
-            <div className="mt-3">
-              <p className="text-sm font-medium text-ws-text">
-                {t("ui.online.skipped_list", "Bị bỏ qua vì đã thi:")} {lastImport.skipped.length}
-              </p>
-              <ul className="mt-1 max-h-48 overflow-auto text-sm text-ws-muted">
-                {lastImport.skipped.map((s, i) => (
-                  <li key={i}>
-                    • {s.divisionName} – {t("ui.online.match", "trận/bài")} {s.matchNo} ({s.status})
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-        </Card>
-      )}
 
       {/* Danh sách giải từ máy chủ */}
       <Card className="flex flex-col gap-3 px-6 py-5">
@@ -358,25 +344,18 @@ export default function OnlineEventsPanel({ onImported, showError, showSuccess, 
                 {`${t("ui.online.generated_at", "tạo lúc")} ${fmtDateTime(pv.generatedAt)} · ${pv.divisions.length} ${t("ui.online.divisions_for_court", "nội dung cho sân này")}`}
               </p>
             </div>
-            <div className="flex flex-wrap gap-2">
-              {[
-                ["add", pv.totals.add],
-                ["update", pv.totals.update],
-                ["skip", pv.totals.skip],
-                ...(pv.totals.remove > 0 ? [["remove", pv.totals.remove]] : []),
-              ].map(([k, n]) => (
-                <span key={k} className="inline-flex items-center gap-2 rounded-lg bg-ws-subtle px-3 py-1.5 text-sm leading-5 text-ws-text">
-                  {ACTION_LABEL[k]}
-                  <span className="font-mono text-xs text-ws-muted">{n}</span>
-                </span>
-              ))}
-            </div>
             {fileImportable || preview.source === "file" ? (
               <Btn variant="primary" onClick={doImport} loading={busy === "import"} disabled={!canImport}>
                 {importLabel(pv.packageVersion)}
                 {fileImportable && busy !== "import" && <Kbd className="border-ws-on-primary text-ws-on-primary">Enter</Kbd>}
               </Btn>
             ) : null}
+          </div>
+          <div className="grid grid-cols-2 gap-4 xl:grid-cols-4" data-testid="online-preview-stats">
+            <StatCard label={t("ui.online.stat_court", "Sân của máy này")} value={pv.courtNo ? `${t("ui.online.court_n", "Sân")} ${pv.courtNo}` : "—"} />
+            <StatCard label={t("ui.online.stat_divisions", "Nội dung")} value={pv.divisions.length} />
+            <StatCard label={t("ui.online.stat_add_update", "Trận sẽ thêm / đổi")} value={`${pv.totals.add || 0} / ${pv.totals.update || 0}`} />
+            <StatCard label={t("ui.online.stat_keep", "Trận giữ nguyên vì đã thi")} value={pv.totals.skip || 0} />
           </div>
           {pv.divisions.length === 0 ? (
             <p className="text-sm text-ws-muted">{t("ui.online.no_divisions", "Gói không có nội dung nào cho sân này.")}</p>
@@ -387,10 +366,8 @@ export default function OnlineEventsPanel({ onImported, showError, showSuccess, 
                   <tr>
                     <th className={ui.th}>{t("ui.online.col_division", "Nội dung")}</th>
                     <th className={cx(ui.th, "w-[140px]")}>{t("ui.online.col_kind", "Loại")}</th>
+                    <th className={ui.th}>{t("ui.online.col_change", "Thay đổi")}</th>
                     <th className={cx(ui.th, "w-[260px]")}>{t("ui.online.col_mode", "Cách nạp")}</th>
-                    <th className={cx(ui.th, "w-[100px]")}>{t("ui.online.col_add", "Thêm")}</th>
-                    <th className={cx(ui.th, "w-[100px]")}>{t("ui.online.col_update", "Cập nhật")}</th>
-                    <th className={cx(ui.th, "w-[100px]")}>{t("ui.online.col_keep", "Giữ")}</th>
                     <th className={cx(ui.th, "w-[110px]")}>
                       <span className="sr-only">{t("ui.online.details", "Chi tiết")}</span>
                     </th>
@@ -411,12 +388,10 @@ export default function OnlineEventsPanel({ onImported, showError, showSuccess, 
                           {t(`ui.online.kind_${d.kind}`, KIND_LABEL[d.kind] || d.kind)}
                           {d.kind === "DK" && !d.drawn && <div className="text-xs text-ws-muted">{t("ui.online.auto_draw", "Máy tự bốc thăm")}</div>}
                         </td>
+                        <td className={ui.td}>{changeText(d)}</td>
                         <td className={ui.td}>
                           <StatusChip tone={MODE_TONE[d.mode] || "neutral"}>{MODE_LABEL[d.mode] || d.mode}</StatusChip>
                         </td>
-                        <td className={cx(ui.td, "tabular-nums")}>{d.counts.add}</td>
-                        <td className={cx(ui.td, "tabular-nums")}>{d.counts.update}</td>
-                        <td className={cx(ui.td, "tabular-nums", d.counts.skip ? "font-medium" : "")}>{d.counts.skip}</td>
                         <td className="pr-3 text-right">
                           {d.changes.length > 0 && d.mode !== "new" && (
                             <Btn size="sm" variant="ghost" onClick={() => setExpanded((x) => ({ ...x, [d.id]: !x[d.id] }))}>
@@ -432,7 +407,7 @@ export default function OnlineEventsPanel({ onImported, showError, showSuccess, 
                               #{c.matchNo} · {c.label}
                               {c.before && c.before !== c.label && <div className="text-ws-muted">{t("ui.online.before", "Trên máy")}: {c.before}</div>}
                             </td>
-                            <td className={cx(ui.td, "text-xs")} colSpan={5}>
+                            <td className={cx(ui.td, "text-xs")} colSpan={3}>
                               <StatusChip tone={ACTION_TONE[c.action] || "neutral"}>{ACTION_LABEL[c.action] || c.action}</StatusChip>
                               {c.status && c.status !== "WAI" && <span className="ml-2 text-ws-muted">{c.status}</span>}
                               {c.reason && <span className="ml-2 text-ws-muted">{c.reason}</span>}
@@ -465,6 +440,76 @@ export default function OnlineEventsPanel({ onImported, showError, showSuccess, 
           </ul>
         </Card>
       )}
+
+      {/* Figma S6b: tổng kết sau khi nạp */}
+      <WsDialog
+        open={!!lastImport}
+        onClose={() => setLastImport(null)}
+        width={516}
+        title={t("ui.online.done_title", "Đã nạp gói v{{v}} về máy", { v: lastImport?.packageVersion ?? "" })}
+        description={
+          lastImport
+            ? [
+                lastImport.event?.name,
+                lastImport.courtNo ? `${t("ui.online.court_n", "Sân")} ${lastImport.courtNo}` : null,
+                t("ui.online.done_divisions", "{{ok}} / {{n}} nội dung", {
+                  ok: (lastImport.divisions || []).filter((d) => d.mode !== "conflict").length,
+                  n: (lastImport.divisions || []).length,
+                }),
+                t("ui.online.done_counts", "{{add}} trận mới, {{update}} trận cập nhật", { add: lastImport.totals?.add || 0, update: lastImport.totals?.update || 0 }),
+              ]
+                .filter(Boolean)
+                .join(" · ") + "."
+            : ""
+        }
+        footer={
+          <Btn variant="primary" autoFocus onClick={() => setLastImport(null)}>
+            {t("common.close", "Đóng")}
+            <span aria-hidden="true">
+              <Kbd className="border-ws-on-primary text-ws-on-primary">Enter</Kbd>
+            </span>
+          </Btn>
+        }
+      >
+        <div data-testid="online-import-result" className="flex flex-col gap-3 text-sm">
+          {lastImport?.skipped?.length > 0 && (
+            <div>
+              <p className="font-medium text-ws-text">
+                {t("ui.online.done_kept", "Giữ nguyên vì đã thi · {{n}} trận", { n: lastImport.skipped.length })}
+              </p>
+              <p className="mt-1 max-h-40 overflow-auto text-ws-muted">
+                {Object.entries(
+                  lastImport.skipped.reduce((acc, x) => {
+                    (acc[x.divisionName] = acc[x.divisionName] || []).push(x.matchNo);
+                    return acc;
+                  }, {})
+                )
+                  .map(([name, nos]) => `${name}: ${t("ui.online.match_word", "trận")} ${nos.sort((a, b) => a - b).join(", ")}`)
+                  .join(" · ")}
+              </p>
+            </div>
+          )}
+          {lastImport?.conflicts?.length > 0 && (
+            <div>
+              <p className="font-medium text-status-danger">
+                {t("ui.online.done_conflicts", "Không nạp được · {{n}} nội dung", { n: lastImport.conflicts.length })}
+              </p>
+              <ul className="mt-1 flex flex-col gap-1 text-ws-muted">
+                {lastImport.conflicts.map((c) => (
+                  <li key={c.divisionId}>
+                    {t("ui.online.done_conflict_item", "{{name}}: trên cổng đổi loại nội dung nhưng máy đã thi. Sửa trên cổng hoặc tạo nội dung mới.", { name: c.divisionName })}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {lastImport?.ack && lastImport.ack.ok === false && (
+            <p className="rounded-lg bg-ws-subtle px-3.5 py-2.5 text-status-warning">
+              {t("ui.online.ack_failed2", "Chưa báo được cho cổng đăng ký (mất mạng). Dữ liệu trên máy vẫn dùng bình thường.")}
+            </p>
+          )}
+        </div>
+      </WsDialog>
     </div>
   );
 }

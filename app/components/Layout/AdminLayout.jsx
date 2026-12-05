@@ -17,6 +17,8 @@ import {
 import Sidebar from './Sidebar';
 import TopBar from './TopBar';
 import ShortcutsDialog from './ShortcutsDialog';
+import LicenseBanner from './LicenseBanner';
+import UpdateToast from './UpdateToast';
 import PageErrorBoundary from '../ErrorBoundary/PageErrorBoundary';
 import { usePackageAccess, PACKAGE_TIERS } from '../FeatureLock';
 
@@ -153,10 +155,12 @@ const AdminLayout = ({ children }) => {
         <main className="flex min-h-full flex-col px-12 pb-8">
           <TopBar tournament={tournament} />
           <div className="mt-6 flex min-h-0 flex-1 flex-col">
+            <LicenseBanner />
             <PageErrorBoundary resetKey={location.pathname} pageName={pageName}>{children}</PageErrorBoundary>
           </div>
         </main>
         <ShortcutsDialog />
+        <UpdateToast />
       </div>
     </div>
   );

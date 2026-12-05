@@ -15,7 +15,9 @@ import DatabaseCleanupModal from "./components/DatabaseCleanupModal";
 import RecordDetailModal from "./components/RecordDetailModal";
 import CloudBackupSection from "./components/CloudBackupSection";
 import { useCloudBackup } from "./hooks/useCloudBackup";
-import { fmtBytes, fmtDateTime } from "../../../common/cloudApi";
+import { cloudApi, fmtBytes, fmtDateTime } from "../../../common/cloudApi";
+import RestoreFileDialog from "./components/RestoreFileDialog";
+import RestoreProgress from "./components/RestoreProgress";
 import ProcessingControlModal from "./components/ProcessingControlModal";
 import StagingDetailModal from "./components/StagingDetailModal";
 import PanelModal from "./components/PanelModal";
@@ -94,8 +96,9 @@ const DataSync = () => {
   const [webDialog, setWebDialog] = React.useState(null); // Figma N10 · N13
   const [showConnectDialog, setShowConnectDialog] = React.useState(false);
   const [isExporting, setIsExporting] = React.useState(false);
-  // Figma S2b: màn chờ khi khôi phục xong và phần mềm đang khởi động lại
-  const [restarting, setRestarting] = React.useState(false);
+  // Figma S2a/S2b: khôi phục từ tệp – hộp xác nhận và màn tiến độ
+  const [restoreFile, setRestoreFile] = React.useState(null); // { file, loading, info, error, matchLive }
+  const [restoring, setRestoring] = React.useState(null); // { stage: safety|apply|restart }
   const restoreInputRef = React.useRef(null);
   const cloud = useCloudBackup();
   const cloudEnabled = cloud.status?.backupEnabled !== false;
@@ -122,36 +125,65 @@ const DataSync = () => {
     link.click();
   };
 
+  // Figma S2a: chọn tệp → máy chủ nội bộ đọc thử (chưa ghi gì) → hộp xác nhận có thông tin tệp
   const handleLocalRestore = async (e) => {
     const input = e.target;
     const file = input.files[0];
+    input.value = null;
     if (!file) return;
-    // Figma M9: hộp Nguy hiểm chuẩn, nói rõ hậu quả và cách giữ dữ liệu hiện tại
-    const confirm = await showDanger(
-      t("data_sync.restore_file_body", {
-        name: file.name,
-        defaultValue: "Dữ liệu giải đấu trên máy này sẽ được thay bằng dữ liệu trong tệp {{name}}. Bản quyền của máy được giữ nguyên. Phần mềm tự khởi động lại sau khi xong.",
-      }),
-      {
-        title: t("data_sync.restore_file_title", "Khôi phục từ tệp sao lưu?"),
-        note: t("data_sync.restore_file_note", "Muốn giữ dữ liệu hiện tại: bấm Sao lưu trên máy trước khi khôi phục."),
-        confirmText: t("data_sync.restore_file_ok", "Khôi phục"),
-      },
+    setRestoreFile({ file, loading: true, info: null, error: null, matchLive: false });
+    const fd = new FormData();
+    fd.append("db_file", file);
+    const [inspect, ov] = await Promise.all([
+      fetch(`${API_BASE}/restore/inspect`, { method: "POST", body: fd })
+        .then((r) => r.json())
+        .catch((err) => ({ success: false, message: err.message })),
+      fetch("http://localhost:6789/api/overview")
+        .then((r) => r.json())
+        .catch(() => null),
+    ]);
+    setRestoreFile((cur) =>
+      cur && cur.file === file
+        ? {
+            ...cur,
+            loading: false,
+            info: inspect?.success ? inspect.data : null,
+            error: inspect?.success ? null : inspect?.message || t("ui.restore.invalid", "Tệp không hợp lệ"),
+            matchLive: !!ov?.data?.resume,
+          }
+        : cur
     );
-    if (!confirm) { input.value = null; return; }
+  };
+
+  // Figma S2b: màn chờ 3 bước – bước lấy từ /api/cloud/status (backupStage) trong lúc máy chủ chạy
+  const confirmLocalRestore = async (backupFirst) => {
+    const file = restoreFile?.file;
+    if (!file) return;
+    setRestoreFile(null);
+    setRestoring({ stage: "safety", done: false });
+    if (backupFirst) handleLocalBackup();
+    const poll = setInterval(async () => {
+      const st = await cloudApi.status().catch(() => null);
+      if (st?.backupStage) setRestoring((r) => (r && !r.done ? { ...r, stage: st.backupStage } : r));
+    }, 400);
     const formData = new FormData();
     formData.append("db_file", file);
     try {
       const res = await fetch(`${API_BASE}/restore`, { method: "POST", body: formData });
       const data = await res.json();
+      clearInterval(poll);
       if (data.success) {
-        showSuccess(data.message);
-        setRestarting(true);
-      } else showError(t("common.error", "Lỗi") + ": " + data.message);
+        // Máy chủ tự khởi động lại phần mềm sau ~2 giây
+        setRestoring({ stage: "restart", done: false });
+      } else {
+        setRestoring(null);
+        showError(t("common.error", "Lỗi") + ": " + data.message);
+      }
     } catch (err) {
+      clearInterval(poll);
+      setRestoring(null);
       showError(t("common.error", "Lỗi") + ": " + err.message);
     }
-    input.value = null;
   };
 
   // ----- Xuất file dữ liệu các bảng đã chọn (JSON) -----
@@ -706,17 +738,21 @@ const DataSync = () => {
 
       {/* ===== XÁC NHẬN / THÔNG BÁO ===== */}
       <ConfirmModal {...modalProps} />
-      {restarting && (
-        <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-950/80 p-6" role="alertdialog" aria-live="assertive" data-testid="restore-restarting">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-2xl dark:bg-slate-800">
-            <ArrowPathIcon className="mx-auto h-8 w-8 animate-spin text-blue-600" aria-hidden="true" />
-            <h2 className="mt-3 text-base font-semibold text-slate-900 dark:text-slate-100">
-              {t("data_sync.restarting_title", "Đã khôi phục dữ liệu")}
-            </h2>
-            <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-              {t("data_sync.restarting_desc", "Phần mềm đang khởi động lại để nạp dữ liệu mới. Cửa sổ sẽ đóng và mở lại trong vài giây – không cần thao tác gì.")}
-            </p>
-          </div>
+      <RestoreFileDialog t={t} state={restoreFile} onCancel={() => setRestoreFile(null)} onConfirm={confirmLocalRestore} />
+      {restoring && (
+        <div data-testid="restore-restarting">
+          <RestoreProgress
+            t={t}
+            overlay
+            title={t("ui.restore.overlay_title", "Đang khôi phục dữ liệu")}
+            description={t("ui.restore.overlay_desc", "Không tắt máy hoặc đóng cửa sổ. Thường mất dưới một phút.")}
+            steps={[
+              { key: "safety", label: t("ui.restore.step_safety", "Sao lưu dữ liệu hiện tại") },
+              { key: "apply", label: t("ui.restore.step_apply_file", "Ghi dữ liệu từ tệp") },
+              { key: "restart", label: t("ui.restore.step_restart", "Khởi động lại phần mềm") },
+            ]}
+            current={restoring.stage}
+          />
         </div>
       )}
     </div>

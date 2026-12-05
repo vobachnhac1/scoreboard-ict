@@ -182,10 +182,19 @@ class SyncService {
                 `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`
             ).all();
 
+            // Figma S2f: kèm số dòng để người dùng biết nhóm dữ liệu lớn cỡ nào trước khi xoá
+            const countRows = (name) => {
+                try {
+                    return this.db.prepare(`SELECT COUNT(*) AS n FROM "${name.replace(/"/g, '""')}"`).get().n;
+                } catch (e) {
+                    return null;
+                }
+            };
             return tables.filter(t => !this.isSystemTable(t.name)).map(t => ({
                 name: t.name,
                 isSyncable: this.protectedTables.includes(t.name), // Bảng protected = quan trọng
-                label: this.syncableTables[t.name]?.label || t.name
+                label: this.syncableTables[t.name]?.label || t.name,
+                rows: countRows(t.name)
             }));
         } catch (error) {
             console.error('Error getting all database tables:', error);

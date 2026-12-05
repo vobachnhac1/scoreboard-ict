@@ -25,10 +25,41 @@ export const Notice = ({ tone = "info", icon: Icon, title, children, className =
 };
 
 /**
+ * Figma S3a: tự viết hoa, bỏ dấu cách, tự chèn gạch khi dán mã liền (LIC + 24 ký tự).
+ * Mã thật do máy chủ cấp có dạng LIC-XXXXXXXX-XXXXXXXX-XXXXXXXX.
+ */
+export const normalizeLicenseKey = (value) => {
+  const v = String(value || "").toUpperCase().replace(/\s+/g, "");
+  const compact = v.replace(/-/g, "");
+  const m = compact.match(/^LIC([0-9A-F]{24})$/);
+  if (m) return `LIC-${m[1].slice(0, 8)}-${m[1].slice(8, 16)}-${m[1].slice(16, 24)}`;
+  return v;
+};
+
+/**
+ * Figma S3a "Câu báo lỗi theo từng trường hợp": giữ câu tiếng Việt của máy chủ,
+ * thêm một câu gợi ý cách xử lý theo loại lỗi.
+ */
+export const activationHint = (t, msg, code) => {
+  const m = String(msg || "");
+  const c = String(code || "");
+  if (/NETWORK|kết nối tới máy chủ|internet/i.test(m + c))
+    return t("ui.license.hint_network", "Không kết nối được máy chủ bản quyền. Kiểm tra internet rồi thử lại.");
+  if (/429/.test(c) || /quá nhiều/i.test(m)) return t("ui.license.hint_rate", "Đợi 1 phút rồi thử lại.");
+  if (/hết số máy|tối đa \d+ máy|đủ .*máy/i.test(m))
+    return t("ui.license.hint_seats", "Gỡ một máy cũ trên cổng khách hàng rồi kích hoạt lại.");
+  if (/hết hạn|thu hồi/i.test(m))
+    return t("ui.license.hint_expired", "Gia hạn trên cổng khách hàng hoặc liên hệ 0815 192 759.");
+  if (/không tồn tại|không tìm thấy|không đúng|không hợp lệ/i.test(m) || /404/.test(c))
+    return t("ui.license.hint_not_found", "Kiểm tra lại từng ký tự, dễ nhầm 0 và O, 1 và I.");
+  return null;
+};
+
+/**
  * Form nhập & kích hoạt license – dùng chung cho Dashboard và màn License.
  * Giữ nguyên luồng cũ: clearErrors → activateLicense(key) → nếu fulfilled thì xoá ô nhập và báo onSuccess.
  */
-export default function LicenseActivationForm({ id = "license-key", onSuccess, onCancel, disabled = false, autoFocus = false }) {
+export default function LicenseActivationForm({ id = "license-key", onSuccess, onCancel, disabled = false, autoFocus = false, layout = "inline", extraActions = null }) {
   const { t } = useTranslation();
   const dispatch = useDispatch();
   const { activating, activationError, revoked } = useSelector((state) => state.license);
@@ -42,11 +73,13 @@ export default function LicenseActivationForm({ id = "license-key", onSuccess, o
   const codeMatch = rawError.match(/\s*\((Mã lỗi:\s*[^)]+)\)\s*$/);
   const errorMain = codeMatch ? rawError.slice(0, codeMatch.index).trim() : rawError;
   const errorCode = codeMatch ? codeMatch[1] : null;
+  const hint = activationError ? activationHint(t, errorMain, errorCode) : null;
 
   const handleActivate = async () => {
-    if (!licenseKey.trim() || formatError) return;
+    const key = normalizeLicenseKey(licenseKey);
+    if (!key || formatError) return;
     dispatch(clearErrors());
-    const result = await dispatch(activateLicense(licenseKey));
+    const result = await dispatch(activateLicense(key));
     if (result.type === "license/activate/fulfilled") {
       setLicenseKey("");
       if (onSuccess) onSuccess(result);
@@ -59,6 +92,9 @@ export default function LicenseActivationForm({ id = "license-key", onSuccess, o
   };
 
   const busy = activating || disabled;
+  const stacked = layout === "stacked";
+  const errorId = `${id}-error`;
+  const hasServerError = !!activationError && !revoked;
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-3" noValidate>
@@ -67,44 +103,76 @@ export default function LicenseActivationForm({ id = "license-key", onSuccess, o
           {t("license_activation.license_revoked_message")}
         </Notice>
       )}
-      {activationError && !revoked && (
-        <Notice tone="danger" icon={XCircleIcon}>
-          <span>{errorMain}</span>
-          {errorCode ? <span className="mt-1 block text-xs opacity-75">{errorCode}</span> : null}
-        </Notice>
-      )}
 
-      <Field label={t("license_activation.enter_license_code")} htmlFor={id} error={formatError}>
-        <div className="flex flex-col gap-2 sm:flex-row">
+      <Field label={t("ui.license.key_label", "Mã bản quyền")} htmlFor={id} error={formatError}>
+        <div className={cx("flex flex-col gap-2", !stacked && "sm:flex-row")}>
           <div className="relative flex-1">
-            <KeyIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+            <KeyIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ws-muted" aria-hidden="true" />
             <input
               id={id}
               type="text"
               autoComplete="off"
               spellCheck={false}
+              autoCapitalize="characters"
               autoFocus={autoFocus}
               value={licenseKey}
-              onChange={(e) => setLicenseKey(e.target.value)}
-              aria-invalid={formatError ? true : undefined}
-              placeholder={t("dashboard.enter_activation_code_placeholder")}
-              className={cx(ui.input, "h-10 pl-9 font-mono")}
+              onChange={(e) => {
+                setLicenseKey(normalizeLicenseKey(e.target.value));
+                if (activationError) dispatch(clearErrors());
+              }}
+              aria-invalid={formatError || hasServerError ? true : undefined}
+              aria-describedby={hasServerError ? errorId : undefined}
+              placeholder="LIC-XXXXXXXX-XXXXXXXX-XXXXXXXX"
+              className={cx(ui.input, "h-10 pl-9 font-mono tracking-wide", hasServerError && "!border-status-danger")}
               disabled={busy}
             />
           </div>
-          <div className="flex gap-2">
-            <Btn type="submit" variant="primary" className="min-w-[128px]" loading={activating} disabled={busy || !licenseKey.trim() || !!formatError}>
-              {activating ? t("license_activation.activating") : t("license_activation.activate")}
-              {!activating && <Kbd className="border-ws-on-primary text-ws-on-primary">Enter</Kbd>}
-            </Btn>
-            {onCancel && (
-              <Btn onClick={onCancel} disabled={activating}>
-                {t("dashboard.cancel_button")}
+          {!stacked && (
+            <div className="flex gap-2">
+              <Btn type="submit" variant="primary" className="min-w-[128px]" loading={activating} disabled={busy || !licenseKey.trim() || !!formatError}>
+                {activating ? t("license_activation.activating") : t("license_activation.activate")}
+                {!activating && <Kbd className="border-ws-on-primary text-ws-on-primary">Enter</Kbd>}
               </Btn>
-            )}
-          </div>
+              {onCancel && (
+                <Btn onClick={onCancel} disabled={activating}>
+                  {t("dashboard.cancel_button")}
+                </Btn>
+              )}
+            </div>
+          )}
         </div>
       </Field>
+
+      {/* Figma S3a: lỗi nằm ngay dưới ô nhập, chữ đỏ + một câu gợi ý cách xử lý */}
+      {hasServerError && (
+        <div id={errorId} role="alert" className="flex items-start gap-2 text-sm">
+          <XCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-status-danger" aria-hidden="true" />
+          <div className="min-w-0">
+            <p className="font-medium text-status-danger">{errorMain}</p>
+            {hint && <p className={cx("mt-0.5", ui.muted)}>{hint}</p>}
+            {errorCode ? <p className={cx("mt-0.5 font-mono text-xs", ui.muted)}>{errorCode}</p> : null}
+          </div>
+        </div>
+      )}
+
+      {stacked && (
+        <div className="flex flex-wrap gap-2">
+          <Btn type="submit" variant="primary" className="min-w-[128px]" loading={activating} disabled={busy || !licenseKey.trim() || !!formatError}>
+            {activating ? t("license_activation.activating") : t("license_activation.activate")}
+            {!activating && (
+              <span aria-hidden="true">
+                <Kbd className="border-ws-on-primary text-ws-on-primary">Enter</Kbd>
+              </span>
+            )}
+          </Btn>
+          {extraActions}
+          {onCancel && (
+            <Btn onClick={onCancel} disabled={activating}>
+              {t("dashboard.cancel_button")}
+            </Btn>
+          )}
+        </div>
+      )}
     </form>
   );
 }

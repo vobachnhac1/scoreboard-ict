@@ -1,9 +1,30 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowPathIcon, ExclamationTriangleIcon, LockClosedIcon } from "@heroicons/react/24/outline";
-import PanelModal from "./PanelModal";
-import { Btn, Pill, Stat, cx, ui } from "../../../../components/ui";
+import { ArrowPathIcon, LockClosedIcon } from "@heroicons/react/24/outline";
+import { Btn, Checkbox, Kbd, WsDialog, cx, ui } from "../../../../components/ui";
 
+const CONFIRM_WORD = "XOÁ";
+// Chấp nhận cả "XÓA" (dấu đặt kiểu cũ) và gõ thường
+const isConfirmed = (v) => ["XOÁ", "XÓA"].includes(String(v || "").trim().toUpperCase().normalize("NFC"));
+
+// Nhóm dữ liệu dễ hiểu thay cho tên bảng SQL. Bảng cấu hình chỉ để ở dòng "được bảo vệ" (không cho chọn),
+// đúng lời hứa "không ảnh hưởng bản quyền và cấu hình".
+const GROUPS = [
+  { key: "dk", label: "Trận Đối kháng", unit: "trận", tables: ["competition_match", "competition_match_history"], countTable: "competition_match" },
+  { key: "team", label: "Lượt thi Quyền / Võ nhạc", unit: "lượt", tables: ["competition_match_team_athlete", "competition_match_team_history"], countTable: "competition_match_team_athlete" },
+  { key: "staging", label: "Gói dữ liệu nhận chờ duyệt", unit: "bản ghi", tables: ["sync_staging", "sync_staging_sessions"] },
+  { key: "referees", label: "Trọng tài", unit: "người", tables: ["referees"] },
+  { key: "online", label: "Liên kết giải trực tuyến", unit: "dòng", tables: ["online_link", "online_link_rows"] },
+  { key: "courtsync", label: "Hàng đợi gửi dữ liệu giữa các sân", unit: "mục", tables: ["court_sync_conflict", "court_sync_outbox", "court_sync_state", "court_transfer_outbox"] },
+  { key: "logos", label: "Logo giải", unit: "ảnh", tables: ["logos"] },
+];
+const CONFIG_TABLES = ["config_values", "initconfig", "license_activation", "license_child", "commons"];
+
+/**
+ * Figma S2f: "Dọn dữ liệu trên máy này" – hộp Nguy hiểm.
+ * Mỗi dòng là một nhóm dữ liệu (bảng) kèm số dòng; nhóm bản quyền/cấu hình được bảo vệ, không chọn được.
+ * Nút xoá chỉ bật khi đã chọn ít nhất 1 nhóm và gõ đúng XOÁ.
+ */
 const DatabaseCleanupModal = ({
   show,
   allDatabaseTables,
@@ -14,118 +35,128 @@ const DatabaseCleanupModal = ({
   onClose,
 }) => {
   const { t } = useTranslation();
+  const [typed, setTyped] = useState("");
+  useEffect(() => {
+    if (!show) setTyped("");
+  }, [show]);
 
-  const protectedCount = allDatabaseTables.filter((tb) => tb.isSyncable).length;
+  const byName = Object.fromEntries(allDatabaseTables.map((tb) => [tb.name, tb]));
+  const known = new Set([...GROUPS.flatMap((g) => g.tables), ...CONFIG_TABLES]);
+  const groups = GROUPS.map((g) => ({ ...g, present: g.tables.filter((n) => byName[n] && !byName[n].isSyncable) }))
+    .filter((g) => g.present.length);
+  const others = allDatabaseTables.filter((tb) => !tb.isSyncable && !known.has(tb.name)).map((tb) => tb.name);
+  if (others.length) groups.push({ key: "other", label: t("ui.cleanup.g_other", "Dữ liệu khác"), unit: "dòng", present: others, hint: others.join(", ") });
+
+  const sel = new Set(selectedTablesToDelete);
+  const isOn = (g) => g.present.every((n) => sel.has(n));
+  const toggleGroup = (g) => {
+    const on = isOn(g);
+    g.present.forEach((n) => {
+      if (sel.has(n) === on) handleTableDeleteToggle(n);
+    });
+  };
+  const count = groups.filter(isOn).length;
+  const canDelete = count > 0 && isConfirmed(typed) && !loadingCleanup;
+  const groupMeta = (g) => {
+    const n = g.countTable && byName[g.countTable] ? byName[g.countTable].rows : g.present.reduce((a, x) => a + (byName[x]?.rows || 0), 0);
+    return n == null ? "" : `${n.toLocaleString("vi-VN")} ${t(`ui.cleanup.unit_${g.key}`, g.unit)}`;
+  };
+
+  const submit = async () => {
+    if (!canDelete) return;
+    await handleDeleteTables();
+    setTyped("");
+  };
 
   return (
-    <PanelModal
+    <WsDialog
       open={show}
       onClose={onClose}
-      size="xl"
-      title={t("ui.sync.cleanup_title", { defaultValue: "Dọn dẹp bảng dữ liệu" })}
-      description={t("data_sync.maintenance_desc")}
-      closeLabel={t("common.close")}
+      width={560}
+      title={<span className="text-status-danger">{t("ui.cleanup.title", "Dọn dữ liệu trên máy này")}</span>}
+      description={t(
+        "ui.cleanup.desc",
+        "Xoá vĩnh viễn các nhóm dữ liệu đã chọn. Nên sao lưu trước. Không ảnh hưởng bản quyền và cấu hình."
+      )}
       footer={
         <>
-          <Btn onClick={onClose}>{t("common.cancel")}</Btn>
-          <Btn
-            variant="danger"
-            onClick={handleDeleteTables}
-            disabled={selectedTablesToDelete.length === 0 || loadingCleanup}
-            loading={loadingCleanup}
-          >
-            {loadingCleanup
-              ? t("data_sync.processing")
-              : t("ui.sync.cleanup_confirm", {
-                  count: selectedTablesToDelete.length,
-                  defaultValue: "Xoá {{count}} bảng",
-                })}
+          <Btn variant="danger-outline" disabled={!canDelete} loading={loadingCleanup} onClick={submit} data-testid="cleanup-confirm">
+            {t("ui.cleanup.ok", { count, defaultValue: "Xoá {{count}} nhóm" })}
+          </Btn>
+          <Btn variant="primary" onClick={onClose}>
+            {t("ui.cleanup.cancel", "Huỷ")}
+            <span aria-hidden="true">
+              <Kbd className="ml-2 border-ws-on-primary text-ws-on-primary">Esc</Kbd>
+            </span>
           </Btn>
         </>
       }
     >
-      <div className="flex flex-col gap-4">
-        <div
-          role="alert"
-          className="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
-        >
-          <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-          <p dangerouslySetInnerHTML={{ __html: t("data_sync.cleanup_warning_desc") }} />
+      {loadingCleanup && allDatabaseTables.length === 0 ? (
+        <div className={cx("flex items-center justify-center gap-2 py-12 text-sm", ui.muted)}>
+          <ArrowPathIcon className="h-4 w-4 animate-spin" aria-hidden="true" />
+          {t("data_sync.loading_data_structure")}
         </div>
+      ) : (
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+        >
+          <ul className="flex flex-col rounded-lg border border-ws-line" data-testid="cleanup-groups">
+            {groups.map((g) => {
+              const id = `cleanup-g-${g.key}`;
+              return (
+                <li key={g.key} className="flex items-center justify-between gap-3 border-b border-ws-line px-4 py-3 last:border-b-0">
+                  <Checkbox
+                    id={id}
+                    checked={isOn(g)}
+                    onChange={() => toggleGroup(g)}
+                    label={
+                      <span className="min-w-0">
+                        <span className="font-medium">{g.key === "other" ? g.label : t(`ui.cleanup.g_${g.key}`, g.label)}</span>
+                        {g.hint && <span className={cx("block truncate font-mono text-xs", ui.muted)}>{g.hint}</span>}
+                      </span>
+                    }
+                  />
+                  <span className={cx("shrink-0 text-sm tabular-nums", ui.muted)}>{groupMeta(g)}</span>
+                </li>
+              );
+            })}
+            <li className="flex items-center justify-between gap-3 bg-ws-subtle px-4 py-3">
+                <Checkbox
+                  id="cleanup-protected"
+                  checked
+                  disabled
+                  onChange={() => {}}
+                  className="cursor-not-allowed opacity-70"
+                  label={<span className="font-medium">{t("ui.cleanup.protected", "Bản quyền, cấu hình và danh sách nội dung")}</span>}
+                />
+                <span className={cx("inline-flex shrink-0 items-center gap-1 text-sm", ui.muted)}>
+                  <LockClosedIcon className="h-4 w-4" aria-hidden="true" />
+                  {t("ui.cleanup.protected_note", "Được bảo vệ")}
+                </span>
+              </li>
+          </ul>
 
-        {loadingCleanup ? (
-          <div className={cx("flex items-center justify-center gap-2 py-12 text-sm", ui.muted)}>
-            <ArrowPathIcon className="h-4 w-4 animate-spin" aria-hidden="true" />
-            {t("data_sync.loading_data_structure")}
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="cleanup-confirm-input" className={cx("text-sm font-medium", ui.text)}>
+              {t("ui.cleanup.type_label", { word: CONFIRM_WORD, defaultValue: "Gõ {{word}} để xác nhận" })}
+            </label>
+            <input
+              id="cleanup-confirm-input"
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              autoComplete="off"
+              placeholder={CONFIRM_WORD}
+              className="h-10 rounded-lg border border-ws-control bg-ws-surface px-3 font-mono text-sm text-ws-text focus:border-status-danger focus:outline-none focus:ring-1 focus:ring-status-danger"
+            />
           </div>
-        ) : (
-          <>
-            <div className="flex flex-wrap gap-6">
-              <Stat label={t("ui.sync.stat_total_tables", { defaultValue: "Tổng số bảng" })} value={allDatabaseTables.length} />
-              <Stat label={t("ui.sync.stat_protected", { defaultValue: "Được bảo vệ" })} value={protectedCount} />
-              <Stat label={t("ui.sync.stat_cleanable", { defaultValue: "Có thể dọn" })} value={allDatabaseTables.length - protectedCount} />
-              <Stat label={t("ui.sync.stat_selected", { defaultValue: "Đã chọn xoá" })} value={selectedTablesToDelete.length} />
-            </div>
-
-            <div className={ui.tableWrap}>
-              <table className={ui.table}>
-                <thead>
-                  <tr>
-                    <th scope="col" className={cx(ui.th, "w-12")}>
-                      <span className="sr-only">{t("ui.sync.select", { defaultValue: "Chọn" })}</span>
-                    </th>
-                    <th scope="col" className={ui.th}>
-                      {t("ui.sync.col_table", { defaultValue: "Bảng dữ liệu" })}
-                    </th>
-                    <th scope="col" className={cx(ui.th, "text-right")}>
-                      {t("ui.sync.col_class", { defaultValue: "Phân loại" })}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {allDatabaseTables.map((table) => {
-                    const id = `cleanup-${table.name}`;
-                    const checked = selectedTablesToDelete.includes(table.name);
-                    return (
-                      <tr key={table.name} className={cx(ui.tr, checked && "bg-red-50/60 dark:bg-red-950/20")}>
-                        <td className={ui.td}>
-                          {table.isSyncable ? (
-                            <LockClosedIcon
-                              className="h-4 w-4 text-slate-400"
-                              aria-label={t("ui.sync.protected_table", { defaultValue: "Bảng được bảo vệ" })}
-                            />
-                          ) : (
-                            <input
-                              id={id}
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => handleTableDeleteToggle(table.name)}
-                              className="h-4 w-4 rounded border-slate-300 text-red-600 focus:ring-red-500 dark:border-slate-600 dark:bg-slate-900"
-                            />
-                          )}
-                        </td>
-                        <td className={ui.td}>
-                          <label htmlFor={table.isSyncable ? undefined : id} className={cx("block", !table.isSyncable && "cursor-pointer")}>
-                            <span className={cx("font-semibold", ui.text)}>{table.label}</span>
-                          </label>
-                        </td>
-                        <td className={cx(ui.td, "text-right")}>
-                          {table.isSyncable ? (
-                            <Pill tone="green">{t("ui.sync.fixed_system", { defaultValue: "Bảng hệ thống" })}</Pill>
-                          ) : (
-                            <Pill tone="amber">{t("ui.sync.can_clean", { defaultValue: "Có thể xoá" })}</Pill>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-      </div>
-    </PanelModal>
+        </form>
+      )}
+    </WsDialog>
   );
 };
 

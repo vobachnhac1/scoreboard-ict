@@ -5,8 +5,9 @@ import {
   CloudIcon,
   ExclamationTriangleIcon,
 } from "@heroicons/react/24/outline";
-import { Btn, Card, EmptyState, Pill, ProgressBar, SectionTitle, cx, ui } from "../../../../components/ui";
-import { fmtBytes, fmtDateTime } from "../../../../common/cloudApi";
+import { Btn, Card, EmptyState, InfoList, Kbd, Pill, ProgressBar, SectionTitle, WsDialog, cx, ui } from "../../../../components/ui";
+import { cloudApi, fmtBytes, fmtDateTime, openCustomerPortal } from "../../../../common/cloudApi";
+import RestoreProgress from "./RestoreProgress";
 
 
 export const cloudKindLabel = (t, kind) =>
@@ -17,18 +18,16 @@ export const cloudKindLabel = (t, kind) =>
     TOURNAMENT_END: t("ui.cloud.kind_tournament_end", { defaultValue: "Kết thúc giải" }),
   }[kind] || kind || "—");
 
+/** Figma S2e: dải báo vạch màu bên trái (đỏ = không dùng được, vàng = cần chú ý) */
 const Banner = ({ tone = "amber", children, action }) => (
   <div
-    role="status"
+    role={tone === "red" ? "alert" : "status"}
     className={cx(
-      "flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3 text-sm",
-      tone === "red"
-        ? "border-red-300 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/30 dark:text-red-200"
-        : "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+      "flex flex-wrap items-center gap-3 rounded-lg border-l-4 bg-ws-surface px-4 py-2.5 text-sm text-ws-text",
+      tone === "red" ? "border-status-danger" : "border-status-warning"
     )}
   >
-    <ExclamationTriangleIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
-    <span className="min-w-[220px] flex-1 font-medium">{children}</span>
+    <span className="min-w-[220px] flex-1">{children}</span>
     {action}
   </div>
 );
@@ -52,31 +51,34 @@ const CloudBackupSection = ({ t, cloud, showConfirm, showDanger, showAlert, show
     }
   };
 
+  // Figma S2c: hộp xác nhận có thông tin bản sao lưu · S2d: tiến độ 4 bước (lấy từ backupStage)
+  const [confirmB, setConfirmB] = React.useState(null);
+  const [progress, setProgress] = React.useState(null); // { b, stage, done }
+  const [pinnedOnly, setPinnedOnly] = React.useState(false);
+
   const handleRestore = async (b) => {
-    // Figma S2c: hộp Nguy hiểm chuẩn; dòng phụ nói rõ phần mềm tự sao lưu trước
-    const ok = await (showDanger || showConfirm)(
-      t("ui.cloud.restore_danger_body", {
-        date: fmtDateTime(b.createdAt),
-        defaultValue: "Dữ liệu giải đấu trên máy này sẽ được thay thế bằng bản sao lưu lúc {{date}}. Thông tin bản quyền được giữ nguyên.",
-      }),
-      {
-        note: t("ui.cloud.restore_danger_note", { defaultValue: "Phần mềm tự sao lưu dữ liệu hiện tại lên đám mây trước khi khôi phục." }),
-        title: t("ui.cloud.restore_title", { defaultValue: "Khôi phục dữ liệu" }),
-        confirmText: t("ui.cloud.restore", { defaultValue: "Khôi phục" }),
-      }
-    );
-    if (!ok) return;
+    setConfirmB(null);
+    setProgress({ b, stage: "download", done: false });
+    const poll = setInterval(async () => {
+      const st = await cloudApi.status().catch(() => null);
+      if (st?.backupStage) setProgress((p) => (p && !p.done ? { ...p, stage: st.backupStage } : p));
+    }, 500);
     try {
       await restore(b.id);
-      await showAlert(
-        t("ui.cloud.restore_done", { defaultValue: "Khôi phục thành công. Màn hình sẽ được tải lại để cập nhật dữ liệu." }),
-        { title: t("ui.cloud.restore_title", { defaultValue: "Khôi phục dữ liệu" }) }
-      );
-      window.location.reload();
+      clearInterval(poll);
+      setProgress({ b, stage: "apply", done: true });
+      // Dữ liệu đã ghi xong → tải lại màn hình để mọi phần nạp dữ liệu mới
+      setTimeout(() => window.location.reload(), 900);
     } catch (e) {
+      clearInterval(poll);
+      setProgress(null);
       showError(t("ui.cloud.restore_failed", { defaultValue: "Khôi phục thất bại" }) + ": " + e.message);
     }
   };
+
+  const nearFull = pct >= 90;
+  const shownBackups = pinnedOnly ? backups.filter((b) => b.pinned) : backups;
+  const openPortal = () => openCustomerPortal().catch((e) => showError(e.message));
 
   return (
     <section aria-labelledby="cloud-backups-title" className="flex flex-col gap-3">
@@ -111,14 +113,14 @@ const CloudBackupSection = ({ t, cloud, showConfirm, showDanger, showAlert, show
           tone="red"
           action={
             onOpenLicense && (
-              <Btn size="sm" variant="danger-outline" onClick={onOpenLicense}>
-                {t("ui.cloud.go_license", { defaultValue: "Tới màn bản quyền" })}
+              <Btn size="sm" onClick={onOpenLicense}>
+                {t("ui.cloud.go_license2", { defaultValue: "Tới License & gói" })}
               </Btn>
             )
           }
         >
-          {t("ui.cloud.need_reactivation", {
-            defaultValue: "Máy này đã bị gỡ khỏi bản quyền trên máy chủ. Vui lòng kích hoạt lại để dùng sao lưu đám mây.",
+          {t("ui.cloud.need_reactivation2", {
+            defaultValue: "Máy này đã bị gỡ khỏi bản quyền trên cổng khách hàng, nên không sao lưu hay khôi phục từ đám mây được. Kích hoạt lại để dùng tiếp.",
           })}
         </Banner>
       ) : status?.backupEnabled === false ? (
@@ -133,9 +135,40 @@ const CloudBackupSection = ({ t, cloud, showConfirm, showDanger, showAlert, show
         </Banner>
       ) : null}
       {status?.offline?.requireOnline && (
-        <Banner tone="red">{t("ui.cloud.require_online", { defaultValue: "Cần kết nối internet để xác thực bản quyền" })}</Banner>
+        <Banner tone="red">
+          {t("ui.cloud.require_online_backup", {
+            defaultValue: "Cần internet để xác thực bản quyền. Sao lưu đám mây tạm dừng, dữ liệu trên máy vẫn an toàn.",
+          })}
+        </Banner>
       )}
-      {listError && connected && <Banner>{listError}</Banner>}
+      {connected && nearFull && (
+        <Banner
+          action={
+            <Btn size="sm" onClick={() => setPinnedOnly((v) => !v)} aria-pressed={pinnedOnly}>
+              {pinnedOnly ? t("ui.cloud.show_all", { defaultValue: "Xem tất cả" }) : t("ui.cloud.show_pinned", { defaultValue: "Xem bản đã ghim" })}
+            </Btn>
+          }
+        >
+          {t("ui.cloud.quota_warn", {
+            used: fmtBytes(usedBytes),
+            total: fmtBytes(quotaBytes),
+            defaultValue: "Dung lượng đã dùng {{used}} / {{total}}. Khi đầy, bản cũ nhất không ghim sẽ tự xoá. Ghim các bản cần giữ trên cổng khách hàng.",
+          })}
+        </Banner>
+      )}
+      {listError && connected && (
+        <Banner
+          action={
+            <Btn size="sm" onClick={refresh} loading={loading}>
+              {t("ui.cloud.retry", { defaultValue: "Thử lại" })}
+            </Btn>
+          }
+        >
+          {/503|502|504/.test(listError)
+            ? t("ui.cloud.server_busy", { defaultValue: "Máy chủ tạm không phản hồi ({{err}}). Thử lại sau ít phút.", err: listError })
+            : listError}
+        </Banner>
+      )}
 
       <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3">
         <Card>
@@ -145,7 +178,12 @@ const CloudBackupSection = ({ t, cloud, showConfirm, showDanger, showAlert, show
           </div>
           <ProgressBar value={pct} className="mt-2" label={t("ui.cloud.storage", { defaultValue: "Dung lượng đã dùng" })} />
           <p className={cx("mt-1 text-xs", ui.muted)}>
-            {t("ui.cloud.storage_hint", { defaultValue: "Khi đầy, các bản cũ nhất không ghim sẽ tự được xoá." })}
+            {t("ui.cloud.storage_hint", { defaultValue: "Khi đầy, các bản cũ nhất không ghim sẽ tự được xoá." })}{" "}
+            {connected && (
+              <button type="button" onClick={openPortal} className="font-medium text-ws-primary hover:underline">
+                {t("ui.cloud.pin_on_portal", { defaultValue: "Ghim trên cổng khách hàng" })}
+              </button>
+            )}
           </p>
         </Card>
         <Card>
@@ -177,7 +215,15 @@ const CloudBackupSection = ({ t, cloud, showConfirm, showDanger, showAlert, show
         </Card>
       </div>
 
-      {backups.length > 0 ? (
+      {pinnedOnly && (
+        <p className={cx("text-sm", ui.muted)}>
+          {t("ui.cloud.pinned_filter", { defaultValue: "Đang xem {{n}} bản đã ghim.", n: shownBackups.length })}{" "}
+          <button type="button" className="font-medium text-ws-primary hover:underline" onClick={() => setPinnedOnly(false)}>
+            {t("ui.cloud.show_all", { defaultValue: "Xem tất cả" })}
+          </button>
+        </p>
+      )}
+      {shownBackups.length > 0 ? (
         <div className={ui.tableWrap}>
           <table className={cx(ui.table, "min-w-[720px]")}>
             <thead>
@@ -193,7 +239,7 @@ const CloudBackupSection = ({ t, cloud, showConfirm, showDanger, showAlert, show
               </tr>
             </thead>
             <tbody>
-              {backups.map((b) => (
+              {shownBackups.map((b) => (
                 <tr key={b.id} className={ui.tr}>
                   <td className={cx(ui.td, "whitespace-nowrap font-mono")}>{fmtDateTime(b.createdAt)}</td>
                   <td className={ui.td}>{b.device?.name || b.device?.deviceId || "—"}</td>
@@ -207,8 +253,8 @@ const CloudBackupSection = ({ t, cloud, showConfirm, showDanger, showAlert, show
                   <td className={cx(ui.td, "text-right")}>
                     <Btn
                       size="sm"
-                      onClick={() => handleRestore(b)}
-                      disabled={!!busy}
+                      onClick={() => setConfirmB(b)}
+                      disabled={!!busy || !connected}
                       loading={busy === "restore"}
                     >
                       {t("ui.cloud.restore", { defaultValue: "Khôi phục" })}
@@ -231,6 +277,81 @@ const CloudBackupSection = ({ t, cloud, showConfirm, showDanger, showAlert, show
             }
           />
         </Card>
+      )}
+
+      {/* Figma S2c */}
+      <WsDialog
+        open={!!confirmB}
+        onClose={() => setConfirmB(null)}
+        width={532}
+        title={
+          <span className="text-status-danger">
+            {t("ui.cloud.restore_q", { date: fmtDateTime(confirmB?.createdAt), defaultValue: "Khôi phục bản {{date}}?" })}
+          </span>
+        }
+        description={t("ui.cloud.restore_q_desc", {
+          defaultValue:
+            "Dữ liệu giải trên máy sẽ được thay bằng bản này. Trước khi khôi phục, máy tự sao lưu dữ liệu hiện tại lên đám mây. Thông tin bản quyền được giữ nguyên.",
+        })}
+        footer={
+          <>
+            <Btn variant="danger-outline" onClick={() => handleRestore(confirmB)}>
+              {t("ui.cloud.restore_this", { defaultValue: "Khôi phục bản này" })}
+            </Btn>
+            <Btn variant="primary" autoFocus onClick={() => setConfirmB(null)}>
+              {t("common.cancel_short", { defaultValue: "Huỷ" })}
+              <span aria-hidden="true">
+                <Kbd className="border-ws-on-primary text-ws-on-primary">Esc</Kbd>
+              </span>
+            </Btn>
+          </>
+        }
+      >
+        {confirmB && (
+          <>
+            <div className="rounded-lg bg-ws-subtle px-3.5 py-1">
+              <InfoList
+                rows={[
+                  {
+                    key: "at",
+                    label: t("ui.cloud.backup_label", { defaultValue: "Bản sao lưu" }),
+                    value: `${fmtDateTime(confirmB.createdAt)} · ${cloudKindLabel(t, confirmB.kind)}`,
+                  },
+                  { key: "dev", label: t("ui.cloud.made_by", { defaultValue: "Máy tạo" }), value: confirmB.device?.name || confirmB.device?.deviceId || "—" },
+                  { key: "size", label: t("ui.cloud.col_size", { defaultValue: "Kích thước" }), value: fmtBytes(confirmB.sizeBytes), mono: true },
+                  (confirmB.note || confirmB.meta?.label || confirmB.pinned) && {
+                    key: "note",
+                    label: t("ui.cloud.col_note", { defaultValue: "Ghi chú" }),
+                    value: [confirmB.pinned && t("ui.cloud.pinned", { defaultValue: "Đã ghim" }), confirmB.note || confirmB.meta?.label].filter(Boolean).join(" · "),
+                  },
+                ]}
+              />
+            </div>
+            <p className={cx("mt-3 text-sm", ui.muted)}>
+              {t("ui.cloud.restore_after", {
+                date: fmtDateTime(confirmB.createdAt),
+                defaultValue: "Sau khi khôi phục, các thay đổi từ {{date}} đến giờ chỉ còn trong bản \"Trước khôi phục\".",
+              })}
+            </p>
+          </>
+        )}
+      </WsDialog>
+
+      {/* Figma S2d: các bước theo đúng thứ tự máy chạy */}
+      {progress && (
+        <RestoreProgress
+          t={t}
+          title={t("ui.cloud.restoring_title", { date: fmtDateTime(progress.b.createdAt), defaultValue: "Đang khôi phục bản {{date}}" })}
+          description={t("ui.cloud.restoring_desc", { defaultValue: "Có thể mất vài phút. Không tắt máy." })}
+          steps={[
+            { key: "download", label: t("ui.cloud.step_download", { defaultValue: "Tải bản sao lưu" }) },
+            { key: "verify", label: t("ui.cloud.step_verify", { defaultValue: "Kiểm tra toàn vẹn" }) },
+            { key: "pre_backup", label: t("ui.cloud.step_pre_backup", { defaultValue: "Sao lưu dữ liệu hiện tại lên đám mây" }) },
+            { key: "apply", label: t("ui.cloud.step_apply", { defaultValue: "Ghi vào máy và tải lại màn hình" }) },
+          ]}
+          current={progress.stage}
+          doneAll={progress.done}
+        />
       )}
     </section>
   );

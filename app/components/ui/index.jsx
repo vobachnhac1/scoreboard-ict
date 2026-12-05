@@ -5,7 +5,8 @@
  */
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowPathIcon, ChevronRightIcon } from '@heroicons/react/24/outline';
+import { Dialog as HDialog, DialogBackdrop, DialogPanel, DialogTitle } from '@headlessui/react';
+import { ArrowPathIcon, ChevronRightIcon, MagnifyingGlassIcon } from '@heroicons/react/24/outline';
 
 export const cx = (...classes) => classes.filter(Boolean).join(' ');
 
@@ -39,7 +40,8 @@ const BTN_VARIANTS = {
   danger: 'bg-red-600 text-white hover:bg-red-700 border border-transparent',
   // Figma: nút Nguy hiểm chỉ viền đỏ, không gán phím Enter
   'danger-outline': 'bg-ws-surface text-status-danger border border-status-danger hover:bg-red-50 dark:hover:bg-red-950/40',
-  soft: 'bg-blue-50 text-blue-700 border border-transparent hover:bg-blue-100 dark:bg-blue-950/50 dark:text-blue-300 dark:hover:bg-blue-900/50',
+  // Figma không có kiểu "mềm": dùng như nút Phụ
+  soft: 'bg-ws-surface text-ws-text border border-ws-control hover:bg-ws-subtle',
 };
 const BTN_SIZES = {
   xs: 'h-7 px-2.5 text-xs gap-1',
@@ -119,36 +121,34 @@ export const SectionTitle = ({ title, description, actions, className = '' }) =>
  */
 export const PageHeader = ({ breadcrumb, eyebrow, title, subtitle, actions, tabs, className = '' }) => (
   <div className={cx('mb-6', className)}>
-    {eyebrow && !(breadcrumb && breadcrumb.length) && <div className="text-xs font-medium leading-4 text-ws-muted">{eyebrow}</div>}
-    {breadcrumb && breadcrumb.length > 0 && (
-      <nav aria-label="Breadcrumb" className={cx('flex flex-wrap items-center gap-1 text-xs font-medium leading-4', ui.muted)}>
-        {breadcrumb.map((b, i) => (
-          <React.Fragment key={i}>
-            {i > 0 && <ChevronRightIcon className="h-3.5 w-3.5" aria-hidden="true" />}
-            {b.to ? (
-              <Link to={b.to} className="hover:text-ws-primary">
-                {b.label}
-              </Link>
-            ) : b.onClick ? (
-              <button type="button" onClick={b.onClick} className="hover:text-ws-primary">
-                {b.label}
-              </button>
-            ) : (
-              <span className={ui.text}>{b.label}</span>
-            )}
-          </React.Fragment>
-        ))}
-      </nav>
-    )}
-    {(title || actions) && (
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="min-w-[200px] flex-1">
-          {title && <h1 className={cx('text-[30px] font-semibold leading-9', ui.text)}>{title}</h1>}
-          {subtitle && <p className={cx('mt-0.5 text-sm', ui.muted)}>{subtitle}</p>}
-        </div>
-        {actions && <div className="flex flex-wrap items-center gap-3">{actions}</div>}
+    <div className="flex flex-wrap items-center gap-3">
+      <div className="min-w-[200px] flex-1">
+        {eyebrow && !(breadcrumb && breadcrumb.length) && <div className="text-xs font-medium leading-4 text-ws-muted">{eyebrow}</div>}
+        {breadcrumb && breadcrumb.length > 0 && (
+          <nav aria-label="Breadcrumb" className={cx('flex flex-wrap items-center gap-1 text-xs font-medium leading-4', ui.muted)}>
+            {breadcrumb.map((b, i) => (
+              <React.Fragment key={i}>
+                {i > 0 && <ChevronRightIcon className="h-3 w-3" aria-hidden="true" />}
+                {b.to ? (
+                  <Link to={b.to} className="hover:text-ws-primary">
+                    {b.label}
+                  </Link>
+                ) : b.onClick ? (
+                  <button type="button" onClick={b.onClick} className="hover:text-ws-primary">
+                    {b.label}
+                  </button>
+                ) : (
+                  <span>{b.label}</span>
+                )}
+              </React.Fragment>
+            ))}
+          </nav>
+        )}
+        {title && <h1 className={cx('text-[30px] font-semibold leading-9', ui.text)}>{title}</h1>}
+        {subtitle && <p className={cx('mt-0.5 text-sm', ui.muted)}>{subtitle}</p>}
       </div>
-    )}
+      {actions && <div className="flex flex-wrap items-center gap-3">{actions}</div>}
+    </div>
     {tabs && <div className="mt-3">{tabs}</div>}
   </div>
 );
@@ -185,8 +185,9 @@ export const Tabs = ({ items, value, onChange, className = '' }) => (
   </div>
 );
 
-export const FilterChips = ({ items, value, onChange, className = '' }) => (
-  <div className={cx('flex flex-wrap items-center gap-2', className)}>
+/** Lọc nhanh (Figma SegmentedItem): các mục trong khung nền ws/subtle, mục chọn nền surface + bóng nhẹ */
+export const FilterChips = ({ items, value, onChange, className = '', label }) => (
+  <div role="group" aria-label={label} className={cx('inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-ws-subtle p-1', className)}>
     {items.map((it) => {
       const active = it.key === value;
       return (
@@ -196,17 +197,54 @@ export const FilterChips = ({ items, value, onChange, className = '' }) => (
           aria-pressed={active}
           onClick={() => onChange(it.key)}
           className={cx(
-            'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors',
-            active ? 'border-ws-primary bg-ws-primary text-ws-on-primary' : 'border-ws-line bg-ws-surface text-ws-text hover:bg-ws-subtle'
+            'inline-flex items-center gap-2 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm leading-5 transition-colors',
+            active ? 'bg-ws-surface font-medium text-ws-text shadow-[0_1px_1px_rgba(0,0,0,0.08)]' : 'text-ws-muted hover:text-ws-text'
           )}
         >
           {it.label}
-          {it.count != null && <span className="font-mono text-xs">{it.count}</span>}
+          {it.count != null && <span className="font-mono text-xs text-ws-muted">{it.count}</span>}
         </button>
       );
     })}
   </div>
 );
+
+/** Ô tìm trong danh sách (Figma SearchField): kính lúp + phím / để focus */
+export const SearchField = ({ id, value, onChange, placeholder, label, className = '', hotkey = true }) => {
+  const ref = React.useRef(null);
+  React.useEffect(() => {
+    if (!hotkey) return undefined;
+    const onKey = (e) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = (document.activeElement?.tagName || '').toLowerCase();
+      if (['input', 'textarea', 'select'].includes(tag) || document.activeElement?.isContentEditable) return;
+      e.preventDefault();
+      ref.current?.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [hotkey]);
+  return (
+    <div className={cx('relative w-[360px] max-w-full', className)}>
+      {label && (
+        <label htmlFor={id} className="sr-only">
+          {label}
+        </label>
+      )}
+      <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-ws-muted" aria-hidden="true" />
+      <input
+        ref={ref}
+        id={id}
+        type="search"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className={cx(ui.input, 'pl-9', hotkey && 'pr-10')}
+      />
+      {hotkey && !value && <Kbd className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2">/</Kbd>}
+    </div>
+  );
+};
 
 /* ------------------------------------------------------------------ */
 /* Nhãn trạng thái                                                       */
@@ -295,38 +333,62 @@ export const StickyActionBar = ({ children, className = '' }) => (
   </div>
 );
 
-/** Phân trang gọn: "Hiển thị x–y / N" + mỗi trang + trước/sau */
-export const Pagination = ({ page, pageSize, total, onPage, onPageSize, sizes = [10, 20, 50], labels = {} }) => {
+/** Phân trang (Figma Pagination): "x–y / N" · ‹ 1 2 3 › (+ chọn số dòng mỗi trang nếu có onPageSize) */
+const pageWindow = (page, pages) => {
+  if (pages <= 7) return Array.from({ length: pages }, (_, i) => i + 1);
+  const out = [1];
+  const start = Math.max(2, page - 1);
+  const end = Math.min(pages - 1, page + 1);
+  if (start > 2) out.push('…');
+  for (let i = start; i <= end; i += 1) out.push(i);
+  if (end < pages - 1) out.push('…');
+  out.push(pages);
+  return out;
+};
+export const Pagination = ({ page, pageSize, total, onPage, onPageSize, sizes = [10, 20, 50], labels = {}, className = '' }) => {
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const to = Math.min(total, page * pageSize);
+  const cell = 'inline-flex h-8 min-w-8 items-center justify-center rounded-lg px-2 text-sm leading-5 transition-colors disabled:cursor-not-allowed disabled:opacity-40';
   return (
-    <div className={cx('mt-3 flex flex-wrap items-center justify-between gap-2 text-sm', ui.muted)}>
-      <span>{labels.showing ? labels.showing(from, to, total) : `${from}–${to} / ${total}`}</span>
-      <div className="flex items-center gap-2">
-        {onPageSize && (
-          <>
-            <label htmlFor="ui-page-size">{labels.perPage || 'Mỗi trang'}</label>
-            <select id="ui-page-size" value={pageSize} onChange={(e) => onPageSize(Number(e.target.value))} className={cx(ui.select, '!h-8 !w-auto')}>
-              {sizes.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </>
-        )}
-        <Btn size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>
-          ‹ {labels.prev || 'Trước'}
-        </Btn>
-        <span className="tabular-nums">
-          {page}/{pages}
+    <nav aria-label={labels.aria || 'Phân trang'} className={cx('mt-3 flex flex-wrap items-center gap-2 text-sm text-ws-muted', className)}>
+      <span className="mr-1">{labels.showing ? labels.showing(from, to, total) : `${from}–${to} / ${total}`}</span>
+      <button type="button" className={cx(cell, 'hover:bg-ws-subtle')} disabled={page <= 1} onClick={() => onPage(page - 1)} aria-label={labels.prev || 'Trang trước'}>
+        ‹
+      </button>
+      {pageWindow(page, pages).map((n, i) =>
+        n === '…' ? (
+          <span key={`gap-${i}`} className="px-1">
+            …
+          </span>
+        ) : (
+          <button
+            key={n}
+            type="button"
+            aria-current={n === page ? 'page' : undefined}
+            onClick={() => onPage(n)}
+            className={cx(cell, 'font-mono', n === page ? 'bg-ws-subtle font-medium text-ws-text' : 'hover:bg-ws-subtle hover:text-ws-text')}
+          >
+            {n}
+          </button>
+        )
+      )}
+      <button type="button" className={cx(cell, 'hover:bg-ws-subtle')} disabled={page >= pages} onClick={() => onPage(page + 1)} aria-label={labels.next || 'Trang sau'}>
+        ›
+      </button>
+      {onPageSize && (
+        <span className="ml-auto flex items-center gap-2">
+          <label htmlFor="ui-page-size">{labels.perPage || 'Mỗi trang'}</label>
+          <select id="ui-page-size" value={pageSize} onChange={(e) => onPageSize(Number(e.target.value))} className={cx(ui.select, '!h-8 !w-auto')}>
+            {sizes.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
         </span>
-        <Btn size="sm" disabled={page >= pages} onClick={() => onPage(page + 1)}>
-          {labels.next || 'Sau'} ›
-        </Btn>
-      </div>
-    </div>
+      )}
+    </nav>
   );
 };
 
@@ -359,4 +421,45 @@ export const StatCard = ({ label, value, note, tone, className = '' }) => (
     <div className="font-score text-[44px] font-semibold leading-[50px] text-ws-text tabular-nums">{value}</div>
     {note && <div className="truncate text-xs font-medium leading-4 text-ws-muted">{note}</div>}
   </div>
+);
+
+/* ------------------------------------------------------------------ */
+/* Figma Workspace: Dialog (nền surface, bo 12, tiêu đề h3, mô tả mờ)    */
+/* ------------------------------------------------------------------ */
+export const WsDialog = ({ open, onClose, title, description, children, footer, width = 560, className = '' }) => (
+  <HDialog open={!!open} onClose={onClose} className="relative z-50">
+    <DialogBackdrop transition className="fixed inset-0 bg-slate-900/40 transition-opacity duration-150 data-[closed]:opacity-0" />
+    <div className="fixed inset-0 flex items-center justify-center p-4">
+      <DialogPanel
+        transition
+        style={{ width, maxWidth: '100%' }}
+        className={cx(
+          'flex max-h-[90vh] flex-col rounded-xl border border-ws-line bg-ws-surface shadow-2xl transition duration-150 data-[closed]:scale-95 data-[closed]:opacity-0',
+          className
+        )}
+      >
+        <div className="px-6 pt-5">
+          <DialogTitle className="text-[20px] font-semibold leading-7 text-ws-text">{title}</DialogTitle>
+          {description && <p className="mt-2 text-sm text-ws-muted">{description}</p>}
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">{children}</div>
+        {footer && <div className="flex items-center justify-end gap-3 px-6 pb-5">{footer}</div>}
+      </DialogPanel>
+    </div>
+  </HDialog>
+);
+
+/** Ô chọn (Figma Checkbox): ô 20px bo 4, nhãn body */
+export const Checkbox = ({ id, checked, onChange, label, className = '', ...props }) => (
+  <label htmlFor={id} className={cx('inline-flex cursor-pointer items-center gap-3 text-sm leading-5 text-ws-text', className)}>
+    <input
+      id={id}
+      type="checkbox"
+      checked={!!checked}
+      onChange={(e) => onChange(e.target.checked)}
+      className="h-5 w-5 rounded border-[1.5px] border-ws-control bg-ws-surface text-ws-primary focus:ring-ws-primary"
+      {...props}
+    />
+    {label}
+  </label>
 );

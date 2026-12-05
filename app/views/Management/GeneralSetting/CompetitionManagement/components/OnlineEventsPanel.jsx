@@ -1,14 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import {
-  ArrowDownTrayIcon,
-  ArrowPathIcon,
-  CloudArrowDownIcon,
-  DocumentArrowUpIcon,
-  ExclamationTriangleIcon,
-  EyeIcon,
-} from "@heroicons/react/24/outline";
-import { Btn, Card, EmptyState, Pill, SectionTitle, cx, ui } from "../../../../../components/ui";
+import { CloudArrowDownIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
+import { Btn, Card, EmptyState, Kbd, StatusChip, cx, ui } from "../../../../../components/ui";
 import { cloudApi, fmtDateTime } from "../../../../../common/cloudApi";
 
 /**
@@ -16,16 +10,25 @@ import { cloudApi, fmtDateTime } from "../../../../../common/cloudApi";
  * Hai nguồn: máy chủ (cần bản quyền + internet) hoặc file gói từ USB (không cần mạng).
  */
 const KIND_LABEL = { DK: "Đối kháng", DOL: "Đơn luyện", SOL: "Song luyện", DAL: "Đa luyện", TUV: "Tự vệ", VON: "Võ nhạc" };
-const MODE_TONE = { new: "blue", replace: "amber", partial: "amber", version_only: "slate", same_version: "green", conflict: "red" };
-const ACTION_TONE = { add: "blue", update: "amber", skip: "red", remove: "slate" };
+// Figma M4: cách nạp / hành động = StatusChip (chấm màu + chữ)
+const MODE_TONE = { new: "success", replace: "info", partial: "info", version_only: "neutral", same_version: "neutral", conflict: "danger" };
+const ACTION_TONE = { add: "success", update: "info", skip: "warning", remove: "neutral" };
 
 const fmtDate = (d) => {
   if (!d) return "—";
   const x = new Date(d);
-  return Number.isNaN(x.getTime()) ? String(d) : x.toLocaleDateString("vi-VN");
+  return Number.isNaN(x.getTime()) ? String(d) : x.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" });
+};
+/** "28–30/11/2026" khi cùng tháng, ngược lại "28/11/2026 – 02/12/2026" */
+const fmtRange = (a, b) => {
+  const A = fmtDate(a);
+  const B = fmtDate(b);
+  if (!a || !b || A === B) return A === "—" ? B : A;
+  if (A.slice(3) === B.slice(3)) return `${A.slice(0, 2)}–${B}`;
+  return `${A} – ${B}`;
 };
 
-export default function OnlineEventsPanel({ onImported, showError, showSuccess }) {
+export default function OnlineEventsPanel({ onImported, showError, showSuccess, headerSlot }) {
   const { t } = useTranslation();
   const fileRef = useRef(null);
 
@@ -167,33 +170,69 @@ export default function OnlineEventsPanel({ onImported, showError, showSuccess }
 
   const versionPill = (ev) => {
     const l = localOf(ev.id);
-    if (!l) return <Pill tone="slate">{t("ui.online.not_imported", "Chưa nạp")}</Pill>;
-    if (Number(l.packageVersion) >= Number(ev.packageVersion)) return <Pill tone="green" dot>{t("ui.online.up_to_date", "Mới nhất")}</Pill>;
-    return <Pill tone="amber" dot>{t("ui.online.has_update", "Có bản mới")}</Pill>;
+    if (!l) return <StatusChip>{t("ui.online.not_imported", "Chưa nạp")}</StatusChip>;
+    if (Number(l.packageVersion) >= Number(ev.packageVersion)) return <StatusChip tone="success">{t("ui.online.up_to_date", "Mới nhất")}</StatusChip>;
+    return <StatusChip tone="warning">{t("ui.online.has_update", "Có bản mới")}</StatusChip>;
   };
 
   const pv = preview?.data;
   const canImport = pv && pv.divisions.some((d) => !["same_version", "conflict"].includes(d.mode));
+  const serverImportable = preview?.source === "server" && canImport;
+  const fileImportable = preview?.source === "file" && canImport;
+
+  // Enter = nạp khi đã xem trước (không gõ trong ô nào)
+  const importRef = useRef(null);
+  importRef.current = (serverImportable || fileImportable) && !busy ? doImport : null;
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== "Enter" || !importRef.current) return;
+      const tag = (document.activeElement?.tagName || "").toLowerCase();
+      if (["input", "textarea", "select", "button", "a"].includes(tag)) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      e.preventDefault();
+      importRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const importLabel = (v) => `${t("ui.online.import_v", "Nạp")} v${v} ${t("ui.online.to_machine", "về máy")}`;
+  const headerActions = (
+    <>
+      <Btn onClick={() => fileRef.current?.click()} loading={busy === "file"}>
+        {t("ui.online.import_file", "Nhập gói từ file")}
+      </Btn>
+      <Btn onClick={load} loading={loading}>
+        {t("ui.online.reload", "Tải lại")}
+      </Btn>
+    </>
+  );
+  const h3 = "text-[20px] font-semibold leading-7 text-ws-text";
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
+      {headerSlot ? createPortal(headerActions, headerSlot) : <div className="flex justify-end gap-3">{headerActions}</div>}
+      <input ref={fileRef} type="file" accept=".json,application/json" className="sr-only" onChange={onFile} aria-label={t("ui.online.import_file", "Nhập gói từ file")} />
+
       {lastImport && (
-        <Card data-testid="online-import-result">
-          <SectionTitle
-            title={`${t("ui.online.imported", "Đã nạp gói")} v${lastImport.packageVersion} – ${lastImport.event?.name || ""}`}
-            description={`${ACTION_LABEL.add}: ${lastImport.totals?.add || 0} · ${ACTION_LABEL.update}: ${lastImport.totals?.update || 0} · ${ACTION_LABEL.skip}: ${lastImport.totals?.skip || 0}`}
-            actions={
-              <Btn size="sm" variant="ghost" onClick={() => setLastImport(null)}>
-                {t("common.close", "Đóng")}
-              </Btn>
-            }
-          />
+        <Card data-testid="online-import-result" className="px-6 py-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h3 className={h3}>{`${t("ui.online.imported", "Đã nạp gói")} v${lastImport.packageVersion} – ${lastImport.event?.name || ""}`}</h3>
+              <p className="mt-0.5 text-sm text-ws-muted">
+                {`${ACTION_LABEL.add}: ${lastImport.totals?.add || 0} · ${ACTION_LABEL.update}: ${lastImport.totals?.update || 0} · ${ACTION_LABEL.skip}: ${lastImport.totals?.skip || 0}`}
+              </p>
+            </div>
+            <Btn size="sm" variant="ghost" onClick={() => setLastImport(null)}>
+              {t("common.close", "Đóng")}
+            </Btn>
+          </div>
           {lastImport.skipped?.length ? (
             <div className="mt-3">
-              <p className={cx("text-sm font-semibold", ui.text)}>
+              <p className="text-sm font-medium text-ws-text">
                 {t("ui.online.skipped_list", "Bị bỏ qua vì đã thi:")} {lastImport.skipped.length}
               </p>
-              <ul className={cx("mt-1 max-h-48 overflow-auto text-sm", ui.muted)}>
+              <ul className="mt-1 max-h-48 overflow-auto text-sm text-ws-muted">
                 {lastImport.skipped.map((s, i) => (
                   <li key={i}>
                     • {s.divisionName} – {t("ui.online.match", "trận/bài")} {s.matchNo} ({s.status})
@@ -204,27 +243,14 @@ export default function OnlineEventsPanel({ onImported, showError, showSuccess }
           ) : null}
         </Card>
       )}
+
       {/* Danh sách giải từ máy chủ */}
-      <Card>
-        <SectionTitle
-          title={t("ui.online.events_title", "Giải trên cổng đăng ký")}
-          description={t("ui.online.events_desc", "Giải của khách hàng đang mở/đã đóng đăng ký/đang thi. Chọn giải và sân của máy này rồi xem trước trước khi nạp.")}
-          actions={
-            <>
-              <Btn icon={ArrowPathIcon} onClick={load} loading={loading}>
-                {t("ui.online.reload", "Tải lại")}
-              </Btn>
-              <Btn icon={DocumentArrowUpIcon} onClick={() => fileRef.current?.click()} loading={busy === "file"}>
-                {t("ui.online.import_file", "Nhập gói từ file")}
-              </Btn>
-              <input ref={fileRef} type="file" accept=".json,application/json" className="sr-only" onChange={onFile} aria-label={t("ui.online.import_file", "Nhập gói từ file")} />
-            </>
-          }
-        />
+      <Card className="flex flex-col gap-3 px-6 py-5">
+        <h3 className={h3}>{t("ui.online.events_title", "Giải trên cổng đăng ký")}</h3>
 
         {listError && (
-          <div role="alert" className="mt-3 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-            <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 flex-none" aria-hidden="true" />
+          <div role="alert" className="flex items-start gap-2 rounded-lg border border-ws-line bg-ws-subtle p-3 text-sm text-ws-text shadow-[inset_4px_0_0_var(--status-warning)]">
+            <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 flex-none text-status-warning" aria-hidden="true" />
             <span>{errText(listError)}</span>
           </div>
         )}
@@ -238,16 +264,18 @@ export default function OnlineEventsPanel({ onImported, showError, showSuccess }
         )}
 
         {events.length > 0 && (
-          <div className={cx(ui.tableWrap, "mt-3")}>
+          <div className={ui.tableWrap}>
             <table className={ui.table}>
               <thead>
                 <tr>
-                  <th className={ui.th} />
+                  <th className={cx(ui.th, "w-12")}>
+                    <span className="sr-only">{t("ui.online.pick", "Chọn")}</span>
+                  </th>
                   <th className={ui.th}>{t("ui.online.col_name", "Giải")}</th>
-                  <th className={ui.th}>{t("ui.online.col_dates", "Ngày thi")}</th>
-                  <th className={ui.th}>{t("ui.online.col_courts", "Số sân")}</th>
-                  <th className={ui.th}>{t("ui.online.col_version", "Trên máy / mới nhất")}</th>
-                  <th className={ui.th} />
+                  <th className={cx(ui.th, "w-[170px]")}>{t("ui.online.col_dates", "Ngày thi")}</th>
+                  <th className={cx(ui.th, "w-[110px]")}>{t("ui.online.col_courts", "Số sân")}</th>
+                  <th className={cx(ui.th, "w-[220px]")}>{t("ui.online.col_version", "Trên máy / mới nhất")}</th>
+                  <th className={cx(ui.th, "w-[160px]")}>{t("ui.online.col_status", "Trạng thái")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -257,20 +285,25 @@ export default function OnlineEventsPanel({ onImported, showError, showSuccess }
                   return (
                     <tr
                       key={ev.id}
-                      className={cx(ui.tr, "cursor-pointer", active && "bg-blue-50/60 dark:bg-blue-950/30")}
+                      className={cx(ui.tr, "h-12 cursor-pointer hover:bg-ws-subtle", active && "bg-ws-subtle shadow-[inset_4px_0_0_var(--ws-primary)]")}
                       onClick={() => pick(ev)}
                     >
-                      <td className={ui.td}>
-                        <input type="radio" name="online-event" checked={active} onChange={() => pick(ev)} aria-label={ev.name} />
+                      <td className="pl-4">
+                        <input
+                          type="radio"
+                          name="online-event"
+                          checked={active}
+                          onChange={() => pick(ev)}
+                          aria-label={ev.name}
+                          className="h-5 w-5 border-[1.5px] border-ws-control bg-ws-surface text-ws-primary focus:ring-ws-primary"
+                        />
                       </td>
                       <td className={cx(ui.td, "font-medium")}>{ev.name}</td>
-                      <td className={ui.td}>
-                        {fmtDate(ev.startsAt)} – {fmtDate(ev.endsAt)}
-                      </td>
+                      <td className={cx(ui.td, "whitespace-nowrap tabular-nums")}>{fmtRange(ev.startsAt, ev.endsAt)}</td>
                       <td className={ui.td}>{ev.courts || 1}</td>
-                      <td className={ui.td}>
+                      <td className={cx(ui.td, "whitespace-nowrap")}>
                         {l ? `v${l.packageVersion}` : "—"} / v{ev.packageVersion}
-                        {l?.courts?.length ? <span className={cx("ml-1 text-xs", ui.muted)}>({t("ui.online.court", "sân")} {l.courts.join(", ")})</span> : null}
+                        {l?.courts?.length ? <span className="ml-1 text-xs text-ws-muted">({t("ui.online.court", "sân")} {l.courts.join(", ")})</span> : null}
                       </td>
                       <td className={ui.td}>{versionPill(ev)}</td>
                     </tr>
@@ -282,10 +315,10 @@ export default function OnlineEventsPanel({ onImported, showError, showSuccess }
         )}
 
         {selected && (
-          <div className="mt-4 flex flex-wrap items-end gap-3">
-            <label className="flex flex-col gap-1 text-sm">
-              <span className={cx("font-medium", ui.text)}>{t("ui.online.court_of_machine", "Sân của máy này")}</span>
-              <select className={cx(ui.select, "w-36")} value={court} onChange={(e) => { setCourt(Number(e.target.value)); setPreview(null); }}>
+          <div className="mt-3 flex flex-wrap items-end gap-3">
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="font-medium text-ws-text">{t("ui.online.court_of_machine", "Sân của máy này")}</span>
+              <select className={cx(ui.select, "w-[260px]")} value={court} onChange={(e) => { setCourt(Number(e.target.value)); setPreview(null); }}>
                 {courtOptions.map((n) => (
                   <option key={n} value={n}>
                     {t("ui.online.court_n", "Sân")} {n}
@@ -293,18 +326,19 @@ export default function OnlineEventsPanel({ onImported, showError, showSuccess }
                 ))}
               </select>
             </label>
-            <Btn icon={EyeIcon} onClick={doPreview} loading={busy === "preview"}>
+            <span className="flex-1" />
+            <Btn onClick={doPreview} loading={busy === "preview"}>
               {t("ui.online.preview", "Xem trước")}
             </Btn>
             <Btn
               variant="primary"
-              icon={ArrowDownTrayIcon}
               onClick={doImport}
               loading={busy === "import"}
-              disabled={!(preview?.source === "server" && canImport)}
+              disabled={!serverImportable}
               title={!preview ? t("ui.online.preview_first", "Xem trước trước khi nạp") : undefined}
             >
-              {t("ui.online.import_v", "Nạp")} v{selected.packageVersion} {t("ui.online.to_machine", "về máy")}
+              {importLabel(selected.packageVersion)}
+              {serverImportable && busy !== "import" && <Kbd className="border-ws-on-primary text-ws-on-primary">Enter</Kbd>}
             </Btn>
           </div>
         )}
@@ -312,68 +346,80 @@ export default function OnlineEventsPanel({ onImported, showError, showSuccess }
 
       {/* Xem trước thay đổi */}
       {pv && (
-        <Card>
-          <SectionTitle
-            title={`${t("ui.online.preview_title", "Xem trước")}: ${pv.event?.name || ""} – v${pv.packageVersion}${pv.courtNo ? ` · ${t("ui.online.court_n", "Sân")} ${pv.courtNo}` : ""}`}
-            description={
-              preview.source === "file"
-                ? `${t("ui.online.from_file", "Từ file")}: ${preview.fileName} · ${t("ui.online.generated_at", "tạo lúc")} ${fmtDateTime(pv.generatedAt)}`
-                : `${t("ui.online.generated_at", "tạo lúc")} ${fmtDateTime(pv.generatedAt)}`
-            }
-            actions={
-              preview.source === "file" && (
-                <Btn variant="primary" icon={ArrowDownTrayIcon} onClick={doImport} loading={busy === "import"} disabled={!canImport}>
-                  {t("ui.online.import_v", "Nạp")} v{pv.packageVersion} {t("ui.online.to_machine", "về máy")}
-                </Btn>
-              )
-            }
-          />
-          <div className="mt-3 flex flex-wrap gap-2 text-sm">
-            <Pill tone="blue">{ACTION_LABEL.add}: {pv.totals.add}</Pill>
-            <Pill tone="amber">{ACTION_LABEL.update}: {pv.totals.update}</Pill>
-            <Pill tone="red">{ACTION_LABEL.skip}: {pv.totals.skip}</Pill>
-            {pv.totals.remove > 0 && <Pill tone="slate">{ACTION_LABEL.remove}: {pv.totals.remove}</Pill>}
+        <Card className="flex flex-col gap-3 px-6 py-5">
+          <div className="flex flex-wrap items-start gap-3">
+            <div className="min-w-0 flex-1">
+              <h3 className={h3}>
+                {`${t("ui.online.preview_title", "Xem trước")} v${pv.packageVersion}${pv.courtNo ? ` · ${t("ui.online.court_n", "Sân")} ${pv.courtNo}` : ""}`}
+              </h3>
+              <p className="text-xs font-medium leading-4 text-ws-muted">
+                {preview.source === "file" ? `${t("ui.online.from_file", "Từ file")}: ${preview.fileName} · ` : ""}
+                {pv.event?.name ? `${pv.event.name} · ` : ""}
+                {`${t("ui.online.generated_at", "tạo lúc")} ${fmtDateTime(pv.generatedAt)} · ${pv.divisions.length} ${t("ui.online.divisions_for_court", "nội dung cho sân này")}`}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {[
+                ["add", pv.totals.add],
+                ["update", pv.totals.update],
+                ["skip", pv.totals.skip],
+                ...(pv.totals.remove > 0 ? [["remove", pv.totals.remove]] : []),
+              ].map(([k, n]) => (
+                <span key={k} className="inline-flex items-center gap-2 rounded-lg bg-ws-subtle px-3 py-1.5 text-sm leading-5 text-ws-text">
+                  {ACTION_LABEL[k]}
+                  <span className="font-mono text-xs text-ws-muted">{n}</span>
+                </span>
+              ))}
+            </div>
+            {fileImportable || preview.source === "file" ? (
+              <Btn variant="primary" onClick={doImport} loading={busy === "import"} disabled={!canImport}>
+                {importLabel(pv.packageVersion)}
+                {fileImportable && busy !== "import" && <Kbd className="border-ws-on-primary text-ws-on-primary">Enter</Kbd>}
+              </Btn>
+            ) : null}
           </div>
           {pv.divisions.length === 0 ? (
-            <p className={cx("mt-3 text-sm", ui.muted)}>{t("ui.online.no_divisions", "Gói không có nội dung nào cho sân này.")}</p>
+            <p className="text-sm text-ws-muted">{t("ui.online.no_divisions", "Gói không có nội dung nào cho sân này.")}</p>
           ) : (
-            <div className={cx(ui.tableWrap, "mt-3")}>
+            <div className={ui.tableWrap}>
               <table className={ui.table}>
                 <thead>
                   <tr>
                     <th className={ui.th}>{t("ui.online.col_division", "Nội dung")}</th>
-                    <th className={ui.th}>{t("ui.online.col_kind", "Loại")}</th>
-                    <th className={ui.th}>{t("ui.online.col_mode", "Cách nạp")}</th>
-                    <th className={ui.th}>{ACTION_LABEL.add}</th>
-                    <th className={ui.th}>{ACTION_LABEL.update}</th>
-                    <th className={ui.th}>{ACTION_LABEL.skip}</th>
-                    <th className={ui.th} />
+                    <th className={cx(ui.th, "w-[140px]")}>{t("ui.online.col_kind", "Loại")}</th>
+                    <th className={cx(ui.th, "w-[260px]")}>{t("ui.online.col_mode", "Cách nạp")}</th>
+                    <th className={cx(ui.th, "w-[100px]")}>{t("ui.online.col_add", "Thêm")}</th>
+                    <th className={cx(ui.th, "w-[100px]")}>{t("ui.online.col_update", "Cập nhật")}</th>
+                    <th className={cx(ui.th, "w-[100px]")}>{t("ui.online.col_keep", "Giữ")}</th>
+                    <th className={cx(ui.th, "w-[110px]")}>
+                      <span className="sr-only">{t("ui.online.details", "Chi tiết")}</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
                   {pv.divisions.map((d) => (
                     <React.Fragment key={d.id}>
-                      <tr className={ui.tr}>
-                        <td className={cx(ui.td, "font-medium")}>
+                      <tr className={cx(ui.tr, "h-12", d.mode === "conflict" && "bg-ws-subtle shadow-[inset_4px_0_0_var(--status-warning)]")}>
+                        <td className={ui.td}>
                           {d.name}
-                          <div className={cx("text-xs", ui.muted)}>
+                          <div className="text-xs font-medium text-ws-muted">
                             {d.total} {t("ui.online.items", "trận/bài")}
                             {d.localVersion != null ? ` · ${t("ui.online.on_machine", "trên máy")} v${d.localVersion}` : ""}
                           </div>
                         </td>
                         <td className={ui.td}>
                           {t(`ui.online.kind_${d.kind}`, KIND_LABEL[d.kind] || d.kind)}
-                          {d.kind === "DK" && !d.drawn && <div className={cx("text-xs", ui.muted)}>{t("ui.online.auto_draw", "Máy tự bốc thăm")}</div>}
+                          {d.kind === "DK" && !d.drawn && <div className="text-xs text-ws-muted">{t("ui.online.auto_draw", "Máy tự bốc thăm")}</div>}
                         </td>
                         <td className={ui.td}>
-                          <Pill tone={MODE_TONE[d.mode] || "slate"}>{MODE_LABEL[d.mode] || d.mode}</Pill>
+                          <StatusChip tone={MODE_TONE[d.mode] || "neutral"}>{MODE_LABEL[d.mode] || d.mode}</StatusChip>
                         </td>
-                        <td className={ui.td}>{d.counts.add}</td>
-                        <td className={ui.td}>{d.counts.update}</td>
-                        <td className={cx(ui.td, d.counts.skip ? "font-semibold text-red-700 dark:text-red-300" : "")}>{d.counts.skip}</td>
-                        <td className={ui.td}>
+                        <td className={cx(ui.td, "tabular-nums")}>{d.counts.add}</td>
+                        <td className={cx(ui.td, "tabular-nums")}>{d.counts.update}</td>
+                        <td className={cx(ui.td, "tabular-nums", d.counts.skip ? "font-medium" : "")}>{d.counts.skip}</td>
+                        <td className="pr-3 text-right">
                           {d.changes.length > 0 && d.mode !== "new" && (
-                            <Btn size="xs" variant="ghost" onClick={() => setExpanded((x) => ({ ...x, [d.id]: !x[d.id] }))}>
+                            <Btn size="sm" variant="ghost" onClick={() => setExpanded((x) => ({ ...x, [d.id]: !x[d.id] }))}>
                               {expanded[d.id] ? t("ui.online.hide", "Ẩn") : t("ui.online.details", "Chi tiết")}
                             </Btn>
                           )}
@@ -381,15 +427,15 @@ export default function OnlineEventsPanel({ onImported, showError, showSuccess }
                       </tr>
                       {expanded[d.id] &&
                         d.changes.map((c) => (
-                          <tr key={`${d.id}-${c.matchNo}-${c.action}`} className={cx(ui.tr, "bg-slate-50/60 dark:bg-slate-900/30")}>
+                          <tr key={`${d.id}-${c.matchNo}-${c.action}`} className={cx(ui.tr, "bg-ws-subtle")}>
                             <td className={cx(ui.td, "pl-8 text-xs")} colSpan={2}>
                               #{c.matchNo} · {c.label}
-                              {c.before && c.before !== c.label && <div className={ui.muted}>{t("ui.online.before", "Trên máy")}: {c.before}</div>}
+                              {c.before && c.before !== c.label && <div className="text-ws-muted">{t("ui.online.before", "Trên máy")}: {c.before}</div>}
                             </td>
                             <td className={cx(ui.td, "text-xs")} colSpan={5}>
-                              <Pill tone={ACTION_TONE[c.action] || "slate"}>{ACTION_LABEL[c.action] || c.action}</Pill>
-                              {c.status && c.status !== "WAI" && <span className={cx("ml-2", ui.muted)}>{c.status}</span>}
-                              {c.reason && <span className={cx("ml-2", ui.muted)}>{c.reason}</span>}
+                              <StatusChip tone={ACTION_TONE[c.action] || "neutral"}>{ACTION_LABEL[c.action] || c.action}</StatusChip>
+                              {c.status && c.status !== "WAI" && <span className="ml-2 text-ws-muted">{c.status}</span>}
+                              {c.reason && <span className="ml-2 text-ws-muted">{c.reason}</span>}
                             </td>
                           </tr>
                         ))}
@@ -404,13 +450,13 @@ export default function OnlineEventsPanel({ onImported, showError, showSuccess }
 
       {/* Giải đã nạp trên máy (xem được cả khi mất mạng) */}
       {local.length > 0 && (
-        <Card>
-          <SectionTitle title={t("ui.online.local_title", "Đã nạp trên máy này")} />
+        <Card className="px-6 py-5">
+          <h3 className={h3}>{t("ui.online.local_title", "Đã nạp trên máy này")}</h3>
           <ul className="mt-2 flex flex-col gap-1 text-sm">
             {local.map((l) => (
-              <li key={l.eventId} className={ui.text}>
+              <li key={l.eventId} className="text-ws-text">
                 <span className="font-medium">{l.eventName || l.eventId}</span>
-                <span className={cx("ml-2", ui.muted)}>
+                <span className="ml-2 text-ws-muted">
                   v{l.packageVersion} · {l.divisions.length} {t("ui.online.divisions", "nội dung")}
                   {l.courts?.length ? ` · ${t("ui.online.court_n", "Sân")} ${l.courts.join(", ")}` : ""} · {fmtDateTime(l.importedAt)}
                 </span>

@@ -476,7 +476,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     for (const n of [1, 2, 3]) await p.locator(`#ref-seat-${n}`).check();
     await p.locator('#ref-machine').check();
     await clearToasts(p);
-    await btn(p, 'Thêm mới', { exact: true }).click();
+    await p.getByRole('dialog').getByRole('button', { name: /^Thêm trọng tài/ }).click();
     await toast(p, 'Thêm trọng tài thành công!');
     let me = (await referees(a.api)).find((r) => r.full_name === name);
     c.check(me, 'Không thấy trọng tài vừa thêm');
@@ -488,7 +488,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     await p.locator('#ref-full-name').fill(name + ' Sửa');
     await p.locator('#ref-seat-4').check();
     await clearToasts(p);
-    await btn(p, 'Lưu thay đổi', { exact: true }).click();
+    await p.getByRole('dialog').getByRole('button', { name: /^Lưu thay đổi/ }).click();
     await toast(p, 'Cập nhật trọng tài thành công!');
     me = (await referees(a.api)).find((r) => r.id === me.id);
     c.eq(me.full_name, name + ' Sửa', 'Tên sau khi sửa');
@@ -1066,7 +1066,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     const sel = p.locator('select').filter({ has: p.locator('option', { hasText: 'Sân 2' }) }).first();
     await sel.selectOption('1');
     await btn(p, 'Xem trước', { exact: true }).click();
-    await p.getByText(`Xem trước: ${S.onl.ev.name} – v${S.onlVersion} · Sân 1`).waitFor({ timeout: 20000 });
+    await p.getByText(`Xem trước v${S.onlVersion} · Sân 1`).waitFor({ timeout: 20000 });
     const pvText = await p.locator('main').innerText();
     c.check(pvText.includes(S.onl.dk.name), 'Xem trước thiếu nội dung ĐK sân 1');
     c.check(!pvText.includes(S.onl.dol.name), 'Xem trước có nội dung sân 2');
@@ -1082,7 +1082,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     await btn(p, 'Xem trước', { exact: true }).click();
     await p.getByText('Đã có bản này').first().waitFor({ timeout: 20000 });
     c.eq(await btn(p, /^Nạp v\d+ về máy/).isDisabled(), true, 'Vẫn cho nạp lại bản đã có');
-    await btn(p, 'Về danh sách nội dung').click();
+    await p.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('button', { name: 'Giải & nội dung' }).click();
     await p.locator('#cm-search').fill(S.onl.dk.name);
     await p.locator('tr').filter({ hasText: S.onl.dk.name }).first().waitFor({ timeout: 10000 });
     const dk = (await listDk(a.api)).find((x) => x.sheet_name.includes(S.onl.dk.name));

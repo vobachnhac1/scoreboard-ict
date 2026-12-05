@@ -172,12 +172,7 @@ export default function SecondaryDisplay() {
   // Không cần tính toán - nhận điểm đã tính từ màn hình chính
   // scores.total và scores.hidden (maxIndex, minIndex) đã được tính sẵn
 
-  // Watermark bản quyền – giữ, thu nhỏ ở góc
-  const watermark = (
-    <div className="pointer-events-none fixed bottom-2 right-3 z-50 text-xs text-white/30" aria-hidden="true">
-      DigiSports
-    </div>
-  );
+  // Figma A7: bỏ chữ in chìm trên màn hình phụ (khán giả nhìn thấy, không mang thông tin)
 
   if (screenType === "doikhang") {
     // DoiKhangDisplay tự dựng khung toàn màn hình (ScoreboardFrame + nền bg_doikhang_*)
@@ -211,7 +206,6 @@ export default function SecondaryDisplay() {
           announcedWinner={announcedWinner}
           configSystem={configSystem}
         />
-        {watermark}
       </>
     );
   }
@@ -267,7 +261,6 @@ export default function SecondaryDisplay() {
         )}
       </main>
 
-      {watermark}
     </ScoreboardFrame>
   );
 }

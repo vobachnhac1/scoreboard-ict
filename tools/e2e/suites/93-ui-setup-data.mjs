@@ -13,6 +13,7 @@ import { defineSuite } from '../lib/harness.mjs';
 import { createAdminWithPool, createKey, runTag } from '../lib/be.mjs';
 import { startMachine, startProxy, deadPort, sqlite, sessionGet, sessionSet } from '../lib/cloud-helpers.mjs';
 import { importSheet } from '../lib/tournament.mjs';
+import { createRequire } from 'node:module';
 import { bracket, buildPackage, dkDrawnDivision, teamDivision, athletesOf, teamsOf as onlTeamsOf, uuid } from '../lib/online-package.mjs';
 import { createPortalEvent, onlineBackendReady } from '../lib/ui-online.mjs';
 import {
@@ -20,6 +21,8 @@ import {
 } from '../lib/ui-app.mjs';
 
 const CM = '/management/general-setting/competition-management';
+const DRAW = '/management/draw';
+const drawLib = createRequire(import.meta.url)('../../../server/shared/draw.js');
 const CFG = '/management/general-setting/config-system';
 const SYNC = '/management/data-sync';
 
@@ -128,7 +131,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
       [1, '45kg -Nam', 'VL', 'Bảng Điểm Đỏ', 'CLB A', 'vietnam', 'Bảng Điểm Xanh', 'CLB B', 'vietnam', 'THCS'],
     ]);
     await go(p, '/management/competition-data/' + r.dkId);
-    await btn(p, 'Vào trận').click();
+    await p.locator('tbody').getByRole('button', { name: 'Vào trận', exact: true }).click();
     await dialog(p).getByRole('button', { name: 'Vào trận' }).click();
     await p.getByText('THỜI GIAN').waitFor({ timeout: 15000 });
     const board = await p.locator('body').innerText();
@@ -149,7 +152,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     await openCfg(p);
     const before = await getCfg(a.api);
     const field = (id) => p.locator('#' + id);
-    const errOf = (id) => field(id).locator('xpath=ancestor::div[contains(@class,"flex-col")][1]').locator('span.text-red-600');
+    const errOf = (id) => field(id).locator('xpath=ancestor::div[contains(@class,"flex-col")][1]').locator('span.text-status-danger');
     const trySave = async () => { await clearToasts(p); await saveCfg(p); await sleep(700); };
     const notSaved = async (label) => {
       const now = await getCfg(a.api);
@@ -231,14 +234,14 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     await p.getByText('Chọn sheet cần nhập').waitFor({ timeout: 20000 });
     for (const name of check) await p.getByRole('checkbox', { name, exact: true }).check();
     await btn(p, 'Tiếp tục xác nhận').click();
-    await btn(p, `Nhập ${expectN} nội dung`).click();
+    await btn(p, `Nhập ${expectN} sheet`).click();
     await p.getByText(/Đã nhập \d+\/\d+ nội dung vào dữ liệu\./).waitFor({ timeout: 60000 });
     return p.locator('table').first().innerText();
   };
 
   ui({
     id: 'SET-M-03', title: 'Tải file Excel mẫu và nhập giải đầy đủ', kind: 'happy', priority: 'P0',
-    steps: ['Giải & nội dung → Nhập từ Excel → "Tải file mẫu Excel" (file tải về thật)', 'Điền vào file mẫu: sheet DK 8 trận (có win.N), DOL, SOL, VON, REF; giữ sheet SKIP-Master và 1 sheet HC', 'Chọn file → kiểm tra → tích thêm sheet REF → Tiếp tục xác nhận → Nhập 5 nội dung', 'Về danh sách nội dung'],
+    steps: ['Giải & nội dung → Nhập từ Excel → "Tải file mẫu Excel" (file tải về thật)', 'Điền vào file mẫu: sheet DK 8 trận (có win.N), DOL, SOL, VON, REF; giữ sheet SKIP-Master và 1 sheet HC', 'Chọn file → kiểm tra → tích thêm sheet REF → Tiếp tục xác nhận → Nhập 5 sheet', 'Về danh sách nội dung'],
     expected: 'File mẫu tải về có đủ sheet DK/DOL/SOL/VON/REF; bước kiểm tra không liệt kê sheet SKIP/HC; kết quả từng sheet: DK 8 mục, DOL 3, SOL 2 đội, VON 1 đội, REF 3; danh sách nội dung có đủ 4 nội dung; dữ liệu trên máy đúng (8 trận, win.N giữ nguyên)',
   }, async (c, a) => {
     const p = a.page;
@@ -278,7 +281,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     c.eq(await p.getByRole('checkbox', { name: S.names.ref, exact: true }).isChecked(), false, 'Sheet REF không được chọn sẵn');
     await p.getByRole('checkbox', { name: S.names.ref, exact: true }).check();
     await btn(p, 'Tiếp tục xác nhận').click();
-    await btn(p, 'Nhập 5 nội dung').click();
+    await btn(p, 'Nhập 5 sheet').click();
     await p.getByText('Đã nhập 5/5 nội dung vào dữ liệu.').waitFor({ timeout: 60000 });
     await toast(p, 'Đã nhập 5 nội dung');
     const rowText = async (n) => p.locator('tr').filter({ hasText: n }).first().innerText();
@@ -357,8 +360,8 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     const panel = await p.locator('section[aria-labelledby="cm-sheets-h"]').innerText();
     c.eq((panel.match(/Ghi đè/g) || []).length, 2, 'Số sheet báo "Ghi đè"');
     await btn(p, 'Tiếp tục xác nhận').click();
-    c.eq(await p.getByText('Thay thế nội dung cùng tên đã có (kèm các trận của nó)').count(), 2, 'Bước xác nhận không báo thay thế');
-    await btn(p, 'Nhập 2 nội dung').click();
+    c.eq(await p.getByText(/Thay nội dung .+ đã có \(kèm các trận của nó\)/).count(), 2, 'Bước xác nhận không báo thay thế');
+    await btn(p, 'Nhập 2 sheet').click();
     await p.getByText('Đã nhập 2/2 nội dung vào dữ liệu.').waitFor({ timeout: 60000 });
     const dks = await dkByName(a.api, S.names.dk);
     c.eq(dks.length, 1, 'Nội dung DK bị nhân đôi');
@@ -414,8 +417,9 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
       const ath = bracket.athletesFromHCRows(n, sheets[n]);
       return { sheetName: n, matches: bracket.generateKnockoutMatches(ath, bracket.DEFAULT_BYE_POSITION), weight: bracket.sheetWeight(n, ath) };
     }));
+    // Màn "Tạo sơ đồ gộp từ Excel" (bản cũ "Tạo sơ đồ tự động"); nút Bốc thăm ở M2 nay mở màn bốc thăm trong app (D1)
     await openCM(p);
-    await btn(p, 'Tạo sơ đồ tự động').click();
+    await go(p, CM + '?view=bracket');
     await p.locator('#bm-file').setInputFiles(file);
     await btn(p, 'Xác Nhận & Xem Trước Bracket').waitFor({ timeout: 15000 });
     const step2 = await p.locator('main').innerText();
@@ -454,8 +458,239 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     // Danh sách trận trên giao diện: ≥10 trận vẫn đúng thứ tự
     await go(p, '/management/competition-data/' + saved.id);
     await p.getByText('Hiển thị 1–12 / 12').waitFor({ timeout: 15000 });
-    const nums = await p.locator('tbody tr td:first-child div.font-bold').allInnerTexts();
+    const nums = await p.locator('tbody tr td:first-child span.font-mono').allInnerTexts();
     c.eq(nums.map((x) => x.trim()).join(','), Array.from({ length: 12 }, (_, i) => i + 1).join(','), 'Thứ tự trận trên danh sách');
+  });
+
+
+  // ════════════════════════ 20 · Bốc thăm trong app (Figma D1–D6) ════════════════════════
+  const drawList = async (api) => (await api.get('/draw')).body?.data || { contents: [], stats: {} };
+  const drawGet = async (api, id) => (await api.get('/draw/' + id)).body?.data;
+  const DRW_UNITS = ['CLB Biên Hòa', 'CLB Thủ Đức', 'CLB Biên Hòa', 'CLB Long Khánh', 'CLB Long Thành', 'CLB Trảng Bom', 'CLB Biên Hòa', 'CLB Nhơn Trạch', 'CLB Định Quán', 'CLB Xuân Lộc', 'CLB Tân Phú'];
+  const DRW_HC = [['STT', 'HẠNG CÂN', 'NHÓM THI', 'HỌ TÊN', 'ĐƠN VỊ', 'NĂM SINH', 'THỨ TỰ ƯU TIÊN'],
+    ...DRW_UNITS.map((u, i) => [i + 1, '54KG - NAM', 1, `Bốc ${S.tag} ${String(i + 1).padStart(2, '0')}`, u, 2005, null])];
+  const DRW_DOL = [['DOL', 'Mã', 'Họ tên', 'Đơn vị', 'Nội dung thi'],
+    ...['A', 'A', 'B', 'C', 'A', 'D'].map((u, i) => [i + 1, 'DOL', `Quyền ${S.tag} ${i + 1}`, `CLB ${u}`, `Long hổ quyền ${S.tag}`])];
+  const DRW_NAME = `54kg ${S.tag}`;
+
+  ui({
+    id: 'DRW-UI-01', title: 'Bốc thăm Đối kháng trong app: nhập danh sách, hạt giống, sơ đồ nhánh, tạo trận và khoá (D1–D4)', kind: 'happy', priority: 'P0',
+    steps: ['Bốc thăm → Nhập từ Excel: tệp có sheet HC-54kg (11 VĐV, 3 VĐV cùng CLB Biên Hòa) và sheet DOL', 'Mở 54kg → hạt giống 1, 2 → Bốc thăm (Enter)', 'Enter → hộp Tạo 10 trận → Tạo trận và khoá sơ đồ'],
+    expected: 'D1 có 2 nội dung Chưa bốc thăm; D2 báo quy mô "11 VĐV → sơ đồ 16 · 5 miễn đấu"; D3 có mã lần bốc, sơ đồ đúng thuật toán server/shared/bracket.js trên thứ tự bốc, bốc lại cùng mã ra cùng kết quả, hạt giống 1–2 miễn đấu, 3 VĐV cùng đơn vị không gặp nhau ở vòng đầu; D4 tóm tắt Vòng loại 1 Trận 1–3 … Chung kết Trận 10; sau khi tạo: nội dung HC_AUTO_<tên> có 10 trận khớp sơ đồ, trạng thái Đã tạo 10 trận · đã khoá',
+  }, async (c, a) => {
+    const p = a.page;
+    const file = writeTmp(S.A, `drw-${S.tag}.xlsx`, await workbookBuffer({ [`HC-54kg ${S.tag}`]: DRW_HC, 'DOL-Quyền': DRW_DOL }));
+    await go(p, '/');
+    await go(p, DRAW);
+    await p.getByRole('heading', { name: 'Bốc thăm' }).first().waitFor({ timeout: 15000 });
+    await btn(p, 'Nhập từ Excel').click();
+    await p.locator('[data-testid=draw-import-file]').setInputFiles(file);
+    await p.locator('[data-testid=draw-import-result]').waitFor({ timeout: 15000 });
+    c.check(/Đã thêm 2 nội dung/.test(await p.locator('[data-testid=draw-import-result]').innerText()), 'Nhập danh sách không ra 2 nội dung');
+    await p.keyboard.press('Escape');
+    const L = await drawList(a.api);
+    S.drwDk = L.contents.find((x) => x.kind === 'DK' && x.name === DRW_NAME);
+    S.drwTeam = L.contents.find((x) => x.kind === 'TEAM' && x.name === `Long hổ quyền ${S.tag}`);
+    c.check(S.drwDk && S.drwDk.entry_count === 11 && S.drwDk.status === 'new', 'Thiếu nội dung 54kg / sai số VĐV: ' + JSON.stringify(S.drwDk));
+    c.check(S.drwTeam && S.drwTeam.entry_count === 6, 'Thiếu nội dung Quyền / sai số VĐV');
+    const row = p.locator('[data-testid=draw-row]').filter({ hasText: DRW_NAME });
+    c.check(/Chưa bốc thăm/.test(await row.innerText()), 'D1: trạng thái không phải Chưa bốc thăm');
+    await row.getByRole('button', { name: `Bốc thăm: ${DRW_NAME}` }).click();
+    await p.locator('[data-testid=draw-scale]').waitFor({ timeout: 15000 });
+    c.eq((await p.locator('[data-testid=draw-scale]').innerText()).trim(), '11 VĐV → sơ đồ 16 · 5 miễn đấu', 'Quy mô sơ đồ');
+    const names = DRW_HC.slice(1).map((r) => r[3]);
+    await p.getByLabel(`Hạt giống của ${names[0]}`, { exact: true }).fill('1');
+    await p.getByLabel(`Hạt giống của ${names[1]}`, { exact: true }).fill('2');
+    await p.fill('#draw-by', 'Thư ký E2E');
+    await p.locator('main h1').first().click();
+    await p.keyboard.press('Enter');
+    await p.locator('[data-testid=draw-bracket]').waitFor({ timeout: 15000 });
+    const d = await drawGet(a.api, S.drwDk.id);
+    c.eq(d.status, 'drawn', 'Trạng thái sau bốc');
+    c.check(/^[0-9A-F]{4}-[0-9A-F]{4}$/.test(d.draw.code), 'Mã lần bốc sai dạng: ' + d.draw.code);
+    c.check((await p.locator('[data-testid=draw-strip]').innerText()).includes(d.draw.code), 'Dải trên không ghi mã lần bốc');
+    c.eq(d.draw.by, 'Thư ký E2E', 'Người bốc');
+    c.eq(JSON.stringify(d.draw.seeds), '[0,1]', 'Hạt giống');
+    // Bốc lại với cùng mã → cùng kết quả (kiểm tra lại khi khiếu nại)
+    const again = drawLib.drawKnockout(d.entries, { method: 'random', seeds: { 0: 1, 1: 2 }, byePosition: 'bottom', separateUnits: true, code: d.draw.code });
+    c.eq(JSON.stringify(again.order), JSON.stringify(d.draw.order), 'Cùng mã lần bốc không ra cùng thứ tự');
+    const athletes = drawLib.knockoutAthletes(d.entries, d.draw);
+    const exp = bracket.generateKnockoutMatches(athletes, 'bottom').filter((m) => !m.isVirtual);
+    c.eq(exp.length, 10, 'Số trận theo thuật toán');
+    const r1 = exp.filter((m) => m.roundIndex === 1);
+    c.check(r1.every((m) => ![m.red_name, m.blue_name].some((x) => x === names[0] || x === names[1])), 'Hạt giống 1/2 phải miễn đấu vòng 1');
+    const unitOf = (nm) => DRW_UNITS[names.indexOf(nm)];
+    c.check(r1.every((m) => unitOf(m.red_name) !== unitOf(m.blue_name)), 'Có cặp vòng 1 cùng đơn vị: ' + JSON.stringify(r1.map((m) => [m.red_name, m.blue_name])));
+    // Sơ đồ trên màn = thuật toán (mỗi trận vòng 1 có đúng 2 VĐV)
+    const shown = await p.locator('[data-testid=draw-bracket]').innerText();
+    for (const m of r1) c.check(shown.includes(m.red_name) && shown.includes(m.blue_name), 'Sơ đồ thiếu VĐV trận ' + m.matchNo);
+    c.check(/Thắng trận 10/.test(shown), 'Cột Vô địch không phải Thắng trận 10');
+    // D4
+    await p.locator('main h1').first().click();
+    await p.keyboard.press('Enter');
+    await p.locator('[data-testid=draw-create-confirm]').waitFor({ timeout: 10000 });
+    const dlg = (await p.getByRole('dialog').innerText()).replace(/\s+/g, ' ');
+    c.check(/Tạo 10 trận cho/.test(dlg) && /Vòng loại 1 Trận 1–3/.test(dlg) && /Chung kết Trận 10/.test(dlg) && /5 VĐV vào thẳng vòng 2/.test(dlg), 'Hộp Tạo trận sai: ' + dlg.slice(0, 300));
+    await p.locator('[data-testid=draw-create-confirm]').click();
+    await p.locator('[data-testid=draw-open-matches]').waitFor({ timeout: 15000 });
+    const d2 = await drawGet(a.api, S.drwDk.id);
+    c.eq(d2.status, 'created', 'Trạng thái sau tạo trận');
+    const dk = (await listDk(a.api)).find((x) => x.id === d2.competition_dk_id);
+    c.eq(dk?.sheet_name, `HC_AUTO_${DRW_NAME}`, 'Tên nội dung đã tạo');
+    const ms = (await matchesOf(a.api, d2.competition_dk_id)).sort((x, y) => Number(x.match_no) - Number(y.match_no));
+    c.eq(JSON.stringify(ms.map((m) => [m.red_name, m.blue_name])), JSON.stringify(exp.map((m) => [m.red_name, m.blue_name])), 'Trận đã tạo khác sơ đồ');
+    c.check(/Đã tạo 10 trận · đã khoá/.test(await p.locator('[data-testid=draw-strip]').innerText()), 'Không báo đã khoá');
+    // Tạo lại / bốc lại khi đã khoá bị từ chối ở máy chủ
+    c.eq((await a.api.post(`/draw/${S.drwDk.id}/draw`, { method: 'random', reason: 'thử' })).status, 409, 'Bốc lại khi đã tạo trận phải bị chặn');
+    c.eq((await a.api.post(`/draw/${S.drwDk.id}/create`, {})).status, 409, 'Tạo trận lần 2 phải bị chặn');
+  });
+
+  ui({
+    id: 'DRW-UI-02', title: 'Bốc lại phải ghi lý do; huỷ trận chỉ khi chưa trận nào bắt đầu (D3 · D4)', kind: 'error', priority: 'P1',
+    steps: ['Trên nội dung đã tạo trận: cho 1 trận bắt đầu → nút Huỷ trận để bốc lại bị khoá', 'Trả trận về chờ → Huỷ trận để bốc lại, chưa ghi lý do / ghi lý do', 'Bốc lại: chưa ghi lý do / ghi lý do'],
+    expected: 'Có trận bắt đầu → không huỷ được (API 409); hộp huỷ chưa có lý do thì nút bị khoá; huỷ xong các trận và nội dung bị xoá, sơ đồ mở khoá, lịch sử ghi "Huỷ trận" kèm lý do; bốc lại chưa ghi lý do thì nút bị khoá (API 400), có lý do ra mã lần bốc mới',
+  }, async (c, a) => {
+    const p = a.page;
+    c.check(S.drwDk, 'Cần DRW-UI-01 chạy trước');
+    const d = await drawGet(a.api, S.drwDk.id);
+    const dkId = d.competition_dk_id;
+    const ms = await matchesOf(a.api, dkId);
+    await a.api.put(`/competition-match/${ms[0].id}/status`, { status: 'IN' });
+    await go(p, '/');
+    await go(p, `${DRAW}/${S.drwDk.id}`);
+    await p.locator('[data-testid=draw-cancel-matches]').waitFor({ timeout: 15000 });
+    c.check(await p.locator('[data-testid=draw-cancel-matches]').isDisabled(), 'Có trận đang đấu mà vẫn huỷ được');
+    c.eq((await a.api.post(`/draw/${S.drwDk.id}/cancel`, { reason: 'thử' })).status, 409, 'API huỷ khi có trận bắt đầu');
+    await a.api.put(`/competition-match/${ms[0].id}/status`, { status: 'WAI' });
+    await go(p, '/');
+    await go(p, `${DRAW}/${S.drwDk.id}`);
+    await p.locator('[data-testid=draw-cancel-matches]').click();
+    await p.locator('[data-testid=draw-cancel-confirm]').waitFor({ timeout: 10000 });
+    c.check(await p.locator('[data-testid=draw-cancel-confirm]').isDisabled(), 'Huỷ trận chưa có lý do mà nút vẫn bấm được');
+    await p.fill('#draw-cancel-reason', 'Nhập sai hạt giống');
+    await p.locator('[data-testid=draw-cancel-confirm]').click();
+    await p.locator('[data-testid=draw-create]').waitFor({ timeout: 15000 });
+    const d2 = await drawGet(a.api, S.drwDk.id);
+    c.eq(d2.status, 'drawn', 'Trạng thái sau huỷ trận');
+    c.check(!(await listDk(a.api)).some((x) => x.id === dkId), 'Nội dung đã tạo chưa bị xoá');
+    c.eq((await matchesOf(a.api, dkId)).length, 0, 'Còn trận của nội dung đã huỷ');
+    c.check(d2.history.some((h) => h.action === 'cancel' && h.reason === 'Nhập sai hạt giống'), 'Lịch sử không ghi huỷ trận + lý do');
+    // Bốc lại
+    await p.locator('[data-testid=draw-redraw]').click();
+    await p.locator('#draw-reason').waitFor({ timeout: 10000 });
+    c.check(await p.locator('[data-testid=draw-submit]').isDisabled(), 'Bốc lại chưa ghi lý do mà nút vẫn bấm được');
+    c.eq((await a.api.post(`/draw/${S.drwDk.id}/draw`, { method: 'random' })).status, 400, 'API bốc lại không lý do');
+    await p.fill('#draw-reason', 'Đại diện đơn vị đề nghị bốc lại');
+    await p.locator('[data-testid=draw-submit]').click();
+    await p.locator('[data-testid=draw-strip]').waitFor({ timeout: 15000 });
+    const d3 = await drawGet(a.api, S.drwDk.id);
+    c.check(d3.draw.code !== d2.draw.code, 'Bốc lại không ra mã lần bốc mới');
+    c.check(d3.history.some((h) => h.action === 'redraw' && h.reason === 'Đại diện đơn vị đề nghị bốc lại' && h.code === d2.draw.code), 'Lịch sử không ghi lần bốc cũ + lý do');
+  });
+
+  ui({
+    id: 'DRW-UI-03', title: 'Bốc thứ tự lượt Quyền, tạo lượt và in sơ đồ / thứ tự (D5 · D6)', kind: 'happy', priority: 'P1',
+    steps: ['Mở nội dung Quyền → Máy bốc ngẫu nhiên, không để 2 VĐV cùng đơn vị thi liền nhau → Bốc thăm', 'Tạo 6 lượt', 'In (Ctrl P) ở D3 và D5; In sơ đồ / thứ tự ở D1'],
+    expected: 'Bảng Lượt 01–06 có số thăm; không 2 VĐV cùng đơn vị liền nhau; tạo lượt ghi 6 lượt đúng thứ tự (match_no 1..6 theo thứ tự bốc) vào nội dung DOL-<tên>; mỗi lần In gọi hộp in, trang in có "Sơ đồ thi đấu · Đối kháng" / "Thứ tự thi" và mã xác thực',
+  }, async (c, a) => {
+    const p = a.page;
+    c.check(S.drwTeam, 'Cần DRW-UI-01 chạy trước');
+    await go(p, '/');
+    await go(p, `${DRAW}/${S.drwTeam.id}`);
+    await p.locator('[data-testid=draw-submit]').waitFor({ timeout: 15000 });
+    await p.locator('[data-testid=draw-submit]').click();
+    await p.locator('[data-testid=draw-order]').waitFor({ timeout: 15000 });
+    const d = await drawGet(a.api, S.drwTeam.id);
+    const units = d.draw.order.map((i) => d.entries[i].unit);
+    for (let i = 1; i < units.length; i++) c.check(units[i] !== units[i - 1], `Lượt ${i} và ${i + 1} cùng đơn vị: ${units.join(', ')}`);
+    const turns = await p.locator('[data-testid=draw-order] tbody tr td:first-child').allInnerTexts();
+    c.eq(turns.map((x) => x.trim()).join(','), '01,02,03,04,05,06', 'Cột Lượt');
+    await stubPrint(p);
+    await p.locator('[data-testid=draw-print]').click();
+    await waitFor(async () => (await printCount(p)) === 1, { timeout: 10000, label: 'hộp in D5' });
+    c.check(/Thứ tự thi/.test(await p.evaluate(() => document.querySelector('.ds-print-root')?.textContent || '')), 'Trang in thiếu tiêu đề Thứ tự thi');
+    await btn(p, 'Tạo 6 lượt').click();
+    await p.locator('[data-testid=draw-create-confirm]').click();
+    await p.locator('[data-testid=draw-open-matches]').waitFor({ timeout: 15000 });
+    const d2 = await drawGet(a.api, S.drwTeam.id);
+    const teams = (await teamsOf(a.api, d2.competition_dk_id)).sort((x, y) => Number(x.match_no) - Number(y.match_no));
+    c.eq(teams.length, 6, 'Số lượt đã tạo');
+    c.eq(JSON.stringify(teams.map((x) => (x.athletes || [])[0]?.athlete_name)), JSON.stringify(d.draw.order.map((i) => d.entries[i].name)), 'Thứ tự lượt khác kết quả bốc');
+    c.eq((await listDk(a.api)).find((x) => x.id === d2.competition_dk_id)?.sheet_name, `DOL-Long hổ quyền ${S.tag}`, 'Tên nội dung Quyền đã tạo');
+    // In sơ đồ D6 từ D3
+    await go(p, '/');
+    await go(p, `${DRAW}/${S.drwDk.id}`);
+    await p.locator('[data-testid=draw-bracket]').waitFor({ timeout: 15000 });
+    await stubPrint(p);
+    await p.keyboard.press('Control+p');
+    await waitFor(async () => (await printCount(p)) === 1, { timeout: 10000, label: 'hộp in D6' });
+    const printed = await p.evaluate(() => document.querySelector('.ds-print-root')?.textContent || '');
+    c.check(printed.includes(`Sơ đồ thi đấu · Đối kháng ${DRW_NAME}`) && /Mã xác thực SD-/.test(printed), 'Trang in sơ đồ thiếu tiêu đề / mã xác thực');
+    // In tất cả ở D1
+    await go(p, DRAW);
+    await p.locator('[data-testid=draw-list]').waitFor({ timeout: 15000 });
+    await stubPrint(p);
+    await p.locator('[data-testid=draw-print-all]').click();
+    await waitFor(async () => (await printCount(p)) === 1, { timeout: 15000, label: 'hộp in D1' });
+    const pages = await p.evaluate(() => document.querySelectorAll('.ds-print-root .ds-print-page').length);
+    c.check(pages >= 2, 'In tất cả phải có ít nhất 2 trang (sơ đồ + thứ tự): ' + pages);
+  });
+
+  ui({
+    id: 'DRW-UI-04', title: 'Quy tắc hạt giống tắt được, cân thực tế, người bốc + đơn vị chứng kiến, in biên bản bốc thăm (D2 · D3 · D7)', kind: 'happy', priority: 'P1',
+    steps: ['Mở 54kg → Bốc lại (ghi lý do) → bỏ "Hạt giống được ưu tiên miễn đấu", nhập cân thực tế 54,6 cho VĐV 1, số đơn vị có đại diện 7 → Bốc lại', 'In biên bản → nhập Thư ký / Tổng trọng tài / Giám sát → Lưu và in'],
+    expected: 'HG1, HG2 vẫn ở hai nửa sơ đồ nhưng phải thi vòng 1 (không miễn đấu); sơ đồ trên màn = trận server tạo; cân thực tế lưu 54.6 kg; dải trên ghi "có đại diện 7 đơn vị"; biên bản có tiêu đề, HG1/HG2, vị trí "Trận n · Đỏ/Xanh", mã xác thực BT-, tên người ký; cân ngoài khoảng bị bỏ',
+  }, async (c, a) => {
+    const p = a.page;
+    c.check(S.drwDk, 'Cần DRW-UI-01 chạy trước');
+    const names = DRW_HC.slice(1).map((r) => r[3]);
+    await go(p, '/');
+    await go(p, `${DRAW}/${S.drwDk.id}`);
+    await p.locator('[data-testid=draw-redraw]').click();
+    await p.locator('#draw-reason').fill('Điều lệ không cho hạt giống miễn đấu');
+    await p.locator('#draw-r2').uncheck();
+    const w = p.getByLabel(`Cân thực tế của ${names[0]} (kg)`, { exact: true });
+    await w.fill('54,6');
+    await w.press('Enter');
+    await waitFor(async () => (await drawGet(a.api, S.drwDk.id)).settings?.meta?.weighed?.[0] === 54.6, { timeout: 8000, label: 'lưu cân thực tế' });
+    await p.fill('#draw-witness', '7');
+    await p.locator('[data-testid=draw-submit]').click();
+    await waitFor(async () => (await drawGet(a.api, S.drwDk.id)).draw?.layout === 'free', { timeout: 10000, label: 'bốc lại với quy tắc mới' });
+    await p.locator('[data-testid=draw-strip]').waitFor({ timeout: 15000 });
+    const d = await drawGet(a.api, S.drwDk.id);
+    c.eq(d.draw.seedBye, false, 'Quy tắc ưu tiên miễn đấu chưa tắt');
+    c.eq(d.draw.witnessUnits, 7, 'Số đơn vị có đại diện');
+    c.check((await p.locator('[data-testid=draw-strip]').innerText()).includes('có đại diện 7 đơn vị'), 'Dải trên không ghi số đơn vị có đại diện');
+    const athletes = drawLib.knockoutAthletes(d.entries, d.draw);
+    const exp = bracket.generateKnockoutMatches(athletes, 'bottom').filter((m) => !m.isVirtual);
+    const r1 = exp.filter((m) => m.roundIndex === 1);
+    const seedMatch = (nm) => r1.findIndex((m) => m.red_name === nm || m.blue_name === nm);
+    c.check(seedMatch(names[0]) >= 0 && seedMatch(names[1]) >= 0, 'Tắt ưu tiên miễn đấu mà hạt giống vẫn miễn đấu vòng 1');
+    const tree = drawLib.bracketTree(athletes, 'bottom');
+    const half = tree.rounds[0].slots.length / 2;
+    const slotOf = (nm) => tree.rounds[0].slots.findIndex((s) => [s.red, s.blue, s.side].some((x) => x?.athlete?.name === nm));
+    c.check((slotOf(names[0]) < half) !== (slotOf(names[1]) < half), 'HG1, HG2 phải ở hai nửa sơ đồ');
+    const shown = await p.locator('[data-testid=draw-bracket]').innerText();
+    for (const m of r1) c.check(shown.includes(m.red_name) && shown.includes(m.blue_name), 'Sơ đồ thiếu VĐV trận ' + m.matchNo);
+    c.check(/HG1/.test(shown) && /HG2/.test(shown), 'Sơ đồ không gắn nhãn HG1 / HG2');
+    // Biên bản D7
+    await stubPrint(p);
+    await p.locator('[data-testid=draw-print-record]').click();
+    await p.locator('#draw-rec-secretary').fill('Thư ký E2E');
+    await p.locator('#draw-rec-referee').fill('Tổng trọng tài E2E');
+    await p.locator('#draw-rec-supervisor').fill('Giám sát E2E');
+    await p.locator('[data-testid=draw-record-confirm]').click();
+    await waitFor(async () => (await printCount(p)) === 1, { timeout: 10000, label: 'hộp in biên bản' });
+    const rec = await p.evaluate(() => document.querySelector('[data-testid=draw-record]')?.textContent || '');
+    c.check(/Biên bản bốc thăm/.test(rec) && /Mã xác thực BT-/.test(rec), 'Biên bản thiếu tiêu đề / mã xác thực');
+    c.check(rec.includes('HG1') && rec.includes('HG2') && /Trận \d+ · (Đỏ|Xanh)/.test(rec), 'Biên bản thiếu hạt giống / vị trí trên sơ đồ');
+    c.check(['Thư ký E2E', 'Tổng trọng tài E2E', 'Giám sát E2E'].every((x) => rec.includes(x)), 'Biên bản thiếu tên người ký');
+    c.check(rec.includes(d.draw.code), 'Biên bản thiếu mã lần bốc');
+    const m = (await drawGet(a.api, S.drwDk.id)).settings.meta;
+    c.eq(m.secretary, 'Thư ký E2E', 'Lưu tên thư ký');
+    // Cân ngoài khoảng hợp lệ bị bỏ
+    const bad = await a.api.put(`/draw/${S.drwDk.id}/meta`, { weighed: { 0: 500 } });
+    c.check(bad.status === 200 && bad.body?.data?.settings?.meta?.weighed?.[0] === undefined, 'Cân 500 kg không bị bỏ');
   });
 
   // ════════════════════════ 20 · Giám định ════════════════════════
@@ -476,7 +711,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     for (const n of [1, 2, 3]) await p.locator(`#ref-seat-${n}`).check();
     await p.locator('#ref-machine').check();
     await clearToasts(p);
-    await btn(p, 'Thêm mới', { exact: true }).click();
+    await p.getByRole('dialog').getByRole('button', { name: /^Thêm trọng tài/ }).click();
     await toast(p, 'Thêm trọng tài thành công!');
     let me = (await referees(a.api)).find((r) => r.full_name === name);
     c.check(me, 'Không thấy trọng tài vừa thêm');
@@ -488,7 +723,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     await p.locator('#ref-full-name').fill(name + ' Sửa');
     await p.locator('#ref-seat-4').check();
     await clearToasts(p);
-    await btn(p, 'Lưu thay đổi', { exact: true }).click();
+    await p.getByRole('dialog').getByRole('button', { name: /^Lưu thay đổi/ }).click();
     await toast(p, 'Cập nhật trọng tài thành công!');
     me = (await referees(a.api)).find((r) => r.id === me.id);
     c.eq(me.full_name, name + ' Sửa', 'Tên sau khi sửa');
@@ -550,7 +785,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
       await row.waitFor({ timeout: 15000 });
       await row.getByRole('button', { name: 'Thao tác khác' }).click();
       await p.getByRole('menuitem', { name: 'Xóa' }).click();
-      await p.getByText('XÓA VĨNH VIỄN').waitFor({ timeout: 10000 });
+      await p.getByText('Xoá lượt thi này?').waitFor({ timeout: 10000 }); // Figma M6: bản cũ "XÓA VĨNH VIỄN"
       await clearToasts(p);
       await btn(p, 'Xác nhận xóa').click();
       await toast(p, 'Xóa thành công!');
@@ -778,8 +1013,8 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
   const sendAll = async (p) => {
     await clearToasts(p);
     await btn(p, 'Gửi toàn bộ dữ liệu').click();
-    const dlg = await openDialog(p, 'đồng bộ toàn bộ');
-    await dlg.getByRole('button', { name: 'OK', exact: true }).click();
+    // Figma S1b: hộp "Gửi dữ liệu sang …" chọn nhóm dữ liệu (thay cho hộp xác nhận OK)
+    await p.getByTestId('lan-send-confirm').click();
   };
   const sessionsOf = async (api) => (await api.get('/sync/staging/sessions')).body?.data || [];
   /** Máy B (không giao diện) duyệt & áp dụng mọi phiên đang chờ – như bấm "Áp dụng vào hệ thống" */
@@ -797,15 +1032,21 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     if (r.status !== 200) throw new Error('B gửi sang A lỗi ' + r.status);
     return session_id;
   };
-  /** Máy A (giao diện): banner phiên chờ → Xem & áp dụng → (tuỳ chỉnh) → Áp dụng vào hệ thống */
+  /** Máy A (giao diện): banner gói chờ duyệt → Xem và duyệt → (tuỳ chỉnh) → Áp dụng N mục (Figma S1e/S1f) */
   const applyOnA = async (p, before) => {
     await openSync(p);
-    await p.getByText(/phiên dữ liệu nhận đang chờ áp dụng/).waitFor({ timeout: 15000 });
-    await btn(p, 'Xem & áp dụng').click();
-    await btn(p, 'Áp dụng vào hệ thống').waitFor({ timeout: 15000 });
+    await p.getByText(/gói dữ liệu nhận đang chờ duyệt/).waitFor({ timeout: 15000 });
+    await btn(p, 'Xem và duyệt').first().click();
+    // nhiều gói đang chờ → danh sách gói: mở gói mới nhất
+    if (!(await p.getByTestId('lan-review').count())) {
+      await p.getByTestId('lan-packages').waitFor({ timeout: 15000 });
+      await p.getByTestId('lan-packages').getByRole('button', { name: 'Xem và duyệt' }).first().click();
+    }
+    await p.getByTestId('lan-apply').waitFor({ timeout: 15000 });
+    await p.getByTestId('lan-review-row').first().waitFor({ timeout: 15000 });
     if (before) await before();
     await clearToasts(p);
-    await btn(p, 'Áp dụng vào hệ thống').click();
+    await p.getByTestId('lan-apply').click();
     return toast(p, 'Áp dụng thành công');
   };
   const SYN_DK = `DK-Đồng bộ ${S.tag}`;
@@ -813,7 +1054,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
 
   ui({
     id: 'SYN-M-01', area: '70-sync', title: 'Đồng bộ toàn bộ giữa 2 máy trong cùng mạng LAN (cả 2 chiều)', kind: 'happy', priority: 'P0',
-    steps: ['Máy A (app): Đồng bộ & sao lưu → Kết nối… → nhập IP:cổng của máy B → Kết nối', 'Máy A: Gửi toàn bộ dữ liệu → OK', 'Máy B: duyệt các phiên chờ → áp dụng', 'Chiều ngược lại: máy B gửi 1 giải sang A; máy A thấy thông báo phiên chờ → Xem & áp dụng → Áp dụng vào hệ thống'],
+    steps: ['Máy A (app): Đồng bộ & sao lưu → Kết nối… → nhập IP:cổng của máy B → Kết nối', 'Máy A: Gửi toàn bộ dữ liệu → Gửi N bản ghi', 'Máy B: duyệt các phiên chờ → áp dụng', 'Chiều ngược lại: máy B gửi 1 giải sang A; máy A thấy thông báo gói chờ duyệt → Xem và duyệt → Áp dụng N mục'],
     expected: 'A báo "Kết nối thành công" và "Đã nối với <B>"; gửi xong báo "Đồng bộ toàn bộ dữ liệu thành công!"; B có giải đối kháng đủ 3 trận và nội dung quyền đúng 2 VĐV (không nhân đôi); A nhận giải của B đủ 4 trận, phiên chuyển hết chờ',
   }, async (c, a) => {
     const p = a.page;
@@ -904,22 +1145,24 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
   ui({
     id: 'SYN-M-03', area: '70-sync', title: 'Máy đích tắt / sai IP / khác mạng', kind: 'error', priority: 'P1',
     steps: ['Kết nối tới IP không tồn tại (10.255.255.1)', 'Kết nối tới IP:cổng không có máy nào chạy', 'Nhập địa chỉ sai định dạng', 'Kết nối đúng máy C rồi tắt máy C → Gửi toàn bộ dữ liệu', 'Quét mạng'],
-    expected: 'IP không tồn tại: báo "Kết nối timeout!" trong ≤ 10 giây; cổng không có máy: báo "Không thể kết nối!"; địa chỉ sai: báo "Địa chỉ không hợp lệ"; máy đích tắt: báo lỗi đồng bộ, nút trở lại bình thường; quét mạng xong (≤ 90 giây) báo kết quả, không treo',
+    expected: 'IP không tồn tại: báo hết thời gian chờ dưới ô nhập trong ≤ 10 giây; cổng không có máy: báo "Không kết nối được máy kia"; địa chỉ sai: báo "Địa chỉ chưa đúng"; máy đích tắt: bảng "Mất kết nối với …" có "Gửi tiếp từ lô k", nút trở lại bình thường; quét mạng xong (≤ 90 giây) báo kết quả, không treo',
   }, async (c, a) => {
     const p = a.page;
     await openSync(p);
     let t0 = await connectTo(p, '10.255.255.1');
-    await toast(p, 'Kết nối timeout!', { timeout: 15000 });
+    // Figma S1a: lỗi kết nối hiện ngay dưới ô nhập (bản cũ: thông báo nổi)
+    const fieldErr = (re, timeout) => p.locator('[role="alert"]', { hasText: re }).first().waitFor({ timeout });
+    // IP không định tuyến được: tuỳ mạng là hết thời gian chờ hoặc lỗi mạng ngay
+    await fieldErr(/thời gian chờ|Không kết nối được máy kia/, 15000);
     c.check(Date.now() - t0 <= 10000, `Báo timeout sau ${Date.now() - t0} ms`);
     c.eq(await p.getByRole('button', { name: 'Kết nối', exact: true }).isEnabled(), true, 'Nút Kết nối không trở lại');
     await p.locator('#sync-target-ip').fill(`127.0.0.1:${await deadPort()}`);
     await clearToasts(p);
     await p.getByRole('button', { name: 'Kết nối', exact: true }).click();
-    await toast(p, 'Không thể kết nối!', { timeout: 10000 });
+    await fieldErr(/Không kết nối được máy kia/, 10000);
     await p.locator('#sync-target-ip').fill('abc.def');
     await p.getByRole('button', { name: 'Kết nối', exact: true }).click();
-    await openDialog(p, 'Địa chỉ không hợp lệ');
-    await p.locator('[role="dialog"]').getByRole('button', { name: 'OK', exact: true }).last().click();
+    await fieldErr(/Địa chỉ chưa đúng/, 5000);
     await p.keyboard.press('Escape');
     // Máy đích tắt giữa chừng
     const C = await startMachine({ name: 'ui-c', port: 6852 });
@@ -929,8 +1172,12 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     await C.stop();
     t0 = Date.now();
     await sendAll(p);
-    await toast(p, 'Lỗi khi đồng bộ toàn bộ', { timeout: 40000 });
+    // Figma S1d: bảng "Mất kết nối với …" giữ lô đang dở, có "Gửi tiếp từ lô k"
+    const panel = p.getByTestId('lan-send-progress');
+    await panel.filter({ hasText: 'Mất kết nối với' }).waitFor({ timeout: 40000 });
     c.check(Date.now() - t0 <= 35000, `Báo lỗi sau ${Date.now() - t0} ms`);
+    c.check(await panel.getByRole('button', { name: /^Gửi tiếp từ lô \d+/ }).isVisible(), 'Thiếu nút Gửi tiếp');
+    await panel.getByRole('button', { name: 'Đóng', exact: true }).click();
     await waitFor(async () => btn(p, 'Gửi toàn bộ dữ liệu').isEnabled(), { timeout: 5000, label: 'nút Gửi toàn bộ trở lại' });
     await btn(p, 'Ngắt').click();
     // Quét mạng (màn hình tự quét 1 lần khi mở – chờ xong rồi bấm quét lại)
@@ -941,13 +1188,13 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     const dlgText = await p.locator('[role="dialog"]').last().innerText();
     const none = dlgText.includes('Không tìm thấy máy nào đang trực tuyến');
     c.note(`Quét mạng ${Math.round((Date.now() - t0) / 1000)} giây – ${none ? 'không tìm thấy máy' : 'có máy khác trong mạng LAN thật'}`);
-    c.check(none || /Kết nối ngay/.test(dlgText), 'Quét xong không hiện kết quả');
+    c.check(none || /Máy tìm thấy trong mạng · [1-9]/.test(dlgText), 'Quét xong không hiện kết quả');
     await p.keyboard.press('Escape');
   });
 
   ui({
     id: 'SYN-M-04', area: '70-sync', title: 'Xung đột: cả 2 máy cùng sửa một giải', kind: 'error', priority: 'P1',
-    steps: ['A và B cùng có giải X (6 trận); A (máy nhận) sửa VĐV dòng 3, B sửa VĐV dòng 5', 'B gửi giải X sang A', 'A: Xem & áp dụng → Cách xử lý: Cập nhật → chọn bản ghi đích = giải X của A → Xác nhận → Áp dụng'],
+    steps: ['A và B cùng có giải X (6 trận); A (máy nhận) sửa VĐV dòng 3, B sửa VĐV dòng 5', 'B gửi giải X sang A', 'A: Xem và duyệt → dòng X → Đổi → Cập nhật vào nội dung có sẵn → đích = giải X của A → Lưu cách xử lý → Áp dụng'],
     expected: 'Trước khi áp dụng A thấy cảnh báo "Bản ghi ID … trên máy này sẽ bị THAY bằng dữ liệu nhận"; sau áp dụng A vẫn 1 giải X, dữ liệu = bản của B (dòng 5 mới, dòng 3 về bản B), danh sách trận đủ 6 trận với tên mới',
   }, async (c, a) => {
     const p = a.page;
@@ -966,14 +1213,15 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     await bSendToA([X]);
     let warned = false;
     await applyOnA(p, async () => {
-      await btn(p, 'Thêm mới', { exact: true }).click();
-      await btn(p, 'Cập nhật', { exact: true }).click();
-      await p.getByText('Chọn bản ghi đích').first().click();
+      // Figma S1f/S1g: dòng của X → Đổi → Cập nhật vào nội dung có sẵn → chọn đích = X của A → Lưu cách xử lý
+      const row = p.getByTestId('lan-review-row').filter({ hasText: X }).first();
+      await row.getByRole('button', { name: /^Đổi cách xử lý/ }).click();
+      await p.getByLabel('Cập nhật vào nội dung có sẵn').check();
       await p.locator('#pcm-search').fill(X);
-      await p.getByRole('button', { name: new RegExp(`^ID ${xA.id}\\b`) }).click();
-      await btn(p, 'Xác nhận', { exact: true }).click();
-      await p.getByText(`Đích: ID ${xA.id}`).or(p.getByText(`ID ${xA.id}`)).first().waitFor({ timeout: 5000 });
+      await p.getByRole('option', { name: new RegExp(`ID ${xA.id}\\b`) }).click();
       warned = await p.getByText(new RegExp(`Bản ghi ID ${xA.id} trên máy này sẽ bị THAY bằng dữ liệu nhận`)).isVisible();
+      await p.getByTestId('lan-map-save').click();
+      await row.filter({ hasText: 'Cập nhật' }).waitFor({ timeout: 5000 });
     });
     c.check(warned, 'Không cảnh báo dữ liệu máy nhận sẽ bị thay');
     const after = await dkByName(a.api, X);
@@ -989,7 +1237,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
   ui({
     id: 'SYN-M-05', area: '70-sync', title: 'Mất mạng giữa lúc gửi dữ liệu nhiều phần', kind: 'error', priority: 'P1',
     steps: ['Máy A có > 100 bản ghi giải', 'Kết nối qua đường mạng giả (proxy) tới máy B → Gửi toàn bộ dữ liệu', 'Mạng đứt ngay sau phần đầu tiên (100 bản ghi)', 'Máy B xem danh sách phiên, xoá phiên dở dang'],
-    expected: 'A báo lỗi gửi, nút trở lại bình thường; B chỉ có 1 phiên mới (100 bản ghi) ở trạng thái chờ, KHÔNG tự áp dụng (số giải trên B không đổi); xoá được phiên dở dang',
+    expected: 'A hiện bảng "Mất kết nối" dừng ở lô 2, nút trở lại bình thường; B chỉ có 1 phiên mới (100 bản ghi) ở trạng thái chờ, KHÔNG tự áp dụng (số giải trên B không đổi); xoá được phiên dở dang',
   }, async (c, a) => {
     const p = a.page;
     const need = 105 - (await listDk(a.api)).length;
@@ -1008,7 +1256,11 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
       await connectTo(p, proxy.url.replace(/^http:\/\//, '').replace(/\/.*$/, ''));
       await toast(p, 'Kết nối thành công');
       await sendAll(p);
-      await toast(p, 'Lỗi khi đồng bộ toàn bộ', { timeout: 45000 });
+      // Figma S1d: bảng "Mất kết nối với …" (đã gửi 100/N, dừng ở lô 2)
+      const panel = p.getByTestId('lan-send-progress').filter({ hasText: 'Mất kết nối với' });
+      await panel.waitFor({ timeout: 45000 });
+      c.check(/dừng ở lô 2\//.test(await panel.innerText()), 'Không nêu lô đang dở: ' + (await panel.innerText()).replace(/\s+/g, ' '));
+      await panel.getByRole('button', { name: 'Đóng', exact: true }).click();
       await waitFor(async () => btn(p, 'Gửi toàn bộ dữ liệu').isEnabled(), { timeout: 5000, label: 'nút Gửi toàn bộ trở lại' });
       const fresh = (await sessionsOf(S.B.api)).filter((s) => !bSes.has(s.session_id));
       c.eq(fresh.length, 1, 'Số phiên mới trên B');
@@ -1055,7 +1307,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
   ui({
     ...ONL, id: 'ONL-UI-02', title: 'Giải trực tuyến: xem trước theo sân rồi nạp về máy', kind: 'happy', priority: 'P0',
     steps: ['Chọn Sân 1 → Xem trước', 'Nạp vN về máy', 'Xem trước lại', 'Về danh sách nội dung'],
-    expected: 'Xem trước chỉ có nội dung sân 1 (ĐK, "Thêm mới", số trận); không có Đơn luyện sân 2; nạp báo "Đã nạp gói vN"; mục "Đã nạp trên máy này" có giải (Sân 1), nhãn "Mới nhất"; xem trước lại: "Đã có bản này" và không cho nạp; danh sách nội dung có nội dung ĐK vừa nạp',
+    expected: 'Xem trước chỉ có nội dung sân 1 (ĐK, "Thêm mới", số trận); không có Đơn luyện sân 2; nạp hiện hộp "Đã nạp gói vN về máy"; mục "Đã nạp trên máy này" có giải (Sân 1), nhãn "Mới nhất"; xem trước lại: "Đã có bản này" và không cho nạp; danh sách nội dung có nội dung ĐK vừa nạp',
   }, async (c, a) => {
     if (!S.onl) return 'skip';
     const p = a.page;
@@ -1064,15 +1316,19 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     const sel = p.locator('select').filter({ has: p.locator('option', { hasText: 'Sân 2' }) }).first();
     await sel.selectOption('1');
     await btn(p, 'Xem trước', { exact: true }).click();
-    await p.getByText(`Xem trước: ${S.onl.ev.name} – v${S.onlVersion} · Sân 1`).waitFor({ timeout: 20000 });
+    await p.getByText(`Xem trước v${S.onlVersion} · Sân 1`).waitFor({ timeout: 20000 });
     const pvText = await p.locator('main').innerText();
     c.check(pvText.includes(S.onl.dk.name), 'Xem trước thiếu nội dung ĐK sân 1');
     c.check(!pvText.includes(S.onl.dol.name), 'Xem trước có nội dung sân 2');
     c.check(/Thêm mới/.test(pvText), 'Không ghi cách nạp "Thêm mới"');
     await clearToasts(p);
     await btn(p, /^Nạp v\d+ về máy/).click();
-    const msg = await toast(p, `Đã nạp gói v${S.onlVersion}`, { timeout: 30000 });
-    c.check(msg.includes(S.onl.ev.name), 'Thông báo nạp thiếu tên giải');
+    // Figma S6b: hộp tổng kết thay cho thông báo nổi
+    const dlg = p.locator('[role=dialog]').filter({ hasText: `Đã nạp gói v${S.onlVersion} về máy` });
+    // Gốc [role=dialog] của WsDialog rộng 0px (con là fixed) → Playwright coi là ẩn; chờ nút bên trong
+    await dlg.getByRole('button', { name: /Đóng/ }).waitFor({ timeout: 30000 });
+    c.check((await dlg.innerText()).includes(S.onl.ev.name), 'Hộp tổng kết thiếu tên giải');
+    await dlg.getByRole('button', { name: /Đóng/ }).click();
     await p.getByText('Đã nạp trên máy này').waitFor({ timeout: 15000 });
     const row = p.locator('tbody tr').filter({ hasText: S.onl.ev.name }).first();
     c.check((await row.innerText()).includes('Mới nhất'), 'Nhãn phiên bản không phải "Mới nhất"');
@@ -1080,7 +1336,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     await btn(p, 'Xem trước', { exact: true }).click();
     await p.getByText('Đã có bản này').first().waitFor({ timeout: 20000 });
     c.eq(await btn(p, /^Nạp v\d+ về máy/).isDisabled(), true, 'Vẫn cho nạp lại bản đã có');
-    await btn(p, 'Về danh sách nội dung').click();
+    await p.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('button', { name: 'Giải & nội dung' }).click();
     await p.locator('#cm-search').fill(S.onl.dk.name);
     await p.locator('tr').filter({ hasText: S.onl.dk.name }).first().waitFor({ timeout: 10000 });
     const dk = (await listDk(a.api)).find((x) => x.sheet_name.includes(S.onl.dk.name));
@@ -1101,7 +1357,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
   ui({
     ...ONL, id: 'ONL-UI-03', title: 'Giải trực tuyến: nhập gói từ file (USB) – xem trước rồi nạp', kind: 'happy', priority: 'P0',
     steps: ['Giải trực tuyến → Nhập gói từ file → chọn file .json (gói 2 nội dung)', 'Xem trước từ file → Nạp v3 về máy'],
-    expected: 'Xem trước ghi "Từ file: <tên file>", 2 nội dung "Thêm mới"; nạp báo "Đã nạp gói v3"; "Đã nạp trên máy này" có giải; trên máy có nội dung ĐK 4 VĐV (3 trận) và Đơn luyện 3 VĐV',
+    expected: 'Xem trước ghi "Từ file: <tên file>", 2 nội dung "Thêm mới"; nạp hiện hộp "Đã nạp gói v3 về máy"; "Đã nạp trên máy này" có giải; trên máy có nội dung ĐK 4 VĐV (3 trận) và Đơn luyện 3 VĐV',
   }, async (c, a) => {
     const p = a.page;
     const F = filePackage();
@@ -1115,7 +1371,10 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     c.eq((pvText.match(/Thêm mới/g) || []).length >= 2, true, 'Cách nạp không phải "Thêm mới"');
     await clearToasts(p);
     await btn(p, 'Nạp v3 về máy').click();
-    await toast(p, 'Đã nạp gói v3', { timeout: 30000 });
+    const dlg3 = p.locator('[role=dialog]').filter({ hasText: 'Đã nạp gói v3 về máy' });
+    // Gốc [role=dialog] của WsDialog rộng 0px (con là fixed) → Playwright coi là ẩn; chờ nút bên trong
+    await dlg3.getByRole('button', { name: /Đóng/ }).waitFor({ timeout: 30000 });
+    await dlg3.getByRole('button', { name: /Đóng/ }).click();
     await waitFor(async () => (await p.locator('main').innerText()).includes(F.event.name), { timeout: 10000, label: 'mục đã nạp có giải từ file' });
     const all = await listDk(a.api);
     const dk = all.find((x) => x.sheet_name === F.dk.sheetName);

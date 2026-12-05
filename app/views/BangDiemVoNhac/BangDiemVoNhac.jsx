@@ -382,6 +382,7 @@ export default function BangDiemVoNhac() {
 
     // Emit thông tin trận đấu mới
     emitSocketEvent("QUYEN_INFO", {
+      discipline: "VONHAC", // app giám định tự mở đúng bảng chấm
       match_id: matchDataRef.current.match_id,
       ten_giai_dau: matchDataRef.current.ten_giai_dau,
       ten_mon_thi: matchDataRef.current.ten_mon_thi,

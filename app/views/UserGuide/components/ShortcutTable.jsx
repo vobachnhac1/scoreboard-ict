@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { FilterChips, Kbd, Tabs, cx, ui } from "../../../components/ui";
+import { FilterChips, Kbd, cx, ui } from "../../../components/ui";
 import { KEYBOARD_MODES, SYSTEM_KEYS } from "../../BangDiemDoiKhang/keyboardConfig";
 
 /** Hiển thị phím theo kiểu người đọc được: " " → Space, "ctrl+z" → Ctrl+Z, ArrowLeft → ← … */
@@ -55,26 +55,48 @@ const useActionLabels = () => {
   };
 };
 
-const KeyGroup = ({ title, tone, rows }) => (
+/** Nhóm phím (Figma M14): tiêu đề có gạch dưới, mỗi dòng "việc · phím" */
+const KeyGroup = ({ title, rows }) => (
   <div className="min-w-0">
-    <div className={cx("mb-2 text-xs font-semibold uppercase tracking-wide", tone || ui.muted)}>{title}</div>
-    <ul className="flex flex-col divide-y divide-slate-100 rounded-lg border border-slate-200 dark:divide-slate-700/70 dark:border-slate-700">
+    <div className={cx("border-b border-ws-line pb-1 text-sm font-medium", ui.text)}>{title}</div>
+    <ul className="flex flex-col">
       {rows.map((r) => (
-        <li key={r.id} className="flex items-center gap-3 px-3 py-1.5 text-sm">
-          <span className="flex w-24 shrink-0 flex-wrap gap-1">
+        <li key={r.id} className="flex items-center justify-between gap-3 border-b border-ws-line py-1.5 text-sm last:border-b-0">
+          <span className={ui.text}>{r.action}</span>
+          <span className="flex shrink-0 flex-wrap justify-end gap-1">
             {r.keys.map((k) => (
               <Kbd key={k}>{k}</Kbd>
             ))}
           </span>
-          <span className={ui.text}>{r.action}</span>
         </li>
       ))}
     </ul>
   </div>
 );
 
+/** Nút chọn kiểu đoạn (Đối kháng | Quyền & Võ nhạc) */
+const Segmented = ({ items, value, onChange, label }) => (
+  <div role="tablist" aria-label={label} className="flex gap-1">
+    {items.map((it) => (
+      <button
+        key={it.key}
+        type="button"
+        role="tab"
+        aria-selected={value === it.key}
+        onClick={() => onChange(it.key)}
+        className={cx(
+          "h-8 rounded-lg px-3 text-sm transition-colors",
+          value === it.key ? "bg-ws-subtle font-medium text-ws-text" : "text-ws-muted hover:text-ws-text"
+        )}
+      >
+        {it.label}
+      </button>
+    ))}
+  </div>
+);
+
 /** Bảng phím tắt – lấy trực tiếp từ keyboardConfig (Đối kháng) và handler phím (Quyền / Võ nhạc) */
-export default function ShortcutTable() {
+export default function ShortcutTable({ Section }) {
   const { t } = useTranslation();
   const labels = useActionLabels();
   const [board, setBoard] = useState("doikhang");
@@ -109,41 +131,46 @@ export default function ShortcutTable() {
   ];
 
   return (
-    <div className="flex flex-col gap-4">
-      <Tabs
-        items={[
-          { key: "doikhang", label: t("ui.guide.board_doikhang", "Đối kháng") },
-          { key: "form", label: t("ui.guide.board_form", "Quyền & Võ nhạc") },
-        ]}
-        value={board}
-        onChange={setBoard}
-      />
-
+    <Section
+      id="guide-keys"
+      title={t("ui.guide.keys_title", "Phím tắt bảng điểm")}
+      actions={
+        <Segmented
+          label={t("ui.guide.keys_title", "Phím tắt bảng điểm")}
+          items={[
+            { key: "doikhang", label: t("ui.guide.board_doikhang", "Đối kháng") },
+            { key: "form", label: t("ui.guide.board_form", "Quyền & Võ nhạc") },
+          ]}
+          value={board}
+          onChange={setBoard}
+        />
+      }
+    >
       {board === "doikhang" ? (
         <>
-          <div className="flex flex-wrap items-center gap-3">
-            <span className={cx("text-sm", ui.muted)}>{t("ui.guide.keyboard_mode", "Chế độ bàn phím")}:</span>
+          <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <span className={cx("text-xs", ui.muted)}>{t("ui.guide.keyboard_mode", "Chế độ bàn phím")}:</span>
             <FilterChips
               items={Object.entries(KEYBOARD_MODES).map(([key, m]) => ({ key, label: m.label }))}
               value={mode}
               onChange={setMode}
             />
+            <span className={cx("text-xs", ui.muted)}>
+              {t("ui.guide.mode_hint_short", "Bấm F8 trong bảng điểm để đổi; chế độ mặc định lấy theo Cấu hình thi đấu.")}
+            </span>
           </div>
-          <p className={cx("text-sm", ui.muted)}>
-            {t("ui.guide.mode_hint", "Bấm F8 trong bảng điểm để đổi chế độ; chế độ đang dùng hiển thị trên dải đáy. Chế độ mặc định của trận lấy theo Cấu hình thi đấu.")}
-          </p>
-          <div className="grid gap-4 lg:grid-cols-2">
-            <KeyGroup title={t("ui.guide.group_system", "Hệ thống")} rows={systemRows} />
+          <div className="grid gap-x-5 gap-y-4 sm:grid-cols-2 2xl:grid-cols-4">
+            <KeyGroup title={t("ui.guide.group_red", "Giáp đỏ")} rows={red} />
+            <KeyGroup title={t("ui.guide.group_blue", "Giáp xanh")} rows={blue} />
             <KeyGroup title={t("ui.guide.group_common", "Điều khiển chung")} rows={common} />
-            <KeyGroup title={t("ui.guide.group_red", "Giáp đỏ")} tone="text-red-700 dark:text-red-300" rows={red} />
-            <KeyGroup title={t("ui.guide.group_blue", "Giáp xanh")} tone="text-blue-700 dark:text-blue-300" rows={blue} />
+            <KeyGroup title={t("ui.guide.group_system", "Hệ thống")} rows={systemRows} />
           </div>
         </>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid gap-x-5 gap-y-4 sm:grid-cols-2 2xl:grid-cols-4">
           <KeyGroup title={t("ui.guide.group_form", "Quyền & Võ nhạc")} rows={formRows} />
         </div>
       )}
-    </div>
+    </Section>
   );
 }

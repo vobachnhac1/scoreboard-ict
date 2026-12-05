@@ -3,39 +3,43 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowDownTrayIcon,
-  ArrowPathIcon,
-  ArrowUpTrayIcon,
-  CloudArrowUpIcon,
   PaperAirplaneIcon,
   TrashIcon,
 } from "@heroicons/react/24/outline";
 import { useDataSync } from "./hooks/useDataSync";
-import NetworkConnection from "./components/NetworkConnection";
 import RecordsView from "./components/RecordsView";
-import StagingSection from "./components/StagingSection";
 import DatabaseCleanupModal from "./components/DatabaseCleanupModal";
 import RecordDetailModal from "./components/RecordDetailModal";
 import CloudBackupSection from "./components/CloudBackupSection";
 import { useCloudBackup } from "./hooks/useCloudBackup";
-import { fmtBytes, fmtDateTime } from "../../../common/cloudApi";
-import ProcessingControlModal from "./components/ProcessingControlModal";
+import { cloudApi, fmtBytes, fmtDateTime } from "../../../common/cloudApi";
+import RestoreFileDialog from "./components/RestoreFileDialog";
+import RestoreProgress from "./components/RestoreProgress";
+import ConnectDialog from "./components/lan/ConnectDialog";
+import SendDialog from "./components/lan/SendDialog";
+import SendProgress from "./components/lan/SendProgress";
+import ReceivedPackages from "./components/lan/ReceivedPackages";
+import PackageReview from "./components/lan/PackageReview";
+import MappingDialog from "./components/lan/MappingDialog";
+import ApplyResultDialog from "./components/lan/ApplyResultDialog";
 import StagingDetailModal from "./components/StagingDetailModal";
 import PanelModal from "./components/PanelModal";
 import ConfirmModal from "../../../components/ConfirmModal";
+import { WebUploadDialog, LinkWebDialog } from "../CourtGroup/CourtResults";
 import { getTableLabel } from "./constants";
-import { Btn, Card, EmptyState, PageHeader, Pill, ProgressBar, Tabs, cx, ui } from "../../../components/ui";
+import { Btn, Card, EmptyState, PageHeader, Pill, Tabs, cx, ui } from "../../../components/ui";
 
 const API_BASE = "http://localhost:6789/api/sync";
 
 /** Thẻ trạng thái nhỏ ở đầu trang */
 const StatusCard = ({ id, title, status, detail, actions }) => (
-  <section aria-labelledby={id} className={cx(ui.card, "flex flex-col gap-2 p-4")}>
-    <h2 id={id} className={cx("text-sm font-semibold", ui.muted)}>
+  <section aria-labelledby={id} className={cx(ui.card, "flex flex-col px-5 pb-4 pt-5")}>
+    <h2 id={id} className={cx("text-lg font-semibold", ui.text)}>
       {title}
     </h2>
-    <div className={cx("text-base font-bold", ui.text)}>{status}</div>
-    {detail && <div className={cx("text-sm", ui.muted)}>{detail}</div>}
-    <div className="mt-1 flex flex-wrap gap-2">{actions}</div>
+    <div className={cx("mt-1.5 text-sm", ui.text)}>{status}</div>
+    {detail && <div className={cx("mt-1.5 text-sm", ui.muted)}>{detail}</div>}
+    <div className="mt-2.5 flex flex-wrap gap-2">{actions}</div>
   </section>
 );
 
@@ -44,7 +48,7 @@ const Dot = ({ tone }) => (
     aria-hidden="true"
     className={cx(
       "mr-1.5 inline-block h-2 w-2 rounded-full align-middle",
-      tone === "green" ? "bg-emerald-500" : tone === "red" ? "bg-red-500" : tone === "amber" ? "bg-amber-500" : "bg-slate-400"
+      tone === "green" ? "bg-status-success" : tone === "red" ? "bg-status-danger" : tone === "amber" ? "bg-status-warning" : "bg-ws-muted"
     )}
   />
 );
@@ -53,7 +57,7 @@ const DataSync = () => {
   const { t } = useTranslation();
   const {
     iplocalRef,
-    availableTables, selectedTables, metadata, syncing, syncProgress,
+    availableTables, selectedTables, metadata, syncing,
     incomingRequest, isRefreshing, loading,
     viewMode, selectedTableForRecords, tableRecords, selectedRecords,
     loadingRecords, tableColumns, setTableColumns, columnConfig, setColumnConfig,
@@ -85,14 +89,22 @@ const DataSync = () => {
     handleOpenSession, handleCloseReview, handleDeleteSession, handleApplyStaging,
     handleUpdateMapping,
     handleOpenCleanupModal, handleTableDeleteToggle, handleDeleteTables,
-    modalProps, showAlert, showConfirm, showError, showSuccess
+    connectError, setConnectError, scanError,
+    modalProps, showAlert, showConfirm, showDanger, showError, showSuccess,
+    sendJob, handleResumeSend, handleStopSend, handleDismissSend,
+    receivedNotice, setReceivedNotice, applyResult, setApplyResult,
   } = useDataSync();
 
   const navigate = useNavigate();
   // Sao lưu đám mây (qua máy chủ DigiSports) là mặc định. SFTP/Google Drive dùng chung tài khoản đã ẩn khỏi giao diện.
   const [activeTab, setActiveTab] = React.useState("cloud"); // cloud | local | receive
+  const [webDialog, setWebDialog] = React.useState(null); // Figma N10 · N13
   const [showConnectDialog, setShowConnectDialog] = React.useState(false);
+  const [showSendDialog, setShowSendDialog] = React.useState(false); // Figma S1b
   const [isExporting, setIsExporting] = React.useState(false);
+  // Figma S2a/S2b: khôi phục từ tệp – hộp xác nhận và màn tiến độ
+  const [restoreFile, setRestoreFile] = React.useState(null); // { file, loading, info, error, matchLive }
+  const [restoring, setRestoring] = React.useState(null); // { stage: safety|apply|restart }
   const restoreInputRef = React.useRef(null);
   const cloud = useCloudBackup();
   const cloudEnabled = cloud.status?.backupEnabled !== false;
@@ -119,23 +131,65 @@ const DataSync = () => {
     link.click();
   };
 
+  // Figma S2a: chọn tệp → máy chủ nội bộ đọc thử (chưa ghi gì) → hộp xác nhận có thông tin tệp
   const handleLocalRestore = async (e) => {
     const input = e.target;
     const file = input.files[0];
+    input.value = null;
     if (!file) return;
-    const confirm = await showConfirm(t("data_sync.confirm_reset_app", "CẢNH BÁO: Ghi đè dữ liệu & Reset ứng dụng?"));
-    if (!confirm) { input.value = null; return; }
+    setRestoreFile({ file, loading: true, info: null, error: null, matchLive: false });
+    const fd = new FormData();
+    fd.append("db_file", file);
+    const [inspect, ov] = await Promise.all([
+      fetch(`${API_BASE}/restore/inspect`, { method: "POST", body: fd })
+        .then((r) => r.json())
+        .catch((err) => ({ success: false, message: err.message })),
+      fetch("http://localhost:6789/api/overview")
+        .then((r) => r.json())
+        .catch(() => null),
+    ]);
+    setRestoreFile((cur) =>
+      cur && cur.file === file
+        ? {
+            ...cur,
+            loading: false,
+            info: inspect?.success ? inspect.data : null,
+            error: inspect?.success ? null : inspect?.message || t("ui.restore.invalid", "Tệp không hợp lệ"),
+            matchLive: !!ov?.data?.resume,
+          }
+        : cur
+    );
+  };
+
+  // Figma S2b: màn chờ 3 bước – bước lấy từ /api/cloud/status (backupStage) trong lúc máy chủ chạy
+  const confirmLocalRestore = async (backupFirst) => {
+    const file = restoreFile?.file;
+    if (!file) return;
+    setRestoreFile(null);
+    setRestoring({ stage: "safety", done: false });
+    if (backupFirst) handleLocalBackup();
+    const poll = setInterval(async () => {
+      const st = await cloudApi.status().catch(() => null);
+      if (st?.backupStage) setRestoring((r) => (r && !r.done ? { ...r, stage: st.backupStage } : r));
+    }, 400);
     const formData = new FormData();
     formData.append("db_file", file);
     try {
       const res = await fetch(`${API_BASE}/restore`, { method: "POST", body: formData });
       const data = await res.json();
-      if (data.success) showSuccess(data.message);
-      else showError(t("common.error", "Lỗi") + ": " + data.message);
+      clearInterval(poll);
+      if (data.success) {
+        // Máy chủ tự khởi động lại phần mềm sau ~2 giây
+        setRestoring({ stage: "restart", done: false });
+      } else {
+        setRestoring(null);
+        showError(t("common.error", "Lỗi") + ": " + data.message);
+      }
     } catch (err) {
+      clearInterval(poll);
+      setRestoring(null);
       showError(t("common.error", "Lỗi") + ": " + err.message);
     }
-    input.value = null;
   };
 
   // ----- Xuất file dữ liệu các bảng đã chọn (JSON) -----
@@ -181,6 +235,16 @@ const DataSync = () => {
 
   const waitingSessions = stagingSessions.filter((s) => s.pending_count == null || s.pending_count > 0);
   const targetName = manualServerInfo?.ip || "";
+  const targetLabel = manualServerInfo?.name || targetName;
+
+  // Figma S1e: thông báo nhận gói tự ẩn sau 8 giây
+  React.useEffect(() => {
+    if (!receivedNotice) return undefined;
+    const id = setTimeout(() => setReceivedNotice(null), 8000);
+    return () => clearTimeout(id);
+  }, [receivedNotice?.at]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const reviewing = activeTab === "receive" && stagingView === "review" && !!activeSession;
   const cloudQuota = cloud.quota || cloud.status?.quota;
   const cloudLastAt = cloud.latest?.createdAt || cloud.status?.lastBackupAt;
 
@@ -191,31 +255,56 @@ const DataSync = () => {
 
   return (
     <div className="flex flex-col gap-4">
+      {/* ===== Figma S1f: trang duyệt gói thay cho cả màn ===== */}
+      {reviewing && (
+        <PackageReview
+          t={t}
+          session={activeSession}
+          stagingData={stagingData}
+          mappings={stagingMappings}
+          localRecords={localRecords}
+          loading={loadingStaging}
+          applying={applyingStaging}
+          onBack={handleCloseReview}
+          onDelete={handleDeleteSession}
+          onApply={handleApplyStaging}
+          onEdit={setEditingMappingRecord}
+          onShowDetail={setStagingDetailRecord}
+        />
+      )}
+      {!reviewing && (<>
       <PageHeader
         className="!mb-0"
+        eyebrow={t("ui.nav.group_after", { defaultValue: "Sau giải" })}
         title={t("ui.sync.title", { defaultValue: "Đồng bộ & sao lưu" })}
-        subtitle={t("data_sync.description")}
         actions={
-          <Btn icon={ArrowPathIcon} onClick={handleRefreshAll} loading={isRefreshing || isScanning}>
-            {(isRefreshing || isScanning) ? t("data_sync.scanning") : t("data_sync.refresh_data")}
-          </Btn>
+          <>
+            {/* Figma N2 / N3: ghép máy theo nhóm sân thay cho gửi tay */}
+            <Btn variant="ghost" onClick={() => navigate("/management/court-group")}>
+              {t("ui.group.title_short", { defaultValue: "Nhóm sân" })}
+            </Btn>
+            <Btn variant="ghost" onClick={() => setWebDialog("web")}>{t("ui.web.title", { defaultValue: "Đưa kết quả lên web" })}</Btn>
+            <Btn onClick={handleRefreshAll} loading={isRefreshing || isScanning}>
+              {(isRefreshing || isScanning) ? t("data_sync.scanning") : t("ui.sync.refresh", { defaultValue: "Làm mới" })}
+            </Btn>
+          </>
         }
       />
 
-      {/* Phiên dữ liệu nhận đang chờ */}
-      {waitingSessions.length > 0 && !(activeTab === "receive") && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
-        >
-          <span className="min-w-[240px] flex-1 font-semibold">
-            {t("ui.sync.pending_banner", {
+      {webDialog === "web" ? <WebUploadDialog onClose={() => setWebDialog(null)} onLink={() => setWebDialog("link")} /> : null}
+      {webDialog === "link" ? <LinkWebDialog onClose={() => setWebDialog(null)} onLinked={() => setWebDialog("web")} /> : null}
+
+      {/* Figma S1e: gói dữ liệu nhận đang chờ duyệt */}
+      {waitingSessions.length > 0 && (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border-l-4 border-status-warning bg-amber-50 px-4 py-3 dark:bg-amber-950/30">
+          <span className={cx("min-w-[240px] flex-1 text-sm font-medium", ui.text)}>
+            {t("ui.lan.pending_banner", {
               count: waitingSessions.length,
-              defaultValue: "Có {{count}} phiên dữ liệu nhận đang chờ áp dụng",
+              defaultValue: "Có {{count}} gói dữ liệu nhận đang chờ duyệt. Dữ liệu trên máy này chưa thay đổi.",
             })}
           </span>
-          <Btn size="sm" variant="warning" onClick={openReceive}>
-            {t("ui.sync.review_apply", { defaultValue: "Xem & áp dụng" })}
+          <Btn size="sm" onClick={openReceive}>
+            {t("ui.lan.review", "Xem và duyệt")}
           </Btn>
         </div>
       )}
@@ -224,10 +313,14 @@ const DataSync = () => {
       <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-3">
         <StatusCard
           id="sync-card-lan"
-          title={t("ui.sync.lan_title", { defaultValue: "Kết nối mạng LAN" })}
+          title={t("ui.sync.lan_title", { defaultValue: "Mạng nội bộ" })}
           status={
             isManualConnected && manualServerInfo ? (
-              <><Dot tone="green" />{t("ui.sync.lan_connected", { name: targetName, defaultValue: "Đã nối với {{name}}" })}</>
+              <>
+                <Dot tone="green" />
+                {t("ui.sync.lan_connected", { name: targetName, defaultValue: "Đã nối với {{name}}" })}
+                {manualServerInfo.name ? <span className={ui.muted}> · {manualServerInfo.name}</span> : null}
+              </>
             ) : (
               <><Dot tone="slate" />{t("data_sync.not_connected")}</>
             )
@@ -243,10 +336,10 @@ const DataSync = () => {
           actions={
             isManualConnected ? (
               <>
-                <Btn size="sm" onClick={handleQuickSyncAll} loading={syncing}>
+                <Btn size="sm" onClick={() => setShowSendDialog(true)} loading={syncing}>
                   {syncing ? t("data_sync.processing") : t("ui.sync.quick_sync_all", { defaultValue: "Gửi toàn bộ dữ liệu" })}
                 </Btn>
-                <Btn size="sm" variant="danger-outline" onClick={handleManualDisconnect}>
+                <Btn size="sm" variant="ghost" onClick={handleManualDisconnect}>
                   {t("ui.sync.disconnect_short", { defaultValue: "Ngắt" })}
                 </Btn>
               </>
@@ -262,7 +355,7 @@ const DataSync = () => {
                 >
                   {isScanning ? t("data_sync.scanning") : t("data_sync.scan_network")}
                 </Btn>
-                <Btn size="sm" onClick={() => setShowConnectDialog(true)}>
+                <Btn size="sm" variant="ghost" onClick={() => setShowConnectDialog(true)}>
                   {t("ui.sync.connect_ellipsis", { defaultValue: "Kết nối…" })}
                 </Btn>
               </>
@@ -273,15 +366,15 @@ const DataSync = () => {
         <StatusCard
           id="sync-card-local"
           title={t("ui.sync.local_title", { defaultValue: "Sao lưu trên máy" })}
-          status={t("ui.sync.local_status", { defaultValue: "Tệp CSDL .sqlite" })}
+          status={<><Dot tone="slate" />{t("ui.sync.local_status_file", { defaultValue: "Tệp .sqlite" })}</>}
           detail={t("ui.sync.local_detail", { defaultValue: "Tải bản sao về máy hoặc khôi phục từ tệp có sẵn" })}
           actions={
             <>
-              <Btn size="sm" icon={ArrowDownTrayIcon} onClick={handleLocalBackup}>
+              <Btn size="sm" onClick={handleLocalBackup}>
                 {t("ui.sync.backup_now", { defaultValue: "Sao lưu ngay" })}
               </Btn>
-              <Btn size="sm" icon={ArrowUpTrayIcon} onClick={() => restoreInputRef.current?.click()}>
-                {t("ui.sync.restore_file", { defaultValue: "Khôi phục từ file…" })}
+              <Btn size="sm" variant="ghost" onClick={() => restoreInputRef.current?.click()}>
+                {t("ui.sync.restore_from_file", { defaultValue: "Khôi phục từ tệp" })}
               </Btn>
               <input
                 ref={restoreInputRef}
@@ -322,14 +415,13 @@ const DataSync = () => {
               <>
                 <Btn
                   size="sm"
-                  icon={CloudArrowUpIcon}
                   onClick={handleCloudBackupNow}
                   loading={cloud.busy === "backup"}
                   disabled={!cloud.status?.connected || !!cloud.busy}
                 >
                   {t("ui.cloud.backup_now", { defaultValue: "Sao lưu ngay" })}
                 </Btn>
-                <Btn size="sm" onClick={() => setActiveTab("cloud")}>
+                <Btn size="sm" variant="ghost" onClick={() => setActiveTab("cloud")}>
                   {t("ui.cloud.view_backups", { defaultValue: "Xem bản sao lưu" })}
                 </Btn>
               </>
@@ -346,7 +438,7 @@ const DataSync = () => {
             ? [{ key: "cloud", label: t("ui.cloud.title", { defaultValue: "Sao lưu đám mây" }), count: cloud.backups.length || null }]
             : []),
           { key: "local", label: t("ui.sync.tab_local", { defaultValue: "Dữ liệu trên máy này" }) },
-          { key: "receive", label: t("ui.sync.tab_receive", { defaultValue: "Dữ liệu nhận" }), count: stagingSessions.length },
+          { key: "receive", label: t("ui.sync.tab_receive", { defaultValue: "Dữ liệu nhận" }), count: waitingSessions.length },
         ]}
       />
 
@@ -493,31 +585,9 @@ const DataSync = () => {
         />
       )}
 
-      {/* ===== DỮ LIỆU NHẬN ===== */}
+      {/* ===== DỮ LIỆU NHẬN (Figma S1e) ===== */}
       {activeTab === "receive" && (
-        <StagingSection
-          stagingSessions={stagingSessions}
-          stagingView={stagingView}
-          activeSession={activeSession}
-          stagingData={stagingData}
-          stagingMappings={stagingMappings}
-          setStagingMappings={setStagingMappings}
-          stagingTableFilter={stagingTableFilter}
-          setStagingTableFilter={setStagingTableFilter}
-          localRecords={localRecords}
-          loadingStaging={loadingStaging}
-          applyingStaging={applyingStaging}
-          localIP={localIP}
-          stagingDetailRecord={stagingDetailRecord}
-          setStagingDetailRecord={setStagingDetailRecord}
-          loadStagingSessions={loadStagingSessions}
-          handleOpenSession={handleOpenSession}
-          handleCloseReview={handleCloseReview}
-          handleDeleteSession={handleDeleteSession}
-          handleApplyStaging={handleApplyStaging}
-          handleUpdateMapping={handleUpdateMapping}
-          setEditingMappingRecord={setEditingMappingRecord}
-        />
+        <ReceivedPackages t={t} sessions={waitingSessions} onOpen={handleOpenSession} onDelete={handleDeleteSession} />
       )}
 
       {/* ===== SAO LƯU ĐÁM MÂY ===== */}
@@ -526,6 +596,7 @@ const DataSync = () => {
           t={t}
           cloud={cloud}
           showConfirm={showConfirm}
+          showDanger={showDanger}
           showAlert={showAlert}
           showSuccess={showSuccess}
           showError={showError}
@@ -533,62 +604,71 @@ const DataSync = () => {
         />
       )}
 
-      {/* ===== TIẾN ĐỘ ĐỒNG BỘ ===== */}
-      {syncing && Object.keys(syncProgress).length > 0 && (
-        <div
-          role="status"
-          aria-live="polite"
-          className={cx(ui.card, "fixed bottom-6 right-6 z-[70] w-80 p-4 shadow-lg")}
-        >
-          <div className="mb-3 flex items-center gap-2">
-            <ArrowPathIcon className="h-4 w-4 animate-spin text-blue-600" aria-hidden="true" />
-            <h2 className={cx("text-sm font-semibold", ui.text)}>
-              {t("ui.sync.progress_title", { defaultValue: "Đang truyền dữ liệu" })}
-            </h2>
+      </>)}
+
+      {/* ===== Figma S1c/S1d: TIẾN ĐỘ GỬI ===== */}
+      <SendProgress t={t} job={sendJob} onStop={handleStopSend} onResume={handleResumeSend} onDismiss={handleDismissSend} />
+
+      {/* ===== Figma S1e: ĐÃ NHẬN GÓI ===== */}
+      {receivedNotice && !reviewing && (
+        <div role="status" aria-live="polite" data-testid="lan-received-toast" className="fixed right-6 top-20 z-[70] flex w-[340px] items-center gap-3 rounded-xl border border-ws-line border-l-4 border-l-ws-primary bg-ws-surface px-4 py-3 shadow-xl">
+          <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-ws-primary" />
+          <div className="min-w-0 flex-1">
+            <div className={cx("truncate text-sm font-medium", ui.text)}>
+              {t("ui.lan.received_from", { name: receivedNotice.source, defaultValue: "Đã nhận gói dữ liệu từ {{name}}" })}
+            </div>
+            <div className={cx("text-xs", ui.muted)}>
+              {t("ui.lan.received_count", { count: receivedNotice.count.toLocaleString("vi-VN"), defaultValue: "{{count}} bản ghi đang chờ duyệt" })}
+            </div>
           </div>
-          <div className="flex max-h-[300px] flex-col gap-3 overflow-y-auto pr-1">
-            {Object.entries(syncProgress).map(([table, progress]) => {
-              const label = getTableLabel(t, table, availableTables.find((tb) => tb.name === table)?.label);
-              return (
-                <div key={table} className="flex flex-col gap-1">
-                  <div className="flex items-baseline justify-between gap-2 text-xs">
-                    <span className={cx("truncate font-semibold", ui.text)}>{label}</span>
-                    <span className={cx("shrink-0 tabular-nums", ui.muted)}>
-                      {progress.current}/{progress.total} · {progress.percentage}%
-                    </span>
-                  </div>
-                  <ProgressBar value={progress.percentage} label={label} />
-                </div>
-              );
-            })}
-          </div>
+          <Btn size="sm" onClick={() => { setReceivedNotice(null); openReceive(); }}>
+            {t("ui.lan.view", "Xem")}
+          </Btn>
         </div>
       )}
 
-      {/* ===== KẾT NỐI TỚI MÁY KHÁC ===== */}
-      <PanelModal
+      {/* ===== Figma S1a: KẾT NỐI TỚI MÁY KHÁC ===== */}
+      <ConnectDialog
+        t={t}
         open={showConnectDialog && !isManualConnected}
         onClose={() => setShowConnectDialog(false)}
-        size="lg"
-        title={t("ui.sync.connect_title", { defaultValue: "Kết nối tới máy khác" })}
-        description={t("ui.sync.connect_desc", { defaultValue: "Hai máy cần cùng mạng LAN và đang mở phần mềm" })}
-        closeLabel={t("common.close")}
-      >
-        <NetworkConnection
-          localIP={localIP}
-          iplocalRef={iplocalRef}
-          manualServerIP={manualServerIP}
-          setManualServerIP={setManualServerIP}
-          isScanning={isScanning}
-          scannedServers={scannedServers}
-          scanDone={scanDone}
-          loading={loading}
-          handleManualConnect={handleManualConnect}
-          handleScanNetwork={handleScanNetwork}
-          handleConnectScanned={handleConnectScanned}
-          showAlert={showAlert}
-        />
-      </PanelModal>
+        localIP={localIP}
+        localCode={iplocalRef.current}
+        value={manualServerIP}
+        setValue={setManualServerIP}
+        error={connectError}
+        setError={setConnectError}
+        loading={loading}
+        onConnect={handleManualConnect}
+        scanning={isScanning}
+        servers={scannedServers}
+        scanDone={scanDone}
+        scanError={scanError}
+        onScan={handleScanNetwork}
+        onConnectServer={handleConnectScanned}
+        onCopied={() => showSuccess(t("data_sync.copied_connection_code"))}
+      />
+
+      {/* ===== Figma S1b: CHỌN DỮ LIỆU GỬI ===== */}
+      <SendDialog
+        t={t}
+        open={showSendDialog}
+        onClose={() => setShowSendDialog(false)}
+        target={targetLabel}
+        availableTables={availableTables}
+        metadata={metadata}
+        onSend={(tables) => {
+          setShowSendDialog(false);
+          handleQuickSyncAll(tables);
+        }}
+        onOpenLocal={() => {
+          setShowSendDialog(false);
+          setActiveTab("local");
+        }}
+      />
+
+      {/* ===== Figma S1h: KẾT QUẢ ÁP DỤNG ===== */}
+      <ApplyResultDialog t={t} result={applyResult} stagingData={stagingData} onClose={() => setApplyResult(null)} />
 
       {/* ===== CHI TIẾT BẢN GHI DỮ LIỆU NHẬN ===== */}
       <StagingDetailModal record={stagingDetailRecord} onClose={() => setStagingDetailRecord(null)} />
@@ -642,6 +722,14 @@ const DataSync = () => {
         show={showRecordDetail}
         record={detailRecord}
         onClose={handleCloseRecordDetail}
+        onDelete={
+          selectedTableForRecords
+            ? async (rec) => {
+                handleCloseRecordDetail();
+                await handleDeleteRecord(selectedTableForRecords, rec.id);
+              }
+            : undefined
+        }
       />
 
       {/* ===== DỌN DẸP CSDL ===== */}
@@ -656,19 +744,38 @@ const DataSync = () => {
       />
 
       {/* ===== XỬ LÝ ÁNH XẠ BẢN GHI NHẬN ===== */}
-      <ProcessingControlModal
-        show={!!editingMappingRecord}
+      {/* Figma S1g: CÁCH XỬ LÝ TỪNG MỤC */}
+      <MappingDialog
+        t={t}
         staging={editingMappingRecord}
         mapping={editingMappingRecord ? stagingMappings[editingMappingRecord.id] : null}
         localList={editingMappingRecord ? localRecords[editingMappingRecord.table_name] || [] : []}
-        handleUpdateMapping={handleUpdateMapping}
-        tableName={editingMappingRecord?.table_name}
-        t_name={editingMappingRecord ? (editingMappingRecord.table_name === 'competition_dk' ? t("data_sync.total_list") : editingMappingRecord.table_name === 'competition_match' ? t("data_sync.combat") : editingMappingRecord.table_name === 'competition_match_team' ? t("data_sync.quyen") : editingMappingRecord.table_name) : ""}
+        onSave={(action, id) => {
+          handleUpdateMapping(editingMappingRecord.id, action, id);
+          setEditingMappingRecord(null);
+        }}
         onClose={() => setEditingMappingRecord(null)}
       />
 
       {/* ===== XÁC NHẬN / THÔNG BÁO ===== */}
       <ConfirmModal {...modalProps} />
+      <RestoreFileDialog t={t} state={restoreFile} onCancel={() => setRestoreFile(null)} onConfirm={confirmLocalRestore} />
+      {restoring && (
+        <div data-testid="restore-restarting">
+          <RestoreProgress
+            t={t}
+            overlay
+            title={t("ui.restore.overlay_title", "Đang khôi phục dữ liệu")}
+            description={t("ui.restore.overlay_desc", "Không tắt máy hoặc đóng cửa sổ. Thường mất dưới một phút.")}
+            steps={[
+              { key: "safety", label: t("ui.restore.step_safety", "Sao lưu dữ liệu hiện tại") },
+              { key: "apply", label: t("ui.restore.step_apply_file", "Ghi dữ liệu từ tệp") },
+              { key: "restart", label: t("ui.restore.step_restart", "Khởi động lại phần mềm") },
+            ]}
+            current={restoring.stage}
+          />
+        </div>
+      )}
     </div>
   );
 };

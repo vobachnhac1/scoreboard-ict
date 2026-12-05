@@ -1,58 +1,46 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import Modal from "../../../../../components/Modal";
-import { Btn, Field, cx, ui } from "../../../../../components/ui";
+import { Btn, Checkbox, Field, Kbd, WsDialog, cx, ui } from "../../../../../components/ui";
 
 const SEATS = [1, 2, 3, 4, 5, 6, 7];
 
-const CheckTile = ({ id, checked, onChange, title, description }) => (
-  <label
-    htmlFor={id}
-    className={cx(
-      "flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 transition-colors",
-      checked
-        ? "border-blue-300 bg-blue-50 dark:border-blue-700 dark:bg-blue-950/40"
-        : "border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700/50"
-    )}
-  >
-    <input
-      id={id}
-      type="checkbox"
-      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-      checked={!!checked}
-      onChange={(e) => onChange(e.target.checked)}
-    />
-    <span className="flex flex-col">
-      <span className={cx("text-sm font-semibold", ui.text)}>{title}</span>
-      {description && <span className={cx("text-xs", ui.muted)}>{description}</span>}
-    </span>
-  </label>
-);
-
-/** Modal thêm / sửa trọng tài – giữ đủ các trường cũ */
+/** Hộp thoại thêm / sửa trọng tài (Figma M3b) – giữ đủ các trường cũ */
 export default function RefereeFormModal({ isOpen, onClose, mode, value, onChange, onSubmit }) {
   const { t } = useTranslation();
   const set = (patch) => onChange({ ...value, ...patch });
+  const isAdd = mode === "add";
 
   return (
-    <Modal
-      isOpen={isOpen}
+    <WsDialog
+      open={isOpen}
       onClose={onClose}
-      title={mode === "add" ? t("competition_management.modal_add_referee") : t("competition_management.modal_edit_referee")}
-      size="large"
+      title={isAdd ? t("ui.referee.add_title", "Thêm trọng tài") : t("ui.referee.edit_title", "Sửa trọng tài")}
+      description={t("ui.referee.form_desc", "Họ tên bắt buộc. Vai trò có thể đổi sau trong danh sách.")}
+      footer={
+        <>
+          <Btn onClick={onClose}>
+            {t("ui.common.cancel", "Huỷ")} <Kbd>Esc</Kbd>
+          </Btn>
+          <Btn type="submit" form="referee-form" variant="primary">
+            {isAdd ? t("ui.referee.add_submit", "Thêm trọng tài") : t("competition_management.button_save")}
+            <Kbd className="border-ws-on-primary text-ws-on-primary">Enter</Kbd>
+          </Btn>
+        </>
+      }
     >
-      <form onSubmit={onSubmit} className="flex flex-col gap-5">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <Field label={t("competition_management.referee_name")} htmlFor="ref-full-name" required className="md:col-span-2">
-            <input
-              id="ref-full-name"
-              type="text"
-              required
-              className={ui.input}
-              value={value.full_name || ""}
-              onChange={(e) => set({ full_name: e.target.value })}
-            />
-          </Field>
+      <form id="referee-form" onSubmit={onSubmit} className="flex flex-col gap-4">
+        <Field label={t("ui.referee.full_name", "Họ và tên")} htmlFor="ref-full-name" required>
+          <input
+            id="ref-full-name"
+            type="text"
+            required
+            autoFocus
+            className={ui.input}
+            value={value.full_name || ""}
+            onChange={(e) => set({ full_name: e.target.value })}
+          />
+        </Field>
+        <div className="grid grid-cols-[1fr_140px] gap-4">
           <Field label={t("competition_management.unit")} htmlFor="ref-unit">
             <input id="ref-unit" type="text" className={ui.input} value={value.unit || ""} onChange={(e) => set({ unit: e.target.value })} />
           </Field>
@@ -67,54 +55,40 @@ export default function RefereeFormModal({ isOpen, onClose, mode, value, onChang
           </Field>
         </div>
 
-        <fieldset className="flex flex-col gap-2 border-t border-slate-200 pt-4 dark:border-slate-700">
-          <legend className="sr-only">{t("competition_management.referee_group")}</legend>
-          <span className="text-sm font-semibold text-slate-700 dark:text-slate-300" aria-hidden="true">
-            {t("competition_management.referee_group")}
-          </span>
-          <div className="flex flex-wrap gap-2">
+        <fieldset className="flex flex-col gap-3">
+          <legend className="mb-3 text-sm font-medium text-ws-text">{t("ui.referee.seats", "Vị trí giám định có thể làm")}</legend>
+          <div className="flex flex-wrap gap-x-4 gap-y-2">
             {SEATS.map((num) => (
-              <CheckTile
+              <Checkbox
                 key={num}
                 id={`ref-seat-${num}`}
                 checked={value[`r${num}`]}
                 onChange={(checked) => set({ [`r${num}`]: checked })}
-                title={t("ui.competition.seat_n", "Vị trí giám định {{n}}", { n: num })}
+                label={`${t("ui.competition.seat_short", "GĐ")}${num}`}
+                aria-label={t("ui.competition.seat_n", "Vị trí giám định {{n}}", { n: num })}
               />
             ))}
           </div>
         </fieldset>
 
-        <fieldset className="flex flex-col gap-2">
-          <legend className="sr-only">{t("competition_management.special_referee_permissions")}</legend>
-          <span className="text-sm font-semibold text-slate-700 dark:text-slate-300" aria-hidden="true">
-            {t("competition_management.special_referee_permissions")}
-          </span>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <CheckTile
+        <fieldset className="flex flex-col gap-3">
+          <legend className="mb-3 text-sm font-medium text-ws-text">{t("ui.referee.roles", "Vai trò điều hành")}</legend>
+          <div className="flex flex-wrap gap-x-6 gap-y-2">
+            <Checkbox
               id="ref-machine"
               checked={value.is_ref_machine}
               onChange={(checked) => set({ is_ref_machine: checked })}
-              title={t("competition_management.machine_referee_label")}
-              description={t("competition_management.machine_referee_desc")}
+              label={t("ui.referee.machine", "Trọng tài máy · điều khiển bảng điểm")}
             />
-            <CheckTile
+            <Checkbox
               id="ref-court"
               checked={value.is_ref_court}
               onChange={(checked) => set({ is_ref_court: checked })}
-              title={t("competition_management.court_referee_label")}
-              description={t("competition_management.court_referee_desc")}
+              label={t("ui.referee.court", "Trọng tài sân · điều hành trận")}
             />
           </div>
         </fieldset>
-
-        <div className="flex justify-end gap-2 border-t border-slate-200 pt-4 dark:border-slate-700">
-          <Btn onClick={onClose}>{t("competition_management.cancel")}</Btn>
-          <Btn type="submit" variant="primary">
-            {mode === "add" ? t("competition_management.button_add") : t("competition_management.button_save")}
-          </Btn>
-        </div>
       </form>
-    </Modal>
+    </WsDialog>
   );
 }

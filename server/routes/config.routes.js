@@ -228,6 +228,7 @@ router.post('/upload/background', LogoController.backgroundUploadMiddleware, Log
 
 // Client
 router.post('/client/check-active', ClientController.clientCheckActive);
+router.post('/client/join-by-code', ClientController.clientJoinByCode);
 router.post('/client/register-referrer', ClientController.clientRegisterReferrer);
 router.post('/client/get-config-system', ClientController.getInformationSystem);
 

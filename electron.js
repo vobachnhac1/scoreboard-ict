@@ -1,4 +1,10 @@
 const { app, globalShortcut, BrowserWindow, ipcMain, dialog, Menu, shell } = require('electron');
+
+// Figma M19: trạng thái việc đang dở do bảng điểm báo lên
+let closeGuard = null;
+let allowQuit = false;
+ipcMain.on('app:close-guard', (_e, info) => { closeGuard = info && info.active ? info : null; });
+app.on('before-quit', () => { allowQuit = true; });
 // const { default: installExtension, REACT_DEVELOPER_TOOLS } = require('electron-devtools-assembler');
 const { fork } = require('child_process');
 const { autoUpdater } = require('electron-updater');
@@ -37,6 +43,57 @@ if (!gotTheLock) {
   // Configure auto-updater
   autoUpdater.autoDownload = false; // Không tự động download, để user quyết định
   autoUpdater.autoInstallOnAppQuit = true; // Tự động install khi quit app
+
+  // ===== Figma S4: trạng thái cập nhật (một nguồn duy nhất, đẩy về renderer qua 'update:state') =====
+  const UPDATE_RECHECK_MS = 6 * 60 * 60 * 1000; // kiểm tra lại mỗi 6 giờ
+  let updateCancelToken = null;
+  const skipFile = () => path.join(app.getPath('userData'), 'update-skip.json');
+  const readSkippedVersion = () => {
+    try {
+      return JSON.parse(fs.readFileSync(skipFile(), 'utf8')).version || null;
+    } catch (e) {
+      return null;
+    }
+  };
+  const writeSkippedVersion = (version) => {
+    try {
+      fs.writeFileSync(skipFile(), JSON.stringify({ version, at: new Date().toISOString() }));
+    } catch (e) {
+      log.warn('Không ghi được update-skip.json:', e.message);
+    }
+  };
+  let updateState = {
+    status: 'idle', // idle | checking | latest | available | downloading | downloaded | error
+    currentVersion: app.getVersion(),
+    version: null,
+    releaseDate: null,
+    size: null,
+    releaseNotes: null,
+    percent: 0,
+    transferred: 0,
+    total: 0,
+    bytesPerSecond: 0,
+    error: null,
+    checkedAt: null,
+    skippedVersion: readSkippedVersion(),
+    installOnQuit: false,
+  };
+  function setUpdateState(patch) {
+    updateState = { ...updateState, ...patch };
+    try {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('update:state', updateState);
+    } catch (e) {
+      /* cửa sổ đã đóng */
+    }
+  }
+  const runUpdateCheck = () => {
+    if (updateState.status === 'downloading') return;
+    setUpdateState({ status: 'checking', error: null });
+    autoUpdater.checkForUpdates().catch((error) => {
+      log.error('Check for updates error:', error);
+      setUpdateState({ status: 'error', error: { code: error.code || 'ERR_UPDATE', message: error.message }, checkedAt: new Date().toISOString() });
+    });
+  };
 
   // Set userData path cho server code TRƯỚC KHI require app.js
   // Đảm bảo app.getPath('userData') luôn hoạt động
@@ -92,10 +149,13 @@ if (!gotTheLock) {
   ipcMain.handle('check-for-updates', async () => {
     try {
       log.info('Manual check for updates triggered');
+      if (updateState.status === 'downloading') return { busy: true };
+      setUpdateState({ status: 'checking', error: null });
       const result = await autoUpdater.checkForUpdates();
-      return result;
+      return { success: true, version: result?.updateInfo?.version || null };
     } catch (error) {
       log.error('Check for updates error:', error);
+      setUpdateState({ status: 'error', error: { code: error.code || 'ERR_UPDATE', message: error.message }, checkedAt: new Date().toISOString() });
       return { error: error.message };
     }
   });
@@ -103,12 +163,40 @@ if (!gotTheLock) {
   ipcMain.handle('download-update', async () => {
     try {
       log.info('Download update triggered');
-      await autoUpdater.downloadUpdate();
+      const { CancellationToken } = require('electron-updater');
+      updateCancelToken = new CancellationToken();
+      setUpdateState({ status: 'downloading', percent: 0, transferred: 0, total: updateState.size || 0, bytesPerSecond: 0, error: null });
+      await autoUpdater.downloadUpdate(updateCancelToken);
       return { success: true };
     } catch (error) {
+      if (updateCancelToken && updateCancelToken.cancelled) {
+        // Figma S4b "Huỷ tải": quay về trạng thái "Có bản mới"
+        setUpdateState({ status: 'available', percent: 0, error: null });
+        return { cancelled: true };
+      }
       log.error('Download update error:', error);
       return { error: error.message };
+    } finally {
+      updateCancelToken = null;
     }
+  });
+
+  // Figma S4: trạng thái cập nhật dùng chung cho toàn app (toast, chấm chuông, màn Cập nhật)
+  ipcMain.handle('update:get-state', () => updateState);
+  ipcMain.handle('update:cancel-download', () => {
+    if (updateCancelToken) updateCancelToken.cancel();
+    return { success: true };
+  });
+  ipcMain.handle('update:skip-version', (event, version) => {
+    writeSkippedVersion(version || updateState.version || null);
+    setUpdateState({ skippedVersion: readSkippedVersion() });
+    return { success: true };
+  });
+  // "Cài khi tắt phần mềm": autoInstallOnAppQuit đã bật – chỉ ghi nhận lựa chọn để màn hình hiển thị
+  ipcMain.handle('update:install-on-quit', () => {
+    autoUpdater.autoInstallOnAppQuit = true;
+    setUpdateState({ installOnQuit: true });
+    return { success: true };
   });
 
   ipcMain.handle('quit-and-install', () => {
@@ -273,68 +361,204 @@ if (!gotTheLock) {
 
   // Setup Auto-Updater
   function setupAutoUpdater() {
-    // Check for updates when app starts (after 3 seconds)
+    // Figma S4a: kiểm tra 3 giây sau khi mở và mỗi 6 giờ
     setTimeout(() => {
       log.info('Checking for updates...');
-      autoUpdater.checkForUpdates();
+      runUpdateCheck();
     }, 3000);
+    setInterval(runUpdateCheck, UPDATE_RECHECK_MS);
 
-    // Event: Update available
+    autoUpdater.on('checking-for-update', () => setUpdateState({ status: 'checking', error: null }));
+
     autoUpdater.on('update-available', (info) => {
       log.info('Update available:', info);
+      const size = (info.files || []).reduce((n, f) => n + (Number(f.size) || 0), 0) || null;
+      setUpdateState({
+        status: updateState.status === 'downloaded' && updateState.version === info.version ? 'downloaded' : 'available',
+        version: info.version,
+        releaseDate: info.releaseDate || null,
+        releaseNotes: info.releaseNotes || null,
+        size,
+        checkedAt: new Date().toISOString(),
+        error: null,
+      });
+      // Giữ sự kiện cũ cho tương thích
       if (mainWindow) {
         mainWindow.webContents.send('update-available', {
           version: info.version,
           releaseDate: info.releaseDate,
           releaseNotes: info.releaseNotes,
-          files: info.files.map(f => ({
-            url: f.url,
-            size: (f.size / 1024 / 1024).toFixed(2) + ' MB'
-          }))
+          files: (info.files || []).map((f) => ({ url: f.url, size: (f.size / 1024 / 1024).toFixed(2) + ' MB' })),
         });
       }
     });
 
-    // Event: Update not available
     autoUpdater.on('update-not-available', (info) => {
       log.info('Update not available:', info);
-      if (mainWindow) {
-        mainWindow.webContents.send('update-not-available', info);
-      }
+      setUpdateState({ status: 'latest', checkedAt: new Date().toISOString(), error: null });
+      if (mainWindow) mainWindow.webContents.send('update-not-available', info);
     });
 
-    // Event: Download progress
-    autoUpdater.on('download-progress', (progressObj) => {
-      log.info('Download progress:', progressObj.percent);
-      if (mainWindow) {
-        mainWindow.webContents.send('download-progress', {
-          percent: Math.round(progressObj.percent),
-          transferred: (progressObj.transferred / 1024 / 1024).toFixed(2),
-          total: (progressObj.total / 1024 / 1024).toFixed(2),
-          bytesPerSecond: (progressObj.bytesPerSecond / 1024).toFixed(2)
-        });
-      }
+    autoUpdater.on('download-progress', (p) => {
+      setUpdateState({
+        status: 'downloading',
+        percent: Math.round(p.percent || 0),
+        transferred: p.transferred || 0,
+        total: p.total || updateState.size || 0,
+        bytesPerSecond: p.bytesPerSecond || 0,
+      });
     });
 
-    // Event: Update downloaded
     autoUpdater.on('update-downloaded', (info) => {
       log.info('Update downloaded:', info);
-      if (mainWindow) {
-        mainWindow.webContents.send('update-downloaded', info);
-      }
+      setUpdateState({ status: 'downloaded', version: info.version || updateState.version, percent: 100, error: null });
+      if (mainWindow) mainWindow.webContents.send('update-downloaded', info);
     });
 
-    // Event: Error
     autoUpdater.on('error', (error) => {
       log.error('Update error:', error);
-      if (mainWindow) {
-        mainWindow.webContents.send('update-error', {
-          message: error.message,
-          stack: error.stack
-        });
-      }
+      if (updateCancelToken && updateCancelToken.cancelled) return;
+      setUpdateState({ status: 'error', error: { code: error.code || 'ERR_UPDATE', message: error.message }, checkedAt: new Date().toISOString() });
     });
   }
+
+  // ===== Figma M17/M18: màn khởi động / không khởi động được =====
+  const APP_URL = 'http://localhost:6789/';
+  const STARTUP_TIMEOUT_MS = 20000;
+  let bootTimer = null;
+  let bootFailedAt = null;
+  const escapeHtml = (v) => String(v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const brandImg = (() => {
+    const read = (f) => {
+      try { return 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, 'app/assets/brand', f)).toString('base64'); } catch (e) { return ''; }
+    };
+    return { mark: read('digisports-mark.png'), word: read('digisports-wordmark-mask.png') };
+  })();
+  const logoHtml = (h) => `<div class="logo" style="height:${h}px"><img src="${brandImg.mark}" alt="" style="height:${h}px;width:${h}px">`
+    + `<span class="word" role="img" aria-label="DigiSports" style="height:${Math.round(h * 0.7)}px;width:${Math.round(h * 3.4)}px;-webkit-mask-image:url(${brandImg.word})"></span></div>`;
+  const STARTUP_CSS = `
+    :root{--bg:#f7f9fc;--surface:#fff;--line:#e3e8f0;--text:#0b1b3f;--muted:#5b6b88;--subtle:#eef2f7;--primary:#1d4ed8;--ok:#16a34a;color-scheme:light}
+    @media (prefers-color-scheme:dark){:root{--bg:#0b1324;--surface:#111b2e;--line:#22304a;--text:#e6ecf7;--muted:#93a1bb;--subtle:#1a2640;--primary:#3b82f6;--ok:#22c55e;color-scheme:dark}}
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--text);font-family:'Be Vietnam Pro',system-ui,sans-serif}
+    .logo{display:flex;align-items:center;gap:8px}.word{display:block;background:var(--text);-webkit-mask-size:100% 100%;-webkit-mask-repeat:no-repeat}
+    .boot{display:flex;flex-direction:column;align-items:center;gap:24px}
+    .steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;font-size:13px}
+    .steps li{display:flex;align-items:center;gap:10px;color:var(--muted)}
+    .steps .n{width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;background:var(--subtle);color:var(--muted)}
+    .steps li.active{color:var(--text)}.steps li.active .n{background:var(--primary);color:#fff}
+    .steps li.done{color:var(--text)}.steps li.done .n{background:var(--ok);color:#fff}
+    .ver{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--muted)}
+    .card{width:566px;max-width:calc(100vw - 32px);background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:36px 30px 28px}
+    h1{font-size:22px;font-weight:600;margin:24px 0 12px}.lead{font-size:15px;line-height:1.5;margin:0 0 14px}
+    ol.todo{list-style:none;margin:0 0 14px;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted)}
+    ol.todo li{display:flex;align-items:center;gap:10px}ol.todo .n{width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;background:var(--subtle)}
+    pre{margin:0 0 14px;background:var(--subtle);border-radius:8px;padding:9px 12px;font-family:ui-monospace,Menlo,monospace;font-size:12px;white-space:pre-wrap;word-break:break-all}
+    .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+    button{height:34px;padding:0 13px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--text);font:500 13px inherit;font-family:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+    button.primary{background:var(--primary);border-color:var(--primary);color:#fff}button:focus{outline:none}button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}button.ghost{border-color:transparent;background:transparent}
+    kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid currentColor;border-radius:4px;padding:0 5px;line-height:16px}
+    .note{margin:14px 0 0;font-size:11px;color:var(--muted);line-height:1.5}`;
+  const STEP_LABELS = ['Khởi động máy chủ nội bộ', 'Mở dữ liệu giải', 'Kiểm tra bản quyền'];
+  const startupPage = ({ failed = false, cause = null, detail = '' } = {}) => {
+    let body;
+    if (failed) {
+      const portBusy = cause && cause.code === 'EADDRINUSE';
+      body = `<main class="card" data-startup="failed" role="alert">${logoHtml(30)}
+        <h1>DigiSports chưa khởi động được</h1>
+        <p class="lead">${portBusy
+          ? 'Cổng 6789 đang bị một chương trình khác dùng. Thường là một cửa sổ DigiSports cũ chưa tắt hẳn.'
+          : 'Máy chủ nội bộ chưa chạy được sau 20 giây. Có thể cổng 6789 đang bị chương trình khác dùng, hoặc file dữ liệu giải bị hỏng.'}</p>
+        <ol class="todo">
+          <li><span class="n">1</span>Tắt mọi cửa sổ DigiSports đang mở (kể cả ở khay hệ thống)</li>
+          <li><span class="n">2</span>Bấm Thử lại</li>
+          <li><span class="n">3</span>Vẫn lỗi: khởi động lại máy tính</li>
+        </ol>
+        <pre>${escapeHtml(detail)}</pre>
+        <div class="row">
+          <button class="primary" autofocus onclick="window.electron && window.electron.startupRetry()">Thử lại <kbd aria-hidden="true">Enter</kbd></button>
+          <button onclick="window.electron && window.electron.startupOpenLogs()">Mở thư mục nhật ký</button>
+          <button class="ghost" id="copy" onclick="window.electron && window.electron.startupCopyInfo();this.textContent='Đã sao chép'">Sao chép thông tin lỗi</button>
+        </div>
+        ${portBusy ? '' : '<p class="note">Nếu file dữ liệu bị hỏng: mở được phần mềm thì vào Đồng bộ &amp; sao lưu › Khôi phục từ tệp để dùng bản sao lưu gần nhất.</p>'}
+      </main>
+      <script>document.addEventListener('keydown',function(e){if(e.key==='Enter'&&document.activeElement.tagName!=='BUTTON'){window.electron&&window.electron.startupRetry();}});</script>`;
+    } else {
+      body = `<main class="boot" data-startup="loading" aria-live="polite">${logoHtml(42)}
+        <ol class="steps">${STEP_LABELS.map((l, i) => `<li id="s${i + 1}" class="${i === 0 ? 'active' : ''}"><span class="n">${i + 1}</span>${l}</li>`).join('')}</ol>
+        <div class="ver">Phiên bản ${escapeHtml(app.getVersion())}</div>
+      </main>
+      <script>window.__setStep=function(n){for(var i=1;i<=3;i++){var el=document.getElementById('s'+i);if(!el)continue;el.className=i<n?'done':i===n?'active':'';el.querySelector('.n').textContent=i<n?'✓':String(i);}};</script>`;
+    }
+    const html = `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>DigiSports</title><style>${STARTUP_CSS}</style></head><body>${body}</body></html>`;
+    return 'data:text/html;charset=utf-8,' + encodeURIComponent(html);
+  };
+  let lastStartupError = '';
+  const httpOk = (u) => new Promise((resolve) => {
+    const http = require('http');
+    const req = http.get(u, { timeout: 1500 }, (res) => { res.resume(); resolve(res.statusCode < 500); });
+    req.on('error', (e) => { lastStartupError = e.code || e.message; resolve(false); });
+    req.on('timeout', () => { lastStartupError = 'timeout'; req.destroy(); resolve(false); });
+  });
+  const serverReady = () => httpOk(APP_URL);
+  const startupDetail = () => {
+    const c = global.__dsServerStartError;
+    const head = c ? `${c.code}: 127.0.0.1:${c.port || 6789}` : `Cổng 6789: ${lastStartupError || 'không phản hồi'}`;
+    const at = (bootFailedAt || new Date()).toLocaleTimeString('vi-VN', { hour12: false });
+    return `${head} · ${at} · bản ${app.getVersion()}`;
+  };
+  const setStep = (n) => mainWindow && !mainWindow.isDestroyed()
+    && mainWindow.webContents.executeJavaScript(`window.__setStep && window.__setStep(${n})`).catch(() => {});
+  const showStartupFailed = () => {
+    bootFailedAt = new Date();
+    log.error('Startup failed: ' + (global.__dsServerStartError ? global.__dsServerStartError.message : lastStartupError));
+    mainWindow.loadURL(startupPage({ failed: true, cause: global.__dsServerStartError, detail: startupDetail() }));
+  };
+  function bootMainWindow() {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    clearTimeout(bootTimer);
+    const started = Date.now();
+    const timedOut = () => Date.now() - started > STARTUP_TIMEOUT_MS;
+    mainWindow.loadURL(startupPage());
+    const next = (fn) => { bootTimer = setTimeout(fn, 400); };
+    // Bước 1: máy chủ nội bộ trả lời (cổng bận → báo lỗi ngay)
+    const step1 = async () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (global.__dsServerStartError && global.__dsServerStartError.code === 'EADDRINUSE') return showStartupFailed();
+      if (await serverReady()) { setStep(2); return next(step2); }
+      if (timedOut()) return showStartupFailed();
+      next(step1);
+    };
+    // Bước 2: mở dữ liệu giải (API đọc CSDL trả lời)
+    const step2 = async () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (await httpOk(APP_URL + 'api/overview')) { setStep(3); return next(step3); }
+      if (timedOut()) return showStartupFailed();
+      next(step2);
+    };
+    // Bước 3: kiểm tra bản quyền (không chặn: lỗi bản quyền đã có màn License xử lý)
+    const step3 = async () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      await httpOk(APP_URL + 'api/license/status');
+      setStep(4);
+      mainWindow.loadURL(APP_URL);
+    };
+    step1();
+  }
+  ipcMain.on('startup:retry', () => {
+    if (global.__dsServerStartError) {
+      global.__dsServerStartError = null;
+      try { global.__dsServerListen && global.__dsServerListen(); } catch (e) { log.error(e); }
+    }
+    bootMainWindow();
+  });
+  ipcMain.on('startup:open-logs', () => {
+    try { shell.openPath(path.dirname(log.transports.file.getFile().path)); } catch (e) { log.error(e); }
+  });
+  ipcMain.on('startup:copy-info', () => {
+    const { clipboard } = require('electron');
+    const c = global.__dsServerStartError;
+    clipboard.writeText(`DigiSports ${app.getVersion()} · ${process.platform} ${process.arch}\nLỗi khởi động: ${c ? `${c.code} ${c.message}` : lastStartupError || 'không phản hồi'}\nThời điểm: ${(bootFailedAt || new Date()).toISOString()}`);
+  });
 
   function createWindow() {
     // Thay đổi icon trên thanh Dock của macOS nếu đây là máy Mac
@@ -363,7 +587,9 @@ if (!gotTheLock) {
     // Vô hiệu hóa tiếp tục Menu nếu vẫn lỡ bị kích hoạt
     mainWindow.setMenu(null);
 
-    mainWindow.loadURL('http://localhost:6789/');
+    // Figma M17/M18: hiện màn khởi động ngay (thay cho cửa sổ trắng), chờ máy chủ nội bộ trả lời rồi mới tải app;
+    // quá 20 giây thì hiện màn "Không khởi động được" kèm cách xử lý.
+    bootMainWindow();
     // mainWindow.loadURL(url.format({
     //     pathname: path.join(__dirname, 'index.html'),
     //     protocol: 'file:',
@@ -384,6 +610,49 @@ if (!gotTheLock) {
     //     event.preventDefault();
     //   }
     // });
+    // Figma M19: đóng cửa sổ (nút X / Alt F4) khi bảng điểm đang đếm giờ → hỏi lại, nút an toàn "Ở lại" là mặc định.
+    // Thoát bằng app.quit() (menu, e2e) đặt allowQuit trước nên không bị hỏi.
+    // Figma M19: hộp "Thoát DigiSports?" vẽ trong app (nêu đúng việc đang dở); nếu trang không phản hồi trong 2 giây
+    // (đang treo, chưa tải xong) thì dùng hộp thoại hệ thống như cũ.
+    let closeAsking = false;
+    const nativeCloseConfirm = () => {
+      const choice = dialog.showMessageBoxSync(mainWindow, {
+        type: 'warning',
+        buttons: ['Ở lại', 'Thoát'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+        title: 'DigiSports',
+        message: closeGuard.title || 'Đang có trận chưa kết thúc. Thoát phần mềm?',
+        detail: closeGuard.detail || 'Trận tạm dừng ở thao tác cuối cùng; mở lại phần mềm để thi đấu tiếp.',
+      });
+      return choice === 1;
+    };
+    const finishClose = (quit) => {
+      closeAsking = false;
+      if (quit && mainWindow && !mainWindow.isDestroyed()) {
+        allowQuit = true;
+        mainWindow.close();
+      }
+    };
+    mainWindow.on('close', (e) => {
+      if (allowQuit || !closeGuard || !closeGuard.active) return;
+      e.preventDefault();
+      if (closeAsking) return;
+      closeAsking = true;
+      let acked = false;
+      const onAck = () => { acked = true; };
+      ipcMain.once('app:close-ack', onAck);
+      ipcMain.once('app:close-decision', (_ev, quit) => finishClose(quit));
+      mainWindow.webContents.send('app:confirm-close', closeGuard);
+      setTimeout(() => {
+        if (acked || !closeAsking) return;
+        ipcMain.removeListener('app:close-ack', onAck);
+        ipcMain.removeAllListeners('app:close-decision');
+        finishClose(nativeCloseConfirm());
+      }, 2000);
+    });
+
     // Emitted when the window is closed.
     mainWindow.on('closed', function () {
       // Dereference the window object, usually you would store windows
@@ -505,7 +774,8 @@ if (!gotTheLock) {
 
       socket.on('error', (err) => {
         log.error(`⚠️ Server watchdog: Cổng 6789 không phản hồi (${err.message}). Đang reload lại ứng dụng...`);
-        if (mainWindow && !mainWindow.isDestroyed()) {
+        // Đang ở màn khởi động / không khởi động được thì để màn đó tự xử lý
+        if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.getURL().startsWith(APP_URL)) {
           mainWindow.reload();
         }
         socket.destroy();
@@ -513,7 +783,7 @@ if (!gotTheLock) {
 
       socket.on('timeout', () => {
         log.warn('⚠️ Server watchdog: Cổng 6789 bị timeout. Đang reload...');
-        if (mainWindow && !mainWindow.isDestroyed()) {
+        if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.getURL().startsWith(APP_URL)) {
           mainWindow.reload();
         }
         socket.destroy();

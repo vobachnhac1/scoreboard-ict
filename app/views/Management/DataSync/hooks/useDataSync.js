@@ -7,6 +7,7 @@ import {
 } from "../../../../config/hooks/useSocketEvents";
 import socketClient from "../../../../config/socket/SocketClient";
 import IpMasker from "../../../../common/IpMasker";
+import { suggestMapping } from "../components/lan/lanUtils";
 import { getColumnConfig, buildColumnConfig, filterColumns } from "../utils/columnConfig";
 import useConfirmModal from "../../../../hooks/useConfirmModal";
 import { useTranslation } from "react-i18next";
@@ -19,7 +20,7 @@ export const useDataSync = () => {
   const socketState = useSelector((state) => state.socket);
 
   // --- Confirm/Alert Modal chung ---
-  const { modalProps, showAlert, showConfirm, showError, showSuccess, showWarning } = useConfirmModal();
+  const { modalProps, showAlert, showConfirm, showDanger, showError, showSuccess, showWarning } = useConfirmModal();
 
   // --- Tables & Sync ---
   const [availableTables, setAvailableTables] = useState([]);
@@ -57,6 +58,14 @@ export const useDataSync = () => {
 
   // --- Network ---
   const [localIP, setLocalIP] = useState(null);
+  const [localName, setLocalName] = useState("");
+  // Figma S1c/S1d: lần gửi qua mạng nội bộ theo lô (dừng / gửi tiếp từ lô đang dở)
+  const [sendJob, setSendJob] = useState(null);
+  const sendCtl = useRef({ stop: false });
+  // Figma S1e: thông báo "Đã nhận gói dữ liệu từ …" (gộp các lô của cùng một lần gửi)
+  const [receivedNotice, setReceivedNotice] = useState(null);
+  // Figma S1h: kết quả áp dụng gói
+  const [applyResult, setApplyResult] = useState(null);
   const [showNetworkInfo, setShowNetworkInfo] = useState(false);
   const [manualServerIP, setManualServerIP] = useState("");
   const [isManualConnected, setIsManualConnected] = useState(false);
@@ -64,6 +73,9 @@ export const useDataSync = () => {
   const [isScanning, setIsScanning] = useState(false);
   const [scannedServers, setScannedServers] = useState([]);
   const [scanDone, setScanDone] = useState(false);
+  // Figma S1a: lỗi kết nối nằm dưới ô nhập; quét lỗi có dòng riêng và nút Quét lại
+  const [connectError, setConnectError] = useState(null);
+  const [scanError, setScanError] = useState(null);
 
   // --- Staging ---
   const [stagingSessions, setStagingSessions] = useState([]);
@@ -106,7 +118,10 @@ export const useDataSync = () => {
   const loadLocalIP = async () => {
     try {
       const res = await axios.get(`${API}/local-ip`);
-      if (res.data.success) setLocalIP(res.data.data.ip);
+      if (res.data.success) {
+        setLocalIP(res.data.data.ip);
+        setLocalName(res.data.data.name || "");
+      }
     } catch (e) {
       console.error("Error loading local IP:", e);
     }
@@ -276,12 +291,14 @@ export const useDataSync = () => {
     try {
       await loadStagingSessions();
 
-      // Hiển thị notification cho user
-      const { table, count, source_ip } = response.data;
-      showSuccess(
-        t("data_sync.received_records_from", { count: count, source: source_ip, table: table }),
-        { title: t("data_sync.new_data_available") }
-      );
+      // Figma S1e: một thông báo cho cả lần gửi (máy gửi đẩy nhiều lô → cộng dồn theo session)
+      const { session_id, count, source_ip, source_name } = response.data || {};
+      setReceivedNotice((cur) => ({
+        session_id,
+        source: source_name || source_ip,
+        count: (cur && cur.session_id === session_id ? cur.count : 0) + (Number(count) || 0),
+        at: Date.now(),
+      }));
     } catch (error) {
       console.error("Error reloading staging after receive:", error);
     }
@@ -383,15 +400,16 @@ export const useDataSync = () => {
   };
 
   const handleManualConnect = async () => {
+    setConnectError(null);
     if (!manualServerIP.trim()) {
-      showAlert(t("data_sync.enter_ip_or_hash_alert"), { title: t("data_sync.missing_info") });
+      setConnectError(t("data_sync.enter_ip_or_hash_alert"));
       return;
     }
     try {
       setLoading(true);
       const { ip: resolvedIP, port: resolvedPort, wasEncoded } = resolveIP(manualServerIP);
       if (!resolvedIP) {
-        showAlert(t("data_sync.invalid_address_alert"), { title: t("data_sync.invalid_address") });
+        setConnectError(t("data_sync.invalid_address_alert"));
         return;
       }
       const targetURL = `http://${resolvedIP}:${resolvedPort || 6789}`;
@@ -403,14 +421,15 @@ export const useDataSync = () => {
           url: targetURL,
           encodedIP: IpMasker.encodeIP(resolvedIP),
           remoteIP: res.data.data.ip,
+          name: res.data.data.name || null,
         });
         const label = wasEncoded ? t("data_sync.hash_code_label", { hash: manualServerIP.trim().substring(0, 16) }) : `IP: ${resolvedPort ? `${resolvedIP}:${resolvedPort}` : resolvedIP}`;
         showSuccess(t("data_sync.connect_success_msg", { label }), { title: t("data_sync.connect_success") });
       }
     } catch (error) {
-      if (error.code === "ECONNABORTED") showError(t("data_sync.connection_timeout_msg"), { title: t("data_sync.timeout") });
-      else if (error.code === "ERR_NETWORK") showError(t("data_sync.connection_error_msg"), { title: t("data_sync.network_error") });
-      else showError(t("data_sync.connect_error_fmt", { error: error.message }), { title: t("data_sync.connect_error") });
+      if (error.code === "ECONNABORTED") setConnectError(t("data_sync.connection_timeout_msg"));
+      else if (error.code === "ERR_NETWORK") setConnectError(t("data_sync.connection_error_msg"));
+      else setConnectError(t("data_sync.connect_error_fmt", { error: error.message }));
     } finally {
       setLoading(false);
     }
@@ -426,11 +445,14 @@ export const useDataSync = () => {
     setIsScanning(true);
     setScanDone(false);
     setScannedServers([]);
+    setScanError(null);
     try {
       const res = await axios.get(`${API}/scan-network`, { timeout: 60000 });
+      if (!res.data.success) setScanError(res.data.message || t("data_sync.scan_failed", "Không quét được mạng"));
       setScannedServers(res.data.success ? res.data.data.servers || [] : []);
-    } catch {
+    } catch (e) {
       setScannedServers([]);
+      setScanError(t("data_sync.scan_failed_fmt", { error: e.message, defaultValue: "Không quét được mạng: {{error}}" }));
     } finally {
       setIsScanning(false);
       setScanDone(true);
@@ -439,67 +461,97 @@ export const useDataSync = () => {
 
   const handleConnectScanned = (server) => {
     setIsManualConnected(true);
-    setManualServerInfo({ ip: server.ip, url: server.url, remoteIP: server.remoteIP });
+    setManualServerInfo({ ip: server.ip, url: server.url, remoteIP: server.remoteIP, name: server.name || null });
     setManualServerIP(server.ip);
   };
 
   // ========== SEND DATA ==========
 
-  const handleQuickSyncAll = async () => {
+  // Figma S1c/S1d: gửi theo lô 100 bản ghi; lỗi giữa chừng → giữ lô đang dở để "Gửi tiếp từ lô k"
+  const SEND_BATCH = 100;
+  const runSendBatches = async (job, from) => {
+    const ctl = { stop: false };
+    sendCtl.current = ctl;
+    setSyncing(true);
+    setSendJob({ ...job, status: "sending", next: from, error: null, resumedAt: Date.now(), resumedFrom: from });
+    for (let i = from; i < job.batches.length; i++) {
+      if (ctl.stop) {
+        setSendJob((j) => (j ? { ...j, status: "stopped", next: i } : j));
+        setSyncing(false);
+        return "stopped";
+      }
+      const b = job.batches[i];
+      try {
+        await axios.post(
+          `${job.url}/api/sync/import-staging`,
+          { table: b.table, data: b.rows, session_id: job.sessionId, source_ip: localIP, source_name: localName || undefined, scope: job.scope },
+          { timeout: 30000 },
+        );
+      } catch (error) {
+        setSendJob((j) => (j ? { ...j, status: "failed", next: i, error: error.message } : j));
+        setSyncing(false);
+        return "failed";
+      }
+      setSendJob((j) => (j ? { ...j, next: i + 1 } : j));
+    }
+    setSendJob((j) => (j ? { ...j, status: "done", next: job.batches.length } : j));
+    setSyncing(false);
+    return "done";
+  };
+
+  const startSend = async (tables, { scope, filterSelected }) => {
+    const res = await axios.get(`${API}/export?tables=${tables.join(",")}`);
+    if (!res.data.success) throw new Error("Export failed");
+    const exportData = res.data.data;
+    const batches = [];
+    for (const table of tables) {
+      let rows = exportData[table];
+      if (!Array.isArray(rows)) continue;
+      if (filterSelected && selectedRecords[table]?.length > 0) rows = rows.filter((r) => selectedRecords[table].includes(r.id));
+      for (let i = 0; i < rows.length; i += SEND_BATCH) batches.push({ table, rows: rows.slice(i, i + SEND_BATCH) });
+    }
+    // MỘT phiên cho cả lần gửi: máy nhận áp dụng theo thứ tự bảng (Danh sách tổng trước, đội Quyền sau)
+    const sessionId = `sync_${scope === "full" ? "full_" : ""}${Date.now()}_${IpMasker.mask(localIP, "hash", 999, "sync")?.display}`;
+    const job = {
+      sessionId,
+      scope,
+      url: manualServerInfo.url,
+      target: manualServerInfo.name || manualServerInfo.ip,
+      batches,
+      total: batches.reduce((a, b) => a + b.rows.length, 0),
+      tables,
+    };
+    return { job, result: await runSendBatches(job, 0) };
+  };
+
+  const handleResumeSend = async () => {
+    if (!sendJob || sendJob.status === "sending") return;
+    const r = await runSendBatches(sendJob, sendJob.next || 0);
+    if (r === "done") {
+      showSuccess(t("data_sync.sync_all_success_msg"), { title: t("data_sync.sync_success") });
+      setTimeout(() => setSendJob((j) => (j?.status === "done" ? null : j)), 2500);
+    }
+  };
+  const handleStopSend = () => {
+    sendCtl.current.stop = true;
+  };
+  const handleDismissSend = () => setSendJob(null);
+
+  // Figma S1b: "Gửi toàn bộ dữ liệu" → hộp chọn nhóm dữ liệu (trong DataSync) → gửi các bảng đã chọn
+  const handleQuickSyncAll = async (tables) => {
     if (!isManualConnected || !manualServerInfo) {
       showAlert(t("data_sync.connect_before_sync"), { title: t("data_sync.not_connected") });
       return;
     }
-
-    // Select all available tables
-    const allTableNames = availableTables.map(t => t.name);
-    setSelectedTables(allTableNames);
-
-    // Start sending
-    const confirm = await showConfirm(t("data_sync.confirm_sync_all_msg", { count: allTableNames.length }));
-    if (!confirm) return;
-
+    const list = Array.isArray(tables) && tables.length ? tables : availableTables.map((tb) => tb.name);
     try {
-      setSyncing(true);
-      const res = await axios.get(`${API}/export?tables=${allTableNames.join(",")}`);
-      if (!res.data.success) throw new Error("Export failed");
-      const exportData = res.data.data;
-      // MỘT phiên cho cả lần gửi: máy nhận áp dụng theo thứ tự bảng (Danh sách tổng trước, đội Quyền sau)
-      const sessionId = `sync_full_${Date.now()}_${IpMasker.mask(localIP, "hash", 999, "sync")?.display}`;
-
-      for (const table of allTableNames) {
-        let tableData = exportData[table];
-        if (!tableData || tableData.error) continue;
-
-        const chunkSize = 100;
-        const chunks = [];
-        for (let i = 0; i < tableData.length; i += chunkSize) chunks.push(tableData.slice(i, i + chunkSize));
-
-        for (let i = 0; i < chunks.length; i++) {
-          await axios.post(`${manualServerInfo.url}/api/sync/import-staging`, {
-            table,
-            data: chunks[i],
-            session_id: sessionId,
-            source_ip: localIP
-          }, { timeout: 30000 });
-
-          setSyncProgress((prev) => ({
-            ...prev,
-            [table]: {
-              current: i + 1,
-              total: chunks.length,
-              percentage: Math.round(((i + 1) / chunks.length) * 100)
-            }
-          }));
-          await new Promise((r) => setTimeout(r, 100));
-        }
+      const { result } = await startSend(list, { scope: "full", filterSelected: false });
+      if (result === "done") {
+        showSuccess(t("data_sync.sync_all_success_msg"), { title: t("data_sync.sync_success") });
+        setTimeout(() => setSendJob((j) => (j?.status === "done" ? null : j)), 2500);
       }
-      setSyncing(false);
-      setSyncProgress({});
-      showSuccess(t("data_sync.sync_all_success_msg"), { title: t("data_sync.sync_success") });
     } catch (error) {
       setSyncing(false);
-      setSyncProgress({});
       showError(t("data_sync.sync_all_error_fmt", { error: error.message }), { title: t("data_sync.sync_error") });
     }
   };
@@ -508,34 +560,13 @@ export const useDataSync = () => {
     if (!isManualConnected || !manualServerInfo) { showAlert(t("data_sync.connect_before_send"), { title: t("data_sync.not_connected") }); return; }
     if (selectedTables.length === 0) { showAlert(t("data_sync.select_at_least_one_table"), { title: t("data_sync.no_table_selected") }); return; }
     try {
-      setSyncing(true);
-      const res = await axios.get(`${API}/export?tables=${selectedTables.join(",")}`);
-      if (!res.data.success) throw new Error("Export failed");
-      const exportData = res.data.data;
-      const sessionId = `sync_${Date.now()}_${IpMasker.mask(localIP, "hash", 999, "sync")?.display}`;
-
-      for (const table of selectedTables) {
-        let tableData = exportData[table];
-        if (!tableData || tableData.error) continue;
-        if (selectedRecords[table]?.length > 0 && Array.isArray(tableData)) {
-          tableData = tableData.filter((r) => selectedRecords[table].includes(r.id));
-        }
-        const chunkSize = 100;
-        const chunks = [];
-        for (let i = 0; i < tableData.length; i += chunkSize) chunks.push(tableData.slice(i, i + chunkSize));
-        for (let i = 0; i < chunks.length; i++) {
-          await axios.post(`${manualServerInfo.url}/api/sync/import-staging`, { table, data: chunks[i], session_id: sessionId, source_ip: localIP }, { timeout: 30000 });
-          setSyncProgress((prev) => ({ ...prev, [table]: { current: i + 1, total: chunks.length, percentage: Math.round(((i + 1) / chunks.length) * 100) } }));
-          await new Promise((r) => setTimeout(r, 100));
-        }
+      const { job, result } = await startSend(selectedTables, { scope: "partial", filterSelected: true });
+      if (result === "done") {
+        showSuccess(t("data_sync.send_success_msg", { tables: selectedTables.length, records: job.total }), { title: t("data_sync.send_success") });
+        setTimeout(() => setSendJob((j) => (j?.status === "done" ? null : j)), 2500);
       }
-      setSyncing(false);
-      setSyncProgress({});
-      const totalRecords = Object.values(exportData).reduce((sum, d) => sum + (Array.isArray(d) ? d.length : 0), 0);
-      showSuccess(t("data_sync.send_success_msg", { tables: selectedTables.length, records: totalRecords }), { title: t("data_sync.send_success") });
     } catch (error) {
       setSyncing(false);
-      setSyncProgress({});
       showError(t("data_sync.send_error_fmt", { error: error.message }), { title: t("data_sync.send_data_error") });
     }
   };
@@ -790,8 +821,13 @@ export const useDataSync = () => {
         const meta = row.meta;
         if (meta?.type === "partial_rows") {
           mappings[row.id] = { action: "update", mapping_to_id: meta.record_id };
-        } else {
+        } else if (row.status === "mapped") {
+          // đã lưu cách xử lý trước đó (bảng luôn có action mặc định 'insert' nên phải dựa vào status)
           mappings[row.id] = { action: row.action || "insert", mapping_to_id: row.mapping_to_id || null };
+        } else {
+          // Figma S1f: máy tự gợi ý cách xử lý (cùng tên → Cập nhật, giống hệt → Bỏ qua, khác loại → Cần chọn lại)
+          const sug = suggestMapping(row, localRes[row.table_name]);
+          mappings[row.id] = sug ? { action: sug.action, mapping_to_id: sug.mapping_to_id } : { action: "insert", mapping_to_id: null };
         }
       }
       setStagingMappings(mappings);
@@ -842,8 +878,20 @@ export const useDataSync = () => {
         // Server trả { inserted, updated, skipped, errors } (không có "applied")
         const r = res.data.data || {};
         const count = r.applied ?? (Number(r.inserted) || 0) + (Number(r.updated) || 0);
-        showSuccess(t("data_sync.apply_success_msg", { count }), { title: t("data_sync.apply_success") });
+        const errs = Array.isArray(r.errors) ? r.errors : [];
         await loadStagingSessions();
+        if (errs.length) {
+          // Figma S1h: hộp kết quả nêu từng mục lỗi (gói vẫn giữ các mục lỗi để áp dụng lại)
+          setApplyResult({
+            inserted: Number(r.inserted) || 0,
+            updated: Number(r.updated) || 0,
+            skipped: Number(r.skipped) || 0,
+            errors: errs,
+            total: Object.values(stagingMappings).filter((m) => m.action !== "skip").length,
+          });
+          return;
+        }
+        showSuccess(t("data_sync.apply_success_msg", { count }), { title: t("data_sync.apply_success") });
         handleCloseReview();
       }
     } catch (e) {
@@ -868,8 +916,7 @@ export const useDataSync = () => {
 
   const handleDeleteTables = async () => {
     if (selectedTablesToDelete.length === 0) { showAlert(t("data_sync.select_at_least_one_table_to_delete"), { title: t("data_sync.no_table_selected") }); return; }
-    const confirmed = await showConfirm(t("data_sync.confirm_delete_tables_msg", { count: selectedTablesToDelete.length }), { title: t("data_sync.confirm_delete_tables_title"), confirmText: t("common.delete"), cancelText: t("common.cancel") });
-    if (!confirmed) return;
+    // Figma S2f: hộp "Dọn dữ liệu trên máy này" đã bắt gõ XOÁ để xác nhận, không hỏi lại lần nữa
     try {
       setLoadingCleanup(true);
       const res = await axios.post(`${API}/delete-tables`, { tables: selectedTablesToDelete });
@@ -971,7 +1018,10 @@ export const useDataSync = () => {
     // Redux
     configSystem, socketState,
     // Modal
-    modalProps, showAlert, showConfirm, showError, showSuccess, showWarning
+    connectError, setConnectError, scanError,
+    modalProps, showAlert, showConfirm, showDanger, showError, showSuccess, showWarning,
+    localName, sendJob, handleResumeSend, handleStopSend, handleDismissSend,
+    receivedNotice, setReceivedNotice, applyResult, setApplyResult
   };
 };
 

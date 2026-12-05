@@ -330,6 +330,7 @@ const BangDiemDoiKhang = () => {
   const {
     modalProps,
     showConfirm,
+    showDanger,
     showAlert,
     showWarning,
     showError,
@@ -547,6 +548,25 @@ const BangDiemDoiKhang = () => {
     (matchData.config_system.thoi_gian_thi_dau || 180) * 10,
   ); // Lưu theo 0.1s
   const [isRunning, setIsRunning] = useState(false);
+  // Figma M19: báo cho tiến trình chính khi đồng hồ đang chạy để hỏi lại lúc đóng cửa sổ
+  const closeInfoRef = useRef(null);
+  useEffect(() => {
+    window.__dsCloseItems = () => (closeInfoRef.current ? closeInfoRef.current() : []);
+    return () => { delete window.__dsCloseItems; };
+  }, []);
+  useEffect(() => {
+    if (!window.electron?.setCloseGuard) return undefined;
+    window.electron.setCloseGuard(
+      isRunning
+        ? {
+            active: true,
+            title: "Trận đang thi đấu. Thoát phần mềm?",
+            detail: "Đồng hồ đang chạy. Nếu thoát, trận tạm dừng ở thao tác cuối cùng; mở lại phần mềm để thi đấu tiếp.",
+          }
+        : null,
+    );
+    return () => window.electron.setCloseGuard(null);
+  }, [isRunning]);
   const [currentRound, setCurrentRound] = useState(1);
   const [isBreakTime, setIsBreakTime] = useState(false);
   const [breakTimeLeft, setBreakTimeLeft] = useState(0);
@@ -769,7 +789,10 @@ const BangDiemDoiKhang = () => {
       },
       onError: (error) => {
         console.error(" Socket initialization failed:", error);
-        showError(t("scoreboard.doikhang.socket_connection_error"));
+        // Figma C4: lỗi mất kết nối không tự tắt, có nút Kết nối lại
+        showError(t("scoreboard.doikhang.socket_connection_error"), {
+          action: { label: t("scoreboard.reconnect", "Kết nối lại"), onClick: () => initSocket(true) },
+        });
       },
       forceReConnection: forceReConnection,
       disconnectSocket: disconnectSocket,
@@ -1116,6 +1139,7 @@ const BangDiemDoiKhang = () => {
 
     // TODO: Gửi thông tin về server
     emitSocketEvent("DK_INFO", {
+      discipline: "DOIKHANG", // app giám định tự mở đúng bảng chấm
       match_id: matchData.match_id,
       match_no: t("scoreboard.doikhang.match_no") + " " + matchData.match_no,
       ten_giai_dau: matchData.ten_giai_dau,
@@ -1677,6 +1701,12 @@ const BangDiemDoiKhang = () => {
         .padStart(2, "0")}`,
       decimal: `.${tenths}`,
     };
+
+  // Figma M19: mô tả trận đang dở cho hộp "Thoát DigiSports?" (đọc giá trị mới nhất lúc người dùng bấm đóng)
+  closeInfoRef.current = () => {
+    const name = [matchData.match_no && `Trận ${matchData.match_no}`, matchData.match_level, matchData.match_weight].filter(Boolean).join(" · ") || "Trận hiện tại";
+    return [{ title: `${name} đang đếm giờ (hiệp ${currentRound}, còn ${formatTime(timeLeft).main})`, note: "Tự tạm dừng và lưu tới thao tác cuối" }];
+  };
   };
 
   // Start break time (từ Timer.jsx)
@@ -1820,6 +1850,7 @@ const BangDiemDoiKhang = () => {
     }
     // TODO: Gửi thông tin về server
     emitSocketEvent("DK_INFO", {
+      discipline: "DOIKHANG", // app giám định tự mở đúng bảng chấm
       match_id: matchData.match_id,
       match_no: "Trận " + matchData.match_no,
       ten_giai_dau: matchData.ten_giai_dau,
@@ -1851,12 +1882,16 @@ const BangDiemDoiKhang = () => {
 
       // kiếm tra có vận động viên thắng không nếu có thì hiển thị thông báo
       if (announcedWinner) {
-        const confirmed = await showConfirm(
-          t("scoreboard.doikhang.continue_match_with_result"),
+        // Figma B6: nói rõ kết quả nào bị huỷ; nút an toàn "Giữ kết quả" là mặc định
+        const confirmed = await showDanger(
+          t("scoreboard.doikhang.continue_match_body", "Kết quả đã lưu sẽ bị huỷ, trận quay lại trạng thái đang đấu từ thời điểm dừng. Điểm và nhật ký được giữ nguyên."),
           {
-            title: t("scoreboard.doikhang.notification"),
-            confirmText: t('common.confirm'),
-            cancelText: t('common.cancel'),
+            title: t("scoreboard.doikhang.continue_match_title", { no: matchInfo?.match_no ?? "", defaultValue: "Huỷ kết quả trận {{no}} và thi đấu tiếp?" }),
+            note: announcedWinner?.name
+              ? t("scoreboard.doikhang.continue_match_note", { name: announcedWinner.name, defaultValue: "Kết quả hiện tại: {{name}} thắng" })
+              : undefined,
+            confirmText: t("scoreboard.doikhang.continue_match_ok", "Huỷ kết quả, thi đấu tiếp"),
+            cancelText: t("scoreboard.doikhang.continue_match_keep", "Giữ kết quả"),
           },
         );
         if (confirmed === false) return;
@@ -2801,6 +2836,11 @@ const BangDiemDoiKhang = () => {
         (m) => m.match_no == previousRow[0],
       );
       console.log("previousMatch: ", previousMatch);
+      // N6: trận đã chuyển sang máy khác thì máy này không vào được
+      if (previousMatch?.transfer_state === "OUT") {
+        showError(t("ui.court.locked", "Trận {{no}} đã chuyển sang {{peer}}. Chấm ở máy đó hoặc lấy lại về máy này", { no: previousMatch.match_no, peer: String(previousMatch.transfer_peer || "").split(" · ")[0] || "máy khác" }));
+        return;
+      }
       let matchId = null;
       let matchStatus = "WAI";
       let winner = null;
@@ -3023,6 +3063,11 @@ const BangDiemDoiKhang = () => {
         ? matchesResponse.data.data
         : [];
       const nextMatch = allMatches.find((m) => m.match_no == nextRow[0]);
+      // N6: trận đã chuyển sang máy khác thì máy này không vào được
+      if (nextMatch?.transfer_state === "OUT") {
+        showError(t("ui.court.locked", "Trận {{no}} đã chuyển sang {{peer}}. Chấm ở máy đó hoặc lấy lại về máy này", { no: nextMatch.match_no, peer: String(nextMatch.transfer_peer || "").split(" · ")[0] || "máy khác" }));
+        return;
+      }
       let matchId = null;
       if (!nextMatch) {
         // tạo mới
@@ -3461,6 +3506,9 @@ const BangDiemDoiKhang = () => {
                   label: `◀ ${t("scoreboard.doikhang.control_prev_match")}`,
                   hint: hint("PREVIOUS_MATCH"),
                   onClick: btnPreviousMatch,
+                  // Figma B5: ở trận đầu nút mờ kèm chú thích (bản cũ: bấm rồi mới báo)
+                  disabled: Number(matchInfo?.match_no) <= 1,
+                  disabledHint: t("scoreboard.doikhang.first_match_hint", "Đây là trận đầu"),
                 },
                 {
                   key: "next",
@@ -3676,6 +3724,36 @@ const BangDiemDoiKhang = () => {
   );
 };
 
+/** Figma C1 – Chưa chọn trận đấu */
+function NoMatchScreen({ t, onOpenList, onBack }) {
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "F6") {
+        e.preventDefault();
+        onOpenList();
+      } else if (e.key === "Escape") onBack();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onOpenList, onBack]);
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-gray-900 text-white p-6 text-center">
+      <p className="text-lg font-semibold" data-testid="scoreboard-no-match">{t("scoreboard.doikhang.no_match_selected")}</p>
+      <p className="max-w-md text-sm text-white/70">
+        {t("scoreboard.no_match_hint", "Bảng điểm cần mở từ Danh sách trận để biết trận, vận động viên và cấu hình. Chọn trận rồi bảng điểm sẽ mở lại.")}
+      </p>
+      <div className="flex flex-wrap justify-center gap-2">
+        <button type="button" className="px-4 py-2 rounded bg-blue-600 hover:bg-blue-700" onClick={onOpenList}>
+          {t("scoreboard.open_match_list", "Mở danh sách trận")} <kbd className="ml-1 rounded bg-white/15 px-1.5 text-xs">F6</kbd>
+        </button>
+        <button type="button" className="px-4 py-2 rounded border border-white/30 hover:bg-white/10" onClick={onBack}>
+          {t("scoreboard.back_to_management", "Về màn quản lý")} <kbd className="ml-1 rounded bg-white/15 px-1.5 text-xs">Esc</kbd>
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Bảng điểm chỉ mở được khi đi từ một trận (location.state.matchData). Mở thẳng URL / tải lại trang
  * → báo chưa chọn trận và cho quay lại, thay vì lỗi trắng màn hình.
@@ -3685,17 +3763,11 @@ function BangDiemDoiKhangGuard(props) {
   const navigate = useNavigate();
   const { t } = useTranslation();
   if (!location.state?.matchData?.config_system) {
+    // Figma C1: nói vì sao, mở thẳng danh sách trận (F6) hoặc về màn quản lý (Esc)
+    const openList = () => navigate(location.state?.returnUrl || "/management/general-setting/competition-management?loai=DK");
+    const back = () => navigate("/");
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-gray-900 text-white p-6 text-center">
-        <p className="text-lg" data-testid="scoreboard-no-match">{t("scoreboard.doikhang.no_match_selected")}</p>
-        <button
-          type="button"
-          className="px-4 py-2 rounded bg-blue-600 hover:bg-blue-700"
-          onClick={() => navigate(location.state?.returnUrl || "/management/competition-data")}
-        >
-          {t("common.back")}
-        </button>
-      </div>
+      <NoMatchScreen t={t} onOpenList={openList} onBack={back} />
     );
   }
   return <BangDiemDoiKhang {...props} />;

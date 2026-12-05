@@ -10,6 +10,16 @@ contextBridge.exposeInMainWorld('electron', {
   downloadUpdate: () => ipcRenderer.invoke('download-update'),
   quitAndInstall: () => ipcRenderer.invoke('quit-and-install'),
   getCurrentVersion: () => ipcRenderer.invoke('get-current-version'),
+  // Figma S4: trạng thái cập nhật dùng chung (toast, chấm chuông, màn Cập nhật)
+  getUpdateState: () => ipcRenderer.invoke('update:get-state'),
+  cancelUpdateDownload: () => ipcRenderer.invoke('update:cancel-download'),
+  skipUpdateVersion: (version) => ipcRenderer.invoke('update:skip-version', version),
+  installUpdateOnQuit: () => ipcRenderer.invoke('update:install-on-quit'),
+  onUpdateState: (callback) => {
+    const fn = (event, state) => callback(state);
+    ipcRenderer.on('update:state', fn);
+    return () => ipcRenderer.removeListener('update:state', fn);
+  },
 
   // Update event listeners
   onUpdateAvailable: (callback) => {
@@ -52,6 +62,20 @@ contextBridge.exposeInMainWorld('electron', {
   removeLicenseListeners: () => {
     ipcRenderer.removeAllListeners('license-status');
   },
+
+  // Figma M18: màn không khởi động được
+  startupRetry: () => ipcRenderer.send('startup:retry'),
+  startupOpenLogs: () => ipcRenderer.send('startup:open-logs'),
+  startupCopyInfo: () => ipcRenderer.send('startup:copy-info'),
+
+  // Figma M19: bảng điểm báo việc đang dở để hỏi lại khi đóng cửa sổ ({ active, title, detail } | null)
+  setCloseGuard: (info) => ipcRenderer.send('app:close-guard', info || null),
+  onConfirmClose: (callback) => {
+    ipcRenderer.removeAllListeners('app:confirm-close');
+    ipcRenderer.on('app:confirm-close', (event, info) => callback(info));
+  },
+  closeAck: () => ipcRenderer.send('app:close-ack'),
+  closeDecision: (quit) => ipcRenderer.send('app:close-decision', !!quit),
 
   // Secondary Display APIs
   openSecondaryDisplay: (data) => ipcRenderer.invoke('secondary-display:open', data),

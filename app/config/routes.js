@@ -9,7 +9,7 @@ import AdminLayout from '../components/Layout/AdminLayout';
 import {
   Connect, ConfigSystem, CompetitionManagement,
   CompetitionDataDetail, CompetitionDataOther,
-  DataSync
+  DataSync, CourtSplit, CourtGroup, Draw
 } from '../views/Management';
 import BangDiemQuyen from '../views/BangDiemQuyen';
 import BangDiemVoNhac from '../views/BangDiemVoNhac';
@@ -62,6 +62,13 @@ const Routers = () => {
     { path: '/management/data-sync', element: <AdminLayout><DataSync /></AdminLayout>, requiredTier: PACKAGE_TIERS.ENTERPRISE },
     // Quản lý thông tin
     { path: '/management/competition-data/:id', element: <AdminLayout><CompetitionDataDetail /></AdminLayout> },
+    // Nhóm sân – chia sân (Figma N1)
+    { path: '/management/court-split', element: <AdminLayout><CourtSplit /></AdminLayout> },
+    // Figma D1–D6: bốc thăm trong app
+    { path: '/management/draw', element: <AdminLayout><Draw /></AdminLayout> },
+    { path: '/management/draw/:id', element: <AdminLayout><Draw /></AdminLayout> },
+    // Nhóm sân – tạo nhóm / tham gia giải (Figma N2 / N3), cùng gói với Đồng bộ & sao lưu
+    { path: '/management/court-group', element: <AdminLayout><CourtGroup /></AdminLayout>, requiredTier: PACKAGE_TIERS.ENTERPRISE },
     { path: '/management/competition-data-other/:id', element: <AdminLayout><CompetitionDataOther /></AdminLayout> },
     // Bảng điểm
     { path: '/bang-diem/doi-khang', element: <BangDiemDoiKhang /> },
@@ -76,7 +83,8 @@ const Routers = () => {
 
   const renderElement = (route) => {
     // Các trang không cần lock (Dashboard, hướng dẫn, giới thiệu, kích hoạt)
-    const publicRoutes = ['/', '/license-activation', '/user-guide', '/about-us'];
+    // Figma M11: Cập nhật phần mềm luôn mở được – cập nhật có thể là cách sửa lỗi kích hoạt
+    const publicRoutes = ['/', '/license-activation', '/user-guide', '/about-us', '/update-manager'];
 
     if (publicRoutes.includes(route.path)) {
       return route.element;

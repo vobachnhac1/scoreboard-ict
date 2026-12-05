@@ -30,12 +30,12 @@ export default function RowActions({ actions, primaryKey, primaryVariant = "soft
             e.stopPropagation();
             primary.onClick();
           }}
-          className="min-w-[104px]"
+          className="min-w-[96px]"
         >
           {primary.label}
         </Btn>
       ) : (
-        <span className="inline-block min-w-[104px]" aria-hidden="true" />
+        <span className="inline-block min-w-[96px]" aria-hidden="true" />
       )}
       {rest.length > 0 ? (
         <Dropdown
@@ -59,7 +59,7 @@ export default function RowActions({ actions, primaryKey, primaryVariant = "soft
             aria-label={t("ui.matches.more_actions", "Thao tác khác")}
             title={t("ui.matches.more_actions", "Thao tác khác")}
             onClick={(e) => e.stopPropagation()}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-600 transition-colors hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ws-muted transition-colors hover:bg-ws-subtle hover:text-ws-text focus:outline-none focus-visible:ring-2 focus-visible:ring-ws-primary"
           >
             <EllipsisHorizontalIcon className="h-4 w-4" />
           </button>

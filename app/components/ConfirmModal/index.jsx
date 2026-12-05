@@ -13,11 +13,13 @@ import {
  * Hộp thoại xác nhận / thông báo dùng chung.
  * Props giữ nguyên như cũ: isOpen, title, message, type (confirm|warning|error|success|info),
  * confirmText, cancelText, onConfirm, onCancel, showCancel.
+ * type="danger": hộp Nguy hiểm chuẩn (Figma D18) – nút xác nhận đỏ, nút an toàn (Huỷ) được focus sẵn; `note` là dòng phụ.
  */
 const ICONS = {
   confirm: { Icon: QuestionMarkCircleIcon, cls: "text-blue-600 bg-blue-50 dark:bg-blue-950 dark:text-blue-300" },
   warning: { Icon: ExclamationTriangleIcon, cls: "text-amber-600 bg-amber-50 dark:bg-amber-950 dark:text-amber-300" },
   error: { Icon: XCircleIcon, cls: "text-red-600 bg-red-50 dark:bg-red-950 dark:text-red-300" },
+  danger: { Icon: ExclamationTriangleIcon, cls: "text-red-600 bg-red-50 dark:bg-red-950 dark:text-red-300" },
   success: { Icon: CheckCircleIcon, cls: "text-emerald-600 bg-emerald-50 dark:bg-emerald-950 dark:text-emerald-300" },
   info: { Icon: InformationCircleIcon, cls: "text-slate-600 bg-slate-100 dark:bg-slate-700 dark:text-slate-200" },
 };
@@ -25,6 +27,7 @@ const ICONS = {
 const CONFIRM_BTN = {
   warning: "bg-amber-500 text-amber-950 hover:bg-amber-400",
   error: "bg-red-600 text-white hover:bg-red-700",
+  danger: "bg-red-600 text-white hover:bg-red-700",
   success: "bg-emerald-600 text-white hover:bg-emerald-700",
   confirm: "bg-blue-600 text-white hover:bg-blue-700",
   info: "bg-blue-600 text-white hover:bg-blue-700",
@@ -39,8 +42,10 @@ const ConfirmModal = ({
   cancelText = "Hủy",
   onConfirm,
   onCancel,
-  showCancel = type === "confirm",
+  showCancel = type === "confirm" || type === "danger",
+  note,
 }) => {
+  const danger = type === "danger";
   const { Icon, cls } = ICONS[type] || ICONS.info;
   const confirmCls = CONFIRM_BTN[type] || CONFIRM_BTN.confirm;
 
@@ -81,6 +86,7 @@ const ConfirmModal = ({
                   <div className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-slate-600 dark:text-slate-300">
                     {message}
                   </div>
+                  {note ? <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{note}</p> : null}
                 </div>
                 <button
                   type="button"
@@ -97,6 +103,7 @@ const ConfirmModal = ({
                   <button
                     type="button"
                     onClick={onCancel}
+                    {...(danger ? { "data-autofocus": true } : {})}
                     className="h-9 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                   >
                     {cancelText}
@@ -105,7 +112,7 @@ const ConfirmModal = ({
                 <button
                   type="button"
                   onClick={onConfirm}
-                  data-autofocus
+                  {...(danger ? {} : { "data-autofocus": true })}
                   className={`h-9 rounded-lg px-4 text-sm font-semibold ${confirmCls}`}
                 >
                   {confirmText}

@@ -87,7 +87,7 @@ export default defineSuite({ id: 'ui-scoreboard', area: '30-connect', title: 'Gi
   const openConnect = async () => {
     if (!page.url().includes('/management/connect')) { await go(page, '#/'); await go(page, '#/management/connect'); }
     await page.getByRole('heading', { name: 'Vị trí giám định' }).waitFor({ timeout: 10000 });
-    await btn(page, 'Làm mới danh sách').click();
+    await page.getByRole('button', { name: 'Làm mới', exact: true }).click();
     await sleep(500);
   };
   /** Duyệt điện thoại đang chờ vào ghế cụ thể (chọn ghế ở hàng chờ duyệt → Duyệt) */
@@ -134,7 +134,8 @@ export default defineSuite({ id: 'ui-scoreboard', area: '30-connect', title: 'Gi
     await go(page, '#/');
     await go(page, kind === 'dk' ? `#/management/competition-data/${dkId}` : `#/management/competition-data-other/${dkId}`);
     const row = page.locator('tr', { hasText: marker });
-    const enter = row.getByRole('button', { name: 'Vào trận', exact: true });
+    // Figma M5/M6: "Vào trận" (ĐK chờ) · "Vào lượt" (Quyền/Võ nhạc chờ) · "Vào lại" (đang đấu/đang thi)
+    const enter = row.getByRole('button', { name: /^(Vào trận|Vào lượt|Vào lại)$/ });
     await enter.first().waitFor({ timeout: 10000 });
     await sleep(1000); // trang danh sách nạp lại cấu hình hệ thống (fetchConfigSystem) trước khi vào trận
     await enter.first().click();
@@ -281,13 +282,13 @@ export default defineSuite({ id: 'ui-scoreboard', area: '30-connect', title: 'Gi
     c.eq(JSON.stringify([1, 2, 3, 4, 5].map((i) => S.J[i].referrer)), '[1,2,3,4,5]', 'Ghế sau Duyệt tất cả');
     const cardOf = (n) => page.locator('section[aria-labelledby="connect-seats-title"] > div > *').nth(n - 1);
     // Đổi vị trí GĐ2 → GĐ4
-    await cardOf(2).getByRole('button', { name: 'Đổi vị trí' }).click();
+    await cardOf(2).getByRole('button', { name: 'Đổi ghế' }).click();
     await page.locator('#judge_permission').selectOption('4');
     await btn(page, 'Lưu thay đổi').click();
     await waitFor(() => S.J[2].referrer === 4, { timeout: 5000, label: 'điện thoại 2 sang GĐ4' });
     // Từ chối GĐ3
     await sleep(500);
-    await cardOf(3).getByRole('button', { name: 'Đổi vị trí' }).click();
+    await cardOf(3).getByRole('button', { name: 'Đổi ghế' }).click();
     await page.getByRole('radio', { name: 'Từ chối' }).check({ force: true });
     await btn(page, 'Lưu thay đổi').click();
     await waitStatus(S.J[3], 'REJECTED');

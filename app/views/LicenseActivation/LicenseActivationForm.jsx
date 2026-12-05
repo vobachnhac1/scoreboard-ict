@@ -3,7 +3,7 @@ import { useDispatch, useSelector } from "react-redux";
 import { useTranslation } from "react-i18next";
 import { ExclamationTriangleIcon, XCircleIcon, KeyIcon } from "@heroicons/react/24/outline";
 import { activateLicense, clearErrors } from "../../config/redux/controller/licenseSlice";
-import { Btn, Field, cx, ui } from "../../components/ui";
+import { Btn, Field, Kbd, cx, ui } from "../../components/ui";
 
 /** Hộp thông báo nhỏ dùng trong các màn license */
 export const Notice = ({ tone = "info", icon: Icon, title, children, className = "" }) => {
@@ -93,11 +93,12 @@ export default function LicenseActivationForm({ id = "license-key", onSuccess, o
             />
           </div>
           <div className="flex gap-2">
-            <Btn type="submit" variant="primary" size="lg" className="h-10 min-w-[128px]" loading={activating} disabled={busy || !licenseKey.trim() || !!formatError}>
+            <Btn type="submit" variant="primary" className="min-w-[128px]" loading={activating} disabled={busy || !licenseKey.trim() || !!formatError}>
               {activating ? t("license_activation.activating") : t("license_activation.activate")}
+              {!activating && <Kbd className="border-ws-on-primary text-ws-on-primary">Enter</Kbd>}
             </Btn>
             {onCancel && (
-              <Btn size="lg" className="h-10" onClick={onCancel} disabled={activating}>
+              <Btn onClick={onCancel} disabled={activating}>
                 {t("dashboard.cancel_button")}
               </Btn>
             )}

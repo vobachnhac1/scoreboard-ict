@@ -85,6 +85,7 @@ app.use('/api/license', licenseRoutes);
 app.use('/api/sync', syncRoutes);
 app.use('/api/cloud', cloudRoutes);
 app.use('/api/court', courtRoutes);
+app.use('/api/overview', require('./server/routes/overview.routes'));
 // app.use('/api', commonRoutes);
 // app.use('/api', championRoutes);
 // app.use('/api', athleteRoutes);

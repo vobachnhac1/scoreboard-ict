@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import axios from "axios";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowUpTrayIcon, CloudArrowDownIcon, RectangleGroupIcon, UserGroupIcon } from "@heroicons/react/24/outline";
 import useConfirmModal from "../../../../hooks/useConfirmModal";
 import ConfirmModal from "../../../../components/ConfirmModal";
@@ -41,7 +41,22 @@ export default function CompetitionManagement() {
   const { t } = useTranslation();
 
   // Khu đang xem: "list" | "referees" | "bracket" | "import" | "online"
-  const [view, setView] = useState("list");
+  // ?view=bracket|import|online|referees: mở thẳng màn con (thanh bên "Bốc thăm", nút "Nhập từ Excel" ở Tổng quan)
+  const [searchParams, setSearchParams] = useSearchParams();
+  const VIEWS = ["referees", "bracket", "import", "online"];
+  const viewParam = searchParams.get("view");
+  const [view, setViewState] = useState(VIEWS.includes(viewParam) ? viewParam : "list");
+  useEffect(() => {
+    setViewState(VIEWS.includes(viewParam) ? viewParam : "list");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewParam]);
+  const setView = (v) => {
+    setViewState(v);
+    const next = new URLSearchParams(searchParams);
+    if (v === "list") next.delete("view");
+    else next.set("view", v);
+    setSearchParams(next, { replace: true });
+  };
 
   // State quản lý dữ liệu
   const [savedData, setSavedData] = useState([]);

@@ -86,7 +86,7 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
     const { page } = m.d;
     await page.waitForSelector('text=DigiSports', { timeout: 30000 });
     const st = (await m.d.api.get('/license/status')).body?.data || {};
-    const re = st.valid ? /Gói ENTERPRISE/ : st.requireOnline ? /Cần internet để xác thực/ : /Chưa kích hoạt/;
+    const re = st.valid ? /Gói (ENTERPRISE|Doanh nghiệp)/ : st.requireOnline ? /Cần internet để xác thực/ : /Chưa kích hoạt/;
     await U.waitText(page, re, { timeout: 30000, label: `thanh trên cùng ${re}` });
     return st;
   };
@@ -321,7 +321,7 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
       const alert = page.locator('form [role=alert]');
       await waitFor(async () => (await alert.count()) && re.test(await alert.innerText()), { timeout: 30000, label: `thông báo "${label}"` })
         .catch(async () => { throw new Error(`${label}: thông báo "${(await alert.innerText().catch(() => '(không có)'))}" không khớp ${re}`); });
-      await waitFor(async () => (await submit.innerText()).trim() === 'Kích hoạt' && (await submit.isEnabled()), { timeout: 15000, label: `nút Kích hoạt (${label})` });
+      await waitFor(async () => /^Kích hoạt(\s+Enter)?$/.test((await submit.innerText()).trim()) && (await submit.isEnabled()), { timeout: 15000, label: `nút Kích hoạt (${label})` });
       const txt = (await alert.innerText()).trim();
       seen.push(`${label}: ${txt}`);
       c.check(/Mã lỗi/.test(txt), `${label}: thiếu mã lỗi – "${txt}"`);
@@ -337,14 +337,15 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
     id: 'LIC-M-01', title: 'Máy mới: màn đầu tiên yêu cầu kích hoạt, chấm điểm bị khoá; kích hoạt key hợp lệ → thành công, gói, hạn, số ngày, key che bớt',
     kind: 'happy', priority: 'P0',
     steps: ['Mở app với DB trống, quan sát màn đầu tiên (Tổng quan)', 'Thử vào bảng điểm Đối kháng / Đồng bộ & sao lưu', 'Màn License & gói → nhập key hợp lệ → Kích hoạt'],
-    expected: 'Màn đầu là khung "Kích hoạt license để bắt đầu" có ô nhập mã, các bảng điểm ghi "Cần kích hoạt", vào bảng điểm bị đưa về Tổng quan; sau kích hoạt: "Kích hoạt thành công!", gói ENTERPRISE, "Hết hạn dd/mm/yyyy · còn 365 ngày", mã key che bớt; bảng điểm mở khoá',
+    expected: 'Màn đầu (Figma M1b) "Kích hoạt để bắt đầu" có ô nhập mã, 4 bước sau và các mục thanh bên có ổ khoá, vào bảng điểm bị đưa về Tổng quan; sau kích hoạt: "Kích hoạt thành công!", gói ENTERPRISE, "Hết hạn dd/mm/yyyy · còn 365 ngày", mã key che bớt; bảng điểm mở khoá',
   }, async (c) => {
     const d = await open(S.M1);
     const { page } = d;
     await U.gotoHash(page, '/');
-    await U.waitText(page, 'Kích hoạt license để bắt đầu');
+    await U.waitText(page, 'Kích hoạt để bắt đầu');
     c.check(await page.locator('#dashboard-license-key').isVisible(), 'Màn đầu không có ô nhập mã bản quyền');
-    c.check((await page.locator('text=Cần kích hoạt').count()) >= 3, 'Các bảng điểm không ghi "Cần kích hoạt"');
+    c.check((await page.locator('[aria-label="Đã khoá"]').count()) >= 4, 'Các bước sau bước 1 không có ổ khoá');
+    c.check((await page.locator('nav [aria-label="Cần kích hoạt license"]').count()) >= 3, 'Mục thanh bên không có ổ khoá "Cần kích hoạt license"');
     for (const h of ['/bang-diem/doi-khang', '/bang-diem/quyen', '/management/data-sync']) {
       await U.gotoHash(page, h);
       // Figma M1b: chưa kích hoạt → chuyển sang License & gói (bản cũ: về Tổng quan)
@@ -371,8 +372,8 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
     // Figma S3b: không tự chuyển trang – bấm "Về Tổng quan"
     await lp.locator('[data-testid=license-go-home]').click();
     await waitFor(async () => (await U.currentHash(lp)) === '#/', { timeout: 8000, label: 'về Tổng quan' });
-    await U.waitText(lp, /Gói ENTERPRISE/);
-    await waitFor(async () => (await lp.locator('text=Cần kích hoạt').count()) === 0, { timeout: 8000, label: 'bảng điểm mở khoá' });
+    await U.waitText(lp, /Gói (ENTERPRISE|Doanh nghiệp)/);
+    await waitFor(async () => (await lp.locator('[aria-label="Đã khoá"], nav [aria-label="Cần kích hoạt license"]').count()) === 0, { timeout: 8000, label: 'bảng điểm mở khoá' });
     S.customerId = (await findCustomer(S.A.admin, S.email))?.id;
     c.check(S.customerId, 'Không thấy khách hàng trên backend');
     c.note(`Màn đầu tiên là Tổng quan có khung kích hoạt (thay cho chuyển hẳn sang màn "Kích hoạt bản quyền"); key hiển thị ${masked}`);
@@ -924,7 +925,7 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
     await U.gotoHash(d.page, '/');
     await d.page.fill('#dashboard-license-key', S.key.licenseKey);
     await d.page.locator('form button[type=submit]').click();
-    await U.waitText(d.page, /Gói ENTERPRISE/, { timeout: 30000 });
+    await U.waitText(d.page, /Gói (ENTERPRISE|Doanh nghiệp)/, { timeout: 30000 });
     const sec = await syncPage(S.M2);
     await sec.locator('button', { hasText: 'Làm mới danh sách' }).click();
     const row = sec.locator('tbody tr', { hasText: `Mốc khôi phục ${tag}` }).first();
@@ -960,18 +961,18 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
     const alert = page.locator('form [role=alert]');
     await waitFor(async () => (await alert.count()) && /thu hồi/i.test(await alert.innerText()), { timeout: 30000, label: 'báo key đã thu hồi' });
     const txt = await U.bodyText(page);
-    c.check(/Đã kích hoạt/.test(txt) && /Gói ENTERPRISE/.test(txt), 'License đang dùng bị mất sau khi nhập nhầm key');
+    c.check(/Đã kích hoạt/.test(txt) && /Gói (ENTERPRISE|Doanh nghiệp)/.test(txt), 'License đang dùng bị mất sau khi nhập nhầm key');
     await reopen(S.M2);
     const st = (await S.M2.d.api.get('/license/status')).body?.data || {};
     c.eq(st.valid, true, 'Sau khởi động lại license phải còn hợp lệ');
     c.eq(sqlite(S.M2.d.dbPath, 'SELECT license_key FROM license_activation').license_key, S.key.licenseKey, 'Key đang dùng');
-    await U.waitText(S.M2.d.page, /Gói ENTERPRISE/);
+    await U.waitText(S.M2.d.page, /Gói (ENTERPRISE|Doanh nghiệp)/);
   });
 
   t.test({
     id: 'LIC-M-10', title: 'SA đổi tính năng của key (ẩn trường cấu hình, tắt module Quyền) → app cập nhật sau "Làm mới", không cần kích hoạt lại',
     kind: 'happy', priority: 'P1',
-    steps: ['SA cập nhật features của key: hidden_configs=[bo_mon], module_overrides /bang-diem/quyen=false (API quản trị)', 'App: màn License → Làm mới', 'Mở Cấu hình thi đấu, thẻ Bảng điểm Quyền ở Tổng quan, vào bảng điểm Quyền', 'SA trả lại tính năng → Làm mới'],
+    steps: ['SA cập nhật features của key: hidden_configs=[bo_mon], module_overrides /bang-diem/quyen=false (API quản trị)', 'App: màn License → Làm mới', 'Mở Cấu hình thi đấu, dòng Quyền trong "Mở bảng điểm" ở Tổng quan, vào bảng điểm Quyền', 'SA trả lại tính năng → Làm mới'],
     expected: 'Trường "Bộ môn" biến mất khỏi Cấu hình; thẻ Bảng điểm Quyền bị khoá, vào bảng điểm Quyền bị đưa về Tổng quan; trả lại thì hiện lại – không cần kích hoạt lại',
   }, async (c) => {
     const d = await open(S.M2);
@@ -987,9 +988,10 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
     };
     const quyenLocked = async () => {
       await U.gotoHash(d.page, '/');
-      const card = d.page.locator('button', { hasText: 'Bảng điểm Quyền' }).first();
+      // Figma M1 "Mở bảng điểm": dòng Quyền – bị khoá thì ghi "Cần gói …" và nút "Xem gói"
+      const card = d.page.locator('[data-testid=launch-quyen]').first();
       await card.waitFor({ timeout: 10000 });
-      return /Xem gói|Gói/.test(await card.innerText()) && !/Chọn trận/.test(await card.innerText());
+      return /Xem gói|Cần gói/.test(await card.innerText()) && !/Danh sách lượt/.test(await card.innerText());
     };
     c.check(await configHas(), 'Ban đầu phải có trường "Bộ môn"');
     c.check(!(await quyenLocked()), 'Ban đầu Bảng điểm Quyền không bị khoá');
@@ -1034,7 +1036,7 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
     await d.page.fill('#license-page-key', S.key.licenseKey);
     await d.page.locator('form button[type=submit]').click();
     await U.waitText(d.page, 'Kích hoạt thành công!', { timeout: 30000 });
-    await U.waitText(d.page, /Gói ENTERPRISE/);
+    await U.waitText(d.page, /Gói (ENTERPRISE|Doanh nghiệp)/);
     const sec = await syncPage(S.M1);
     await waitFor(async () => /Đã kết nối/.test(await sec.innerText()), { timeout: 15000, label: 'sao lưu đám mây kết nối lại' });
     c.eq(JSON.stringify(await names(S.M1)), JSON.stringify(before), 'Giải sau khi kích hoạt lại');
@@ -1083,7 +1085,7 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
       S.proxy.mode = 'pass';
       page = await licensePage(S.M1);
       await page.locator('button', { hasText: 'Kiểm tra lại' }).click();
-      await U.waitText(page, /Gói ENTERPRISE/, { timeout: 30000 });
+      await U.waitText(page, /Gói (ENTERPRISE|Doanh nghiệp)/, { timeout: 30000 });
       await U.waitText(page, 'Đã kiểm tra trực tuyến', { timeout: 15000 });
       c.eq(await page.locator('text=Cần kết nối internet để xác thực bản quyền').count(), 0, 'Vẫn còn thông báo cần internet');
       c.eq((await judge.checkActive()).body?.data?.active, true, 'Điện thoại sau khi có mạng');

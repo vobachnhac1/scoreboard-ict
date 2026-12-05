@@ -2,6 +2,43 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Token giao diện làm việc (Figma DigiSports Design System – Workspace).
+ * Sáng / tối đổi qua lớp .dark trên <html>; mọi màn quản lý dùng các biến này
+ * qua lớp tailwind ws-* (xem tailwind.config.js).
+ * Khai báo trên `html` (không dùng :root) vì postcss-cssnext trong package.json gộp biến :root
+ * thành giá trị cố định và xoá khối :root → mất chế độ tối.
+ */
+html {
+  --ws-bg: #f8fafc;
+  --ws-surface: #ffffff;
+  --ws-subtle: #f1f5f9;
+  --ws-line: #cbd5e1;
+  --ws-control-border: #64748b;
+  --ws-text: #0f172a;
+  --ws-text-muted: #475569;
+  --ws-primary: #1847c2;
+  --ws-primary-hover: #12379a;
+  --ws-on-primary: #ffffff;
+  --status-success: #16a34a;
+  --status-warning: #eab308;
+  --status-info: #3b82f6;
+  --status-danger: #dc2626;
+}
+html.dark {
+  --ws-bg: #0f172a;
+  --ws-surface: #1e293b;
+  --ws-subtle: #334155;
+  --ws-line: #334155;
+  --ws-control-border: #64748b;
+  --ws-text: #f1f5f9;
+  --ws-text-muted: #94a3b8;
+  --ws-primary: #7aa2f7;
+  --ws-primary-hover: #9db9f9;
+  --ws-on-primary: #0f172a;
+  --status-danger: #f87171;
+}
+
 .sc-gEvEer,
 .sc-aXZVg {
   display: none;

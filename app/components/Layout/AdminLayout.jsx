@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSelector } from 'react-redux';
 import { useLocation } from 'react-router-dom';
@@ -6,12 +6,13 @@ import {
   HomeIcon,
   TrophyIcon,
   AdjustmentsHorizontalIcon,
-  LinkIcon,
-  BookOpenIcon,
-  ArrowUpCircleIcon,
+  SignalIcon,
+  QuestionMarkCircleIcon,
+  ArrowDownTrayIcon,
   KeyIcon,
   ArrowPathIcon,
   InformationCircleIcon,
+  QueueListIcon,
 } from '@heroicons/react/24/outline';
 import Sidebar from './Sidebar';
 import TopBar from './TopBar';
@@ -19,6 +20,25 @@ import PageErrorBoundary from '../ErrorBoundary/PageErrorBoundary';
 import { usePackageAccess, PACKAGE_TIERS } from '../FeatureLock';
 
 const COLLAPSE_KEY = 'ui.sidebarCollapsed';
+const COMPETITION_PATH = '/management/general-setting/competition-management';
+
+/** Giải đang mở (tên, ngày) cho thanh bên & thanh trên – hỏi lại khi đổi trang và mỗi 30 giây */
+const useTournament = (pathname) => {
+  const [tournament, setTournament] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      fetch('http://localhost:6789/api/overview')
+        .then((r) => r.json())
+        .then((d) => alive && d?.data?.tournament && setTournament(d.data.tournament))
+        .catch(() => {});
+    load();
+    const id = setInterval(load, 30000);
+    window.addEventListener('overview:refresh', load);
+    return () => { alive = false; clearInterval(id); window.removeEventListener('overview:refresh', load); };
+  }, [pathname]);
+  return tournament;
+};
 
 /**
  * Khung ứng dụng cho các màn quản lý.
@@ -28,7 +48,7 @@ const COLLAPSE_KEY = 'ui.sidebarCollapsed';
  *   3. Sau giải       → Đồng bộ & sao lưu
  *   Hệ thống          → Cập nhật, Hướng dẫn, Giới thiệu
  */
-const AdminLayout = ({ children, title }) => {
+const AdminLayout = ({ children }) => {
   const { t } = useTranslation();
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(() => {
@@ -40,6 +60,7 @@ const AdminLayout = ({ children, title }) => {
   });
   const { valid, revoked } = useSelector((state) => state.license);
   const { hasAccess } = usePackageAccess();
+  const tournament = useTournament(location.pathname);
   const activated = valid && !revoked;
 
   const needActivation = !activated;
@@ -60,9 +81,18 @@ const AdminLayout = ({ children, title }) => {
         { name: t('ui.nav.config', 'Cấu hình thi đấu'), href: '/management/general-setting/config-system', icon: AdjustmentsHorizontalIcon, ...lockAct },
         {
           name: t('ui.nav.competition', 'Giải & nội dung'),
-          href: '/management/general-setting/competition-management',
-          match: ['/management/competition-data', '/management/competition-data-other'],
+          href: COMPETITION_PATH,
           icon: TrophyIcon,
+          isActive: (loc) =>
+            (loc.pathname === COMPETITION_PATH && !/[?&]view=bracket/.test(loc.search)) ||
+            ['/management/competition-data/', '/management/competition-data-other/', '/management/court-split', '/management/court-group'].some((p) => loc.pathname.startsWith(p)),
+          ...lockAct,
+        },
+        {
+          name: t('ui.nav.draw', 'Bốc thăm'),
+          href: `${COMPETITION_PATH}?view=bracket`,
+          icon: QueueListIcon,
+          isActive: (loc) => loc.pathname === COMPETITION_PATH && /[?&]view=bracket/.test(loc.search),
           ...lockAct,
         },
       ],
@@ -71,7 +101,7 @@ const AdminLayout = ({ children, title }) => {
       key: 'compete',
       step: 2,
       label: t('ui.nav.group_compete', 'Thi đấu'),
-      items: [{ name: t('ui.nav.connect', 'Kết nối giám định'), href: '/management/connect', icon: LinkIcon, ...lockAct }],
+      items: [{ name: t('ui.nav.connect', 'Kết nối giám định'), href: '/management/connect', icon: SignalIcon, ...lockAct }],
     },
     {
       key: 'after',
@@ -92,18 +122,12 @@ const AdminLayout = ({ children, title }) => {
       key: 'system',
       label: t('ui.nav.group_system', 'Hệ thống'),
       items: [
-        { name: t('ui.nav.update', 'Cập nhật phần mềm'), href: '/update-manager', icon: ArrowUpCircleIcon },
-        { name: t('ui.nav.guide', 'Hướng dẫn'), href: '/user-guide', icon: BookOpenIcon },
+        { name: t('ui.nav.update', 'Cập nhật phần mềm'), href: '/update-manager', icon: ArrowDownTrayIcon },
+        { name: t('ui.nav.guide', 'Hướng dẫn'), href: '/user-guide', icon: QuestionMarkCircleIcon },
         { name: t('ui.nav.about', 'Giới thiệu & liên hệ'), href: '/about-us', icon: InformationCircleIcon },
       ],
     },
   ];
-
-  // Tiêu đề thanh trên cùng: lấy theo mục menu đang mở (nếu trang không truyền)
-  const matchItem = groups
-    .flatMap((g) => g.items)
-    .find((it) => [it.href, ...(it.match || [])].some((p) => (p === '/' ? location.pathname === '/' : location.pathname === p || location.pathname.startsWith(p + '/'))));
-  const pageTitle = title || matchItem?.name || 'DigiSports';
 
   const toggle = () => {
     setCollapsed((c) => {
@@ -117,12 +141,14 @@ const AdminLayout = ({ children, title }) => {
   };
 
   return (
-    <div className="h-screen overflow-hidden bg-surface font-sans text-slate-900 dark:bg-slate-900 dark:text-slate-100">
-      <Sidebar groups={groups} collapsed={collapsed} onToggle={toggle} />
-      <div className={`flex h-screen flex-col overflow-hidden transition-[margin] duration-200 ${collapsed ? 'ml-[72px]' : 'ml-[232px]'}`}>
-        <TopBar title={pageTitle} />
-        <main className="flex-1 overflow-auto p-5">
-          <PageErrorBoundary resetKey={location.pathname}>{children}</PageErrorBoundary>
+    <div className="h-screen overflow-hidden bg-ws-bg font-sans text-ws-text">
+      <Sidebar groups={groups} collapsed={collapsed} onToggle={toggle} tournamentName={tournament?.name} />
+      <div className={`h-screen overflow-auto transition-[margin] duration-200 ${collapsed ? 'ml-[72px]' : 'ml-[260px]'}`}>
+        <main className="flex min-h-full flex-col px-12 pb-8">
+          <TopBar tournament={tournament} />
+          <div className="mt-6 flex min-h-0 flex-1 flex-col">
+            <PageErrorBoundary resetKey={location.pathname}>{children}</PageErrorBoundary>
+          </div>
         </main>
       </div>
     </div>

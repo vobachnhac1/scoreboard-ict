@@ -4,6 +4,8 @@ contextBridge.exposeInMainWorld('electron', {
   // File system APIs
   openFolder: () => ipcRenderer.invoke('dialog:openFolder'),
   getFiles: (folderPath) => ipcRenderer.invoke('folder:getFiles', folderPath),
+  // Xuất PDF trang đang in (Kết quả & In)
+  printToPdf: (opt) => ipcRenderer.invoke('print:pdf', opt),
 
   // Auto-update APIs
   checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),

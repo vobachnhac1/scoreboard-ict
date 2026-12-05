@@ -13,6 +13,7 @@ import {
   ArrowPathIcon,
   InformationCircleIcon,
   QueueListIcon,
+  ChartBarIcon,
 } from '@heroicons/react/24/outline';
 import Sidebar from './Sidebar';
 import TopBar from './TopBar';
@@ -111,6 +112,7 @@ const AdminLayout = ({ children }) => {
       step: 3,
       label: t('ui.nav.group_after', 'Sau giải'),
       items: [
+        { name: t('ui.nav.results', 'Kết quả & In'), href: '/management/results', icon: ChartBarIcon, ...lockAct },
         {
           name: t('ui.nav.sync', 'Đồng bộ & sao lưu'),
           href: '/management/data-sync',

@@ -994,6 +994,286 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     c.eq(a.errors.slice(errs0).length, 0, 'Lỗi JS: ' + a.errors.slice(errs0).join(' | '));
   });
 
+  // ════════════════════════ 55 · Kết quả & In (Figma R1 · R2) ════════════════════════
+  const RES = '/management/results';
+  const resRank = async (api, dkId, content) => (await api.get(`/results/ranking/${dkId}?content=${encodeURIComponent(content)}`)).body?.data;
+  /** Quyền 5 giám định: VĐV 1 nhất; VĐV 2 và 3 cùng 25.5 và cùng tổng 5 điểm, VĐV 2 có điểm bị loại cao hơn; VĐV 4 chưa thi */
+  const rankedData = async (api) => {
+    if (S.ranked) return S.ranked;
+    const content = `Ngũ môn quyền ${S.tag}`;
+    const names = ['Hạng Nhất Một', 'Bằng Điểm Hai', 'Bằng Điểm Ba', 'Chưa Thi Bốn'];
+    const dol = await importSheet(api, `DOL-Xếp hạng ${S.tag}`, [['DOL', 'Mã', 'Họ tên', 'Đơn vị', 'Nội dung thi'],
+      ...names.map((n, i) => [i + 1, 'DOL', n, 'P. Bến Nghé', content])]);
+    const teams = (await teamsOf(api, dol.dkId)).sort((x, y) => Number(x.match_no) - Number(y.match_no));
+    const save = async (tm, js, total) => {
+      const scores = Object.fromEntries(js.map((v, i) => ['judge' + (i + 1), v]));
+      const r = await api.post('/competition-match-team/save-score', { match_id: tm.id, scores: { ...scores, total }, config_system: { so_giam_dinh: 5 }, referrers: [] });
+      if (r.status !== 200) throw new Error('save-score lỗi ' + JSON.stringify(r.body).slice(0, 120));
+    };
+    await save(teams[0], [9, 9, 9, 9, 9], 27);
+    await save(teams[1], [8, 8.5, 8.5, 8.5, 9], 25.5);
+    await save(teams[2], [8.4, 8.5, 8.5, 8.5, 8.6], 25.5);
+    S.ranked = { dkId: dol.dkId, content, names, teams, save };
+    return S.ranked;
+  };
+  const resRow = (p, name) => p.locator('[data-testid=results-row]').filter({ hasText: name }).first();
+
+  ui({
+    id: 'RES-UI-01', area: '55-results', title: 'Kết quả theo nội dung → Xếp hạng Quyền: bằng điểm, quy tắc phụ, huy chương (R1 · R2)', kind: 'happy', priority: 'P0',
+    steps: ['Nội dung Quyền 4 VĐV, đã chấm 3 → Kết quả & In → tìm nội dung', 'Chấm VĐV 4 → mở lại → Xếp hạng', 'Bỏ quy tắc "Vẫn bằng: điểm cao nhất bị loại" → chọn 2 HCĐ → bật lại, về 1 HCĐ'],
+    expected: 'R1: "3/4 lượt · Đang thi" rồi "4/4 lượt · Đủ kết quả, chờ chốt", cột Nhất = VĐV 1, nút Xếp hạng nổi bật; R2: VĐV 2 hạng 2 (Bạc), VĐV 3 hạng 3 (Đồng), báo "Lượt 02 và 03 cùng 25.5 điểm… quy tắc phụ 3"; tắt quy tắc 3 → hai VĐV đồng hạng 2, báo cần Tổng trọng tài quyết; 2 HCĐ → VĐV hạng 4 nhận Đồng',
+  }, async (c, a) => {
+    const p = a.page;
+    const R = await rankedData(a.api);
+    const errs0 = a.errors.length;
+    await go(p, '/');
+    await go(p, RES);
+    await p.locator('#results-search').fill(R.content);
+    const row = resRow(p, R.content);
+    await row.waitFor({ timeout: 15000 });
+    let txt = await row.innerText();
+    c.check(txt.includes('3/4 lượt') && txt.includes('Đang thi'), 'R1 khi còn 1 lượt chưa thi: ' + txt.replace(/\s+/g, ' '));
+    await R.save(R.teams[3], [7, 7, 7, 7, 7], 21);
+    await go(p, '/');
+    await go(p, RES);
+    await p.locator('#results-search').fill(R.content);
+    await waitFor(async () => (await resRow(p, R.content).innerText()).includes('4/4 lượt'), { timeout: 10000, label: 'R1 cập nhật 4/4 lượt' });
+    txt = await resRow(p, R.content).innerText();
+    c.check(txt.includes('Đủ kết quả, chờ chốt'), 'R1 chưa báo "Đủ kết quả, chờ chốt": ' + txt.replace(/\s+/g, ' '));
+    c.check(txt.includes(R.names[0]), 'Cột Nhất không phải VĐV 1');
+    await resRow(p, R.content).getByRole('button', { name: new RegExp('^Xếp hạng') }).click();
+    await p.locator('[data-testid=ranking-table]').waitFor({ timeout: 15000 });
+    c.eq(await p.getByRole('heading', { level: 1 }).first().innerText(), R.content, 'Tiêu đề R2');
+    const table = async () => (await p.locator('[data-testid=ranking-row]').allInnerTexts()).map((s) => s.replace(/\s+/g, ' ').trim());
+    let rows = await table();
+    c.eq(rows.length, 4, 'Số dòng xếp hạng');
+    c.check(/^1 01 Hạng Nhất Một .*27 Vàng$/.test(rows[0]), 'Dòng 1: ' + rows[0]);
+    c.check(/^2 02 Bằng Điểm Hai .*25\.5 Bạc$/.test(rows[1]), 'Dòng 2: ' + rows[1]);
+    c.check(/^3 03 Bằng Điểm Ba .*25\.5 Đồng$/.test(rows[2]), 'Dòng 3: ' + rows[2]);
+    c.check(/^4 04 Chưa Thi Bốn .*21 —$/.test(rows[3]), 'Dòng 4: ' + rows[3]);
+    let tie = await p.locator('[data-testid=ranking-tie]').innerText();
+    c.check(tie.includes('Lượt 02 và 03 cùng 25.5 điểm') && tie.includes('quy tắc phụ 3') && tie.includes('Bằng Điểm Hai 9 > Bằng Điểm Ba 8.6'), 'Thông báo bằng điểm: ' + tie);
+    c.check((await p.locator('[data-testid=ranking-caption]').innerText()).includes('bỏ 1 cao nhất và 1 thấp nhất'), 'Chú thích cách tính Tổng (5 giám định)');
+    // Tắt quy tắc phụ 3 → đồng hạng, cần Tổng trọng tài quyết
+    await p.getByLabel('Vẫn bằng: điểm cao nhất bị loại').uncheck();
+    await waitFor(async () => /Tổng trọng tài quyết/.test(await p.locator('[data-testid=ranking-tie]').innerText()), { timeout: 10000, label: 'bằng điểm chưa phân định' });
+    rows = await table();
+    c.check(rows[1].startsWith('2 ') && rows[2].startsWith('2 ') && rows[1].endsWith('Bạc') && rows[2].endsWith('Bạc'), 'Đồng hạng 2: ' + rows.slice(1, 3).join(' | '));
+    c.check(/^4 04 .*—$/.test(rows[3]), 'Hạng 4 không có huy chương khi 1 HCĐ: ' + rows[3]);
+    c.eq((await a.api.get('/results/rules')).body?.data?.quyen?.join(','), 'sumAll', 'Quy tắc Quyền lưu sau khi tắt');
+    // 2 HCĐ → hạng 4 nhận Đồng
+    await p.locator('#ranking-bronze').selectOption('2');
+    await waitFor(async () => (await table())[3].endsWith('Đồng'), { timeout: 10000, label: 'hạng 4 nhận HCĐ' });
+    c.eq((await resRank(a.api, R.dkId, R.content)).medals.bronze, 1, 'Số HCĐ (hạng 3 trống vì đồng hạng 2)');
+    // Trả lại cấu hình mặc định
+    await p.getByLabel('Vẫn bằng: điểm cao nhất bị loại').check();
+    await p.locator('#ranking-bronze').selectOption('1');
+    await waitFor(async () => { const r = (await a.api.get('/results/rules')).body?.data; return r?.quyen?.length === 2 && r.bronze === 1; }, { timeout: 10000, label: 'khôi phục quy tắc' });
+    await waitFor(async () => (await table())[2].endsWith('Đồng'), { timeout: 10000, label: 'bảng về như ban đầu' });
+    c.eq(a.errors.slice(errs0).length, 0, 'Lỗi JS: ' + a.errors.slice(errs0).join(' | '));
+  });
+
+  ui({
+    id: 'RES-UI-02', area: '55-results', title: 'Kết quả theo nội dung: lọc môn / trạng thái, Đối kháng mở sơ đồ nhánh, nội dung chưa thi (R1)', kind: 'edge', priority: 'P1',
+    steps: ['Kết quả & In → chọn "Đối kháng" → nội dung ĐK đã thi 1/2 trận → Xếp hạng', 'Bấm ô "Chưa thi" → bấm lại', 'Mở đường dẫn xếp hạng của nội dung không tồn tại'],
+    expected: 'Chip môn chỉ để lại dòng Đối kháng; ĐK "1/2 trận · Đang thi", mở sơ đồ nhánh (R3) và nút Chốt kết quả bị khoá; ô Chưa thi chỉ để lại dòng Chưa thi, số trên ô = số dòng; nội dung không tồn tại báo "Không tìm thấy nội dung", không trắng màn hình',
+  }, async (c, a) => {
+    const p = a.page;
+    const P = await playedData(a.api);
+    const errs0 = a.errors.length;
+    await go(p, '/');
+    await go(p, RES);
+    await p.locator('[data-testid=results-list]').waitFor({ timeout: 15000 });
+    await p.getByRole('button', { name: 'Đối kháng', exact: true }).click();
+    const discs = await p.locator('[data-testid=results-row] td:nth-child(2)').allInnerTexts();
+    c.check(discs.length > 0 && discs.every((d) => d.trim() === 'Đối kháng'), 'Lọc môn Đối kháng còn: ' + [...new Set(discs)].join(','));
+    const name = `Kết quả ${S.tag}`;
+    const dk = resRow(p, name);
+    const t = (await dk.innerText()).replace(/\s+/g, ' ');
+    c.check(t.includes('1/2 trận') && t.includes('Đang thi'), 'Dòng ĐK: ' + t);
+    await dk.getByRole('button', { name: new RegExp('^Xếp hạng') }).click();
+    await waitFor(async () => p.url().includes(`${RES}/${P.dkId}`), { timeout: 10000, label: 'mở xếp hạng ĐK (R3)' });
+    await p.locator('[data-testid=result-bracket]').waitFor({ timeout: 15000 });
+    c.eq(await p.locator('[data-testid=ranking-lock]').isDisabled(), true, 'Chốt kết quả phải khoá khi ĐK còn trận chưa thi');
+    // Lọc theo ô trạng thái
+    await go(p, RES);
+    await p.locator('[data-testid=results-list]').waitFor({ timeout: 15000 });
+    const card = p.locator('[data-testid=results-stat-pending]');
+    const n = Number((await card.innerText()).match(/\d+/)[0]);
+    await card.click();
+    c.eq(await card.getAttribute('aria-pressed'), 'true', 'Ô Chưa thi chưa được chọn');
+    const sts = await p.locator('[data-testid=results-row] td:nth-child(4)').allInnerTexts();
+    c.eq(sts.length, n, 'Số dòng Chưa thi = số trên ô');
+    c.check(sts.every((s) => s.trim() === 'Chưa thi'), 'Lọc Chưa thi còn: ' + [...new Set(sts)].join(','));
+    await card.click();
+    c.check((await p.locator('[data-testid=results-row]').count()) > n, 'Bấm lại ô không bỏ lọc');
+    // Nội dung không tồn tại
+    await go(p, RES + '/999999');
+    await p.getByText('Không tìm thấy nội dung').waitFor({ timeout: 10000 });
+    c.check((await p.locator('body').innerText()).trim().length > 50, 'Trắng màn hình');
+    c.eq(a.errors.slice(errs0).length, 0, 'Lỗi JS: ' + a.errors.slice(errs0).join(' | '));
+  });
+
+  /** ĐK 3 trận: 2 bán kết + chung kết win.1 / win.2 — kết thúc trận qua API như bàn điều khiển */
+  const finishDk = async (api, m, winner, rs, bs) => {
+    await api.put(`/competition-match/${m.id}/status`, { status: 'IN' });
+    const w = await api.put(`/competition-match/${m.id}/winner`, { winner });
+    if (w.status !== 200) return w;
+    const h = await api.post(`/competition-match/${m.id}/history`, {
+      match_id: m.id, red_score: rs, blue_score: bs, red_remind: 0, blue_remind: 0, red_warn: 0, blue_warn: 0, round: 2, round_type: 'NORMAL',
+      status: 'FIN', action_type: 'finish', action_by: winner, notes: 'Kết thúc trận đấu', logs: [], roundHistory: [],
+    });
+    if (h.status !== 200) throw new Error('Lưu lịch sử lỗi ' + JSON.stringify(h.body).slice(0, 120));
+    await api.put(`/competition-match/${m.id}/status`, { status: 'FIN' });
+    return w;
+  };
+  const bracketData = async (api) => {
+    if (S.bracket) return S.bracket;
+    const name = `Nhánh ${S.tag}`;
+    const dk = await importSheet(api, `DK-${name}`, [DK_HEAD,
+      [1, '50kg -Nam', 'BK', 'Vàng Đỏ Một', 'CLB Gò Vấp', 'vietnam', 'Đồng Xanh Một', 'CLB Thủ Đức', 'vietnam', 'THPT'],
+      [2, '50kg -Nam', 'BK', 'Đồng Đỏ Hai', 'CLB Bình Thạnh', 'vietnam', 'Bạc Xanh Hai', 'CLB Quận 7', 'vietnam', 'THPT'],
+      [3, '50kg -Nam', 'CK', 'win.1', null, 'vietnam', 'win.2', null, 'vietnam', 'THPT']]);
+    const ms = (await matchesOf(api, dk.dkId)).sort((x, y) => Number(x.match_no) - Number(y.match_no));
+    await finishDk(api, ms[0], 'red', 5, 2);
+    await finishDk(api, ms[1], 'blue', 1, 4);
+    S.bracket = { dkId: dk.dkId, name, ms };
+    return S.bracket;
+  };
+
+  ui({
+    id: 'RES-UI-03', area: '55-results', title: 'Xếp hạng Đối kháng → chốt kết quả → khoá sửa điểm → mở khoá có lý do (R3 · R4)', kind: 'happy', priority: 'P0',
+    steps: ['ĐK 3 trận, đã thi 2 bán kết → mở Xếp hạng', 'Kết thúc chung kết → mở lại → Chốt kết quả: chọn người xác nhận, tick đối chiếu', 'Thử đổi người thắng trận chung kết', 'Mở khoá: lý do ngắn → lý do đủ'],
+    expected: 'Sơ đồ 3 trận, Chốt kết quả khoá khi chưa đủ; đủ trận: Vàng/Bạc theo chung kết, 2 Đồng là người thua bán kết; chốt xong hiện "Đã chốt" + mã KQ-, R1 "Đã chốt", sửa người thắng bị chặn (423 RESULT_LOCKED); mở khoá cần lý do ≥ 5 ký tự, nhật ký ghi lý do, sửa điểm lại được',
+  }, async (c, a) => {
+    const p = a.page;
+    const B = await bracketData(a.api);
+    const errs0 = a.errors.length;
+    await go(p, '/');
+    await go(p, `${RES}/${B.dkId}`);
+    await p.locator('[data-testid=result-bracket]').waitFor({ timeout: 15000 });
+    c.eq(await p.locator('[data-testid=result-bracket-match]').count(), 3, 'Số trận trên sơ đồ');
+    c.eq(await p.locator('[data-testid=ranking-lock]').isDisabled(), true, 'Chốt kết quả phải khoá khi chưa thi chung kết');
+    await finishDk(a.api, B.ms[2], 'red', 6, 3);
+    await go(p, '/');
+    await go(p, `${RES}/${B.dkId}`);
+    const medals = p.locator('[data-testid=ranking-dk-medals]');
+    await medals.waitFor({ timeout: 15000 });
+    await waitFor(async () => (await medals.innerText()).includes('Vàng Đỏ Một'), { timeout: 10000, label: 'huy chương ĐK' });
+    const items = (await medals.locator('li').allInnerTexts()).map((s) => s.replace(/\s+/g, ' '));
+    c.check(/Vàng.*Vàng Đỏ Một/.test(items[0]), 'HCV: ' + items[0]);
+    c.check(items.some((s) => /Bạc.*Bạc Xanh Hai/.test(s)), 'HCB: ' + items.join(' | '));
+    c.eq(items.filter((s) => /Đồng.*(Đồng Xanh Một|Đồng Đỏ Hai)/.test(s)).length, 2, '2 HCĐ là người thua bán kết: ' + items.join(' | '));
+    // Chốt
+    const lockBtn = p.locator('[data-testid=ranking-lock]');
+    c.eq(await lockBtn.isDisabled(), false, 'Chốt kết quả vẫn khoá khi đã đủ trận');
+    await lockBtn.click();
+    const confirm = p.locator('[data-testid=results-lock-confirm]');
+    await confirm.waitFor({ timeout: 10000 });
+    c.check((await p.locator('[data-testid=results-lock-medals]').innerText()).includes('Vàng Đỏ Một'), 'Hộp chốt không liệt kê huy chương');
+    c.eq(await confirm.isDisabled(), true, 'Xác nhận chốt phải khoá khi chưa chọn người / chưa tick');
+    await p.locator('#results-confirmer').fill('TTT Nguyễn Văn E2E');
+    await p.locator('#results-verified').check();
+    await confirm.click();
+    const status = p.locator('[data-testid=ranking-status]');
+    await waitFor(async () => /Đã chốt/.test(await status.innerText()), { timeout: 10000, label: 'trạng thái Đã chốt' });
+    const st = await status.innerText();
+    c.check(st.includes('TTT Nguyễn Văn E2E'), 'Không hiện người xác nhận: ' + st.replace(/\s+/g, ' '));
+    const det = await resRank(a.api, B.dkId);
+    c.check(det.locked && /^KQ-/.test(det.lock?.code || ''), 'API chưa chốt / thiếu mã: ' + JSON.stringify(det.lock));
+    c.check(st.includes(det.lock.code), 'Không hiện mã xác thực ' + det.lock.code);
+    await p.locator('[data-testid=ranking-unlock]').waitFor({ timeout: 5000 });
+    // Khoá sửa điểm
+    const w = await a.api.put(`/competition-match/${B.ms[2].id}/winner`, { winner: 'blue' });
+    c.eq(w.status, 423, 'Đổi người thắng sau khi chốt phải bị chặn');
+    c.eq(w.body?.code, 'RESULT_LOCKED', 'Mã lỗi khoá');
+    c.eq((await resRank(a.api, B.dkId)).lock?.medals?.find((m) => m.medal === 'gold')?.name, 'Vàng Đỏ Một', 'HCV đổi sau khi chốt');
+    // R1 hiện Đã chốt
+    await go(p, RES);
+    await p.locator('#results-search').fill(B.name);
+    await waitFor(async () => /Đã chốt/.test(await resRow(p, B.name).innerText()), { timeout: 10000, label: 'R1 Đã chốt' });
+    // Mở khoá
+    await resRow(p, B.name).getByRole('button', { name: new RegExp('^Xem') }).click();
+    await p.locator('[data-testid=ranking-unlock]').click();
+    const reason = p.locator('#results-unlock-reason');
+    await reason.fill('sai');
+    c.eq(await p.locator('[data-testid=results-unlock-confirm]').isDisabled(), true, 'Mở khoá phải cần lý do ≥ 5 ký tự');
+    await reason.fill('Sửa người thắng chung kết theo biên bản');
+    await p.locator('[data-testid=results-unlock-confirm]').click();
+    await p.locator('[data-testid=ranking-lock]').waitFor({ timeout: 10000 });
+    await waitFor(async () => (await p.locator('[data-testid=ranking-unlock-log]').innerText()).includes('Sửa người thắng chung kết theo biên bản'), { timeout: 10000, label: 'nhật ký mở khoá' });
+    const w2 = await a.api.put(`/competition-match/${B.ms[2].id}/winner`, { winner: 'red' });
+    c.eq(w2.status, 200, 'Sửa người thắng sau khi mở khoá');
+    c.eq(a.errors.slice(errs0).length, 0, 'Lỗi JS: ' + a.errors.slice(errs0).join(' | '));
+  });
+
+  ui({
+    id: 'RES-UI-04', area: '55-results', title: 'Tổng trọng tài quyết bằng điểm → chốt Quyền → tổng sắp huy chương → in / Excel / PDF (R2 · R5 · R6)', kind: 'happy', priority: 'P0',
+    steps: ['Nội dung Quyền 4 VĐV đã chấm đủ, tắt quy tắc phụ 3 → Tổng trọng tài quyết: đưa VĐV 3 lên trên', 'Bật lại quy tắc → chốt qua API', 'Tổng sắp huy chương', 'In / xuất: In, Excel, PDF; mẫu Tổng sắp'],
+    expected: 'Sau khi quyết, VĐV 3 hạng 2 (Bạc), hết cảnh báo; tổng sắp có dòng "P. Bến Nghé" 1 Vàng 1 Bạc 1 Đồng; trang in có bảng xếp hạng + mã KQ-, không có chữ "Bản nháp"; In gọi hộp thoại in 1 lần; Excel và PDF tải về được (PDF bắt đầu %PDF); mẫu Tổng sắp có dòng đơn vị',
+  }, async (c, a) => {
+    const p = a.page;
+    const R = await rankedData(a.api);
+    if ((await resRank(a.api, R.dkId, R.content)).status !== 'complete') await R.save(R.teams[3], [7, 7, 7, 7, 7], 21);
+    const errs0 = a.errors.length;
+    const rule = 'Vẫn bằng: điểm cao nhất bị loại';
+    await go(p, '/');
+    await go(p, `${RES}/${R.dkId}?content=${encodeURIComponent(R.content)}`);
+    await p.locator('[data-testid=ranking-table]').waitFor({ timeout: 15000 });
+    try {
+      await p.getByLabel(rule).uncheck();
+      await p.locator('[data-testid=ranking-decide]').click();
+      const list = p.locator('[data-testid=results-decide-list]');
+      await list.waitFor({ timeout: 10000 });
+      await p.getByRole('button', { name: `Đưa ${R.names[2]} lên` }).click();
+      c.check((await list.locator('li').first().innerText()).includes(R.names[2]), 'Đổi thứ tự trong hộp quyết');
+      await p.locator('[data-testid=results-decide-confirm]').click();
+      const rowsOf = async () => (await p.locator('[data-testid=ranking-row]').allInnerTexts()).map((s) => s.replace(/\s+/g, ' ').trim());
+      await waitFor(async () => (await rowsOf())[1].includes(R.names[2]), { timeout: 10000, label: 'thứ tự sau khi quyết' });
+      const rows = await rowsOf();
+      c.check(new RegExp(`^2 03 ${R.names[2]} .*Bạc$`).test(rows[1]), 'Sau khi quyết, dòng 2: ' + rows[1]);
+      c.check(new RegExp(`^3 02 ${R.names[1]} .*Đồng$`).test(rows[2]), 'Sau khi quyết, dòng 3: ' + rows[2]);
+      c.eq((await resRank(a.api, R.dkId, R.content)).ties?.[0]?.rule, 'referee', 'Quy tắc phân định = Tổng trọng tài');
+    } finally {
+      await a.api.put('/results/rules', { quyen: ['sumAll', 'droppedHigh'] });
+    }
+    // Chốt qua API (luồng chốt trên màn đã kiểm ở RES-UI-03)
+    const lk = await a.api.post(`/results/ranking/${R.dkId}/lock`, { content: R.content, confirmer: 'TTT E2E', verified: true });
+    c.eq(lk.status, 200, 'Chốt Quyền: ' + JSON.stringify(lk.body).slice(0, 160));
+    const code = lk.body?.data?.lock?.code;
+    // Tổng sắp
+    await go(p, `${RES}/tally`);
+    await p.locator('[data-testid=tally-table]').waitFor({ timeout: 15000 });
+    const unitRow = p.locator('[data-testid=tally-row]').filter({ hasText: 'P. Bến Nghé' }).first();
+    await unitRow.waitFor({ timeout: 10000 });
+    c.check(/P\. Bến Nghé\s+1\s+1\s+1\s+3$/.test((await unitRow.innerText()).replace(/\s+/g, ' ').trim()), 'Dòng tổng sắp: ' + (await unitRow.innerText()).replace(/\s+/g, ' '));
+    // In nội dung
+    await go(p, printPathE2E({ dk: R.dkId, content: R.content }));
+    const preview = p.locator('[data-testid=print-preview] [data-testid=results-print-page]').first();
+    await preview.waitFor({ timeout: 15000 });
+    const pv = await p.locator('[data-testid=print-preview]').innerText();
+    c.check(pv.includes(R.names[0]) && pv.includes(code), 'Trang in thiếu VĐV / mã ' + code);
+    c.eq(await p.locator('[data-testid=print-preview] [data-testid=results-print-draft]').count(), 0, 'Nội dung đã chốt không được in chữ Bản nháp');
+    await stubPrint(p);
+    await p.locator('[data-testid=print-go]').click();
+    await waitFor(async () => (await printCount(p)) === 1, { timeout: 10000, label: 'hộp thoại in' });
+    const xl = await expectDownload(a, () => p.locator('[data-testid=print-excel]').click());
+    c.check(/\.xlsx$/i.test(xl.file), 'File Excel: ' + xl.file);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.readFile(xl.file);
+    const cells = [];
+    wb.eachSheet((ws) => ws.eachRow((r) => cells.push(r.values.join('|'))));
+    c.check(cells.some((x) => x.includes(R.names[0])), 'Excel không có VĐV hạng nhất');
+    const pdf = await expectDownload(a, () => p.locator('[data-testid=print-pdf]').click(), { timeout: 30000 });
+    c.eq(fs.readFileSync(pdf.file).subarray(0, 4).toString(), '%PDF', 'File PDF hỏng: ' + pdf.file);
+    // Mẫu tổng sắp
+    await go(p, printPathE2E({ template: 'tally' }));
+    await p.locator('[data-testid=print-preview] [data-testid=results-print-table]').first().waitFor({ timeout: 15000 });
+    c.check((await p.locator('[data-testid=print-preview]').innerText()).includes('P. Bến Nghé'), 'Mẫu tổng sắp thiếu đơn vị');
+    c.eq(a.errors.slice(errs0).length, 0, 'Lỗi JS: ' + a.errors.slice(errs0).join(' | '));
+  });
+  const printPathE2E = (q) => `${RES}/print?${new URLSearchParams(q)}`;
+
   // ════════════════════════ 70 · Đồng bộ LAN (A = app thật, B = máy thứ hai) ════════════════════════
   const openSync = async (p) => {
     await go(p, '/');

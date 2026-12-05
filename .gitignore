@@ -11,7 +11,7 @@ lib-cov
 
 pids
 logs
-results
+/results/
 tmp
 coverage
 dist

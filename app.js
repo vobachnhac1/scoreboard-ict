@@ -89,6 +89,7 @@ app.use('/api/cloud', cloudRoutes);
 app.use('/api/court', courtRoutes);
 app.use('/api/overview', require('./server/routes/overview.routes'));
 app.use('/api/draw', require('./server/routes/draw.routes'));
+app.use('/api/results', require('./server/routes/results.routes'));
 // app.use('/api', commonRoutes);
 // app.use('/api', championRoutes);
 // app.use('/api', athleteRoutes);

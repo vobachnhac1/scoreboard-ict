@@ -7,3 +7,4 @@ export { default as DataSync } from './DataSync/DataSync';
 export { default as CourtSplit } from './GeneralSetting/CourtSplit';
 export { default as CourtGroup } from './CourtGroup';
 export { default as Draw } from './Draw';
+export { default as Results } from './Results';

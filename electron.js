@@ -124,6 +124,18 @@ if (!gotTheLock) {
   let mainWindow;
   let secondaryDisplayWindow = null; // Cửa sổ hiển thị điểm phụ
 
+  // Kết quả & In (Figma R6): "Xuất PDF" – in phần .ds-print-root của trang đang mở ra PDF (A4, theo CSS @page)
+  ipcMain.handle('print:pdf', async (event, opt = {}) => {
+    const data = await event.sender.printToPDF({
+      pageSize: 'A4',
+      landscape: !!opt.landscape,
+      printBackground: true,
+      preferCSSPageSize: true,
+      margins: { top: 0, bottom: 0, left: 0, right: 0 },
+    });
+    return new Uint8Array(data);
+  });
+
   ipcMain.handle('dialog:openFolder', async () => {
     const result = await dialog.showOpenDialog({
       properties: ['openDirectory']

@@ -182,6 +182,18 @@ export default function BangDiemVoNhac() {
   // Getter để dễ sử dụng
   const scores = scoresRef.current;
 
+  // Giờ nhận và nguồn của từng điểm (biên bản lượt R11): scores.meta.judgeN = { at, src: 'phone' | 'manual' }
+  const stampMeta = (prev, next, src) => {
+    const meta = { ...(prev?.meta || {}) };
+    const at = new Date().toISOString();
+    for (let i = 1; i <= 7; i++) {
+      const k = `judge${i}`;
+      if (next[k] === undefined || next[k] === null || next[k] === "") continue;
+      if (Number(next[k]) !== Number(prev?.[k] || 0) || (!meta[k] && Number(next[k]) > 0)) meta[k] = { at, src };
+    }
+    return meta;
+  };
+
   // Waiting overlay states
   const [showWaiting, setShowWaiting] = useState(false);
   const [receivedJudges, setReceivedJudges] = useState([]);
@@ -631,7 +643,7 @@ export default function BangDiemVoNhac() {
     const scoresToCalculate = currentScores || scoresRef.current;
 
     // Loại bỏ total và hidden để chỉ lấy điểm giám định
-    const { total, hidden, ...judgeScores } = scoresToCalculate || {};
+    const { total, hidden, meta, ...judgeScores } = scoresToCalculate || {};
     // Chưa có giám định nào chấm → báo rõ (trước đây GĐ1 = 0 là im lặng không tính)
     if (!Object.keys(judgeScores).some((k) => k.startsWith("judge") && Number(judgeScores[k]) > 0)) {
       showAlert(t("ui.quyen.no_scores_to_calculate", "Chưa có điểm giám định nào để tính."));
@@ -666,6 +678,7 @@ export default function BangDiemVoNhac() {
     const newScores = {
       ...judgeScores,
       total: Number(calculatedTotal.toFixed(2)),
+      ...(meta ? { meta } : {}),
     };
     setScores(newScores);
     return newScores;
@@ -955,6 +968,7 @@ export default function BangDiemVoNhac() {
     setScores({
       ...scoresRef.current,
       [`judge${referrer}`]: response?.data?.score,
+      meta: { ...(scoresRef.current.meta || {}), [`judge${referrer}`]: { at: new Date().toISOString(), src: "phone" } },
     });
   });
 
@@ -1151,7 +1165,8 @@ export default function BangDiemVoNhac() {
           scoresRef={scoresRef}
           matchData={matchDataRef.current}
           onAgree={(data) => {
-            setScores(data);
+            const { meta: _m, ...vals } = data || {};
+            setScores({ ...vals, meta: stampMeta(scoresRef.current, vals, "manual") });
             setOpenModal(false);
           }}
           onGoBack={() => setOpenModal(false)}

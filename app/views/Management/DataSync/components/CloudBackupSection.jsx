@@ -23,7 +23,7 @@ const Banner = ({ tone = "amber", children, action }) => (
   <div
     role={tone === "red" ? "alert" : "status"}
     className={cx(
-      "flex flex-wrap items-center gap-3 rounded-lg border-l-4 bg-ws-surface px-4 py-2.5 text-sm text-ws-text",
+      "flex flex-wrap items-center gap-3 border-l-4 bg-ws-surface px-4 py-2.5 text-sm text-ws-text",
       tone === "red" ? "border-status-danger" : "border-status-warning"
     )}
   >

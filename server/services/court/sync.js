@@ -1,5 +1,6 @@
 const axios = require('axios');
 const matchDb = require('../common/db_competition_match');
+const results = require('../results');
 
 /**
  * Tự đồng bộ từng kết quả giữa các máy trong nhóm sân (Figma N5, nguyên tắc 03 – 04).
@@ -140,6 +141,8 @@ const decideMatch = (item) => {
   else if (ir < lr) accept = false;
   else conflictReason = 'BOTH_EDITED';
   if (conflictReason) return { action: 'conflict', reason: conflictReason, local };
+  // Nội dung đã chốt (R4): không ghi đè kết quả – đưa vào danh sách đối chiếu, mở khoá rồi xử lý
+  if (accept && local && results.lockedContents(item.competition_dk_id).length) return { action: 'conflict', reason: 'RESULT_LOCKED', local };
   return { action: accept ? 'apply' : 'skip', local };
 };
 
@@ -317,6 +320,8 @@ const resolveConflict = (id, { choose }) => {
   const incoming = JSON.parse(c.incoming);
   const localSnap = JSON.parse(c.local || 'null');
   const [dk, no] = c.ref.split(':').map(Number);
+  const locks = choose === 'incoming' ? results.lockedContents(dk) : [];
+  if (locks.length) throw Object.assign(new Error(results.lockedMessage(locks)), { status: 423, code: 'RESULT_LOCKED' });
   const local = findMatch(dk, no);
   const { rows } = sheetRows(dk);
   const row = sheetRowOf(rows, no);
@@ -345,6 +350,8 @@ const manualWinner = ({ competition_dk_id: dkId, match_no: no, winner, reporter 
   const m = findMatch(Number(dkId), Number(no));
   if (!m) throw Object.assign(new Error('Không tìm thấy trận'), { status: 404 });
   if (isDone(m)) throw Object.assign(new Error(`Trận ${no} đã có kết quả`), { status: 409 });
+  const locks = results.lockedContents(Number(dkId));
+  if (locks.length) throw Object.assign(new Error(results.lockedMessage(locks)), { status: 423, code: 'RESULT_LOCKED' });
   raw().prepare("UPDATE competition_match SET winner = ?, match_status = 'FIN', result_source = 'MANUAL', edit_reason = ?, edited_by = ?, updated_at = datetime('now') WHERE id = ?")
     .run(w, String(reporter).trim().slice(0, 200), court.getLabel(), m.id);
   enqueue('match', `${Number(dkId)}:${Number(no)}`);

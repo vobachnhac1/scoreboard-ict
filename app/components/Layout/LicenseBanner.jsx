@@ -96,7 +96,7 @@ export default function LicenseBanner() {
       role={tone === 'danger' ? 'alert' : 'status'}
       data-testid="license-banner"
       className={cx(
-        'mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border-l-4 bg-ws-surface px-4 py-2.5 text-sm text-ws-text',
+        'mb-4 flex flex-wrap items-center justify-between gap-3 border-l-4 bg-ws-surface px-4 py-2.5 text-sm text-ws-text',
         tone === 'danger' ? 'border-status-danger' : 'border-status-warning'
       )}
     >

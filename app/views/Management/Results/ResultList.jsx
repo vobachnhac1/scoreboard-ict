@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Btn, Card, EmptyState, FilterChips, Kbd, PageHeader, SearchField, StatusChip, cx, ui } from "../../../components/ui";
+import CourtGapBanner from "./CourtGapBanner";
 import { RESULTS_PATH, api, detailPath, disciplineLabel, errMsg, printPath, progressLabel, statusOf } from "./resultsUtils";
 
 /** Figma R1 · Kết quả theo nội dung */
@@ -68,6 +69,7 @@ export default function ResultList({ t }) {
           </>
         }
       />
+      <CourtGapBanner t={t} gaps={data?.courtGaps} className="mb-4" />
       {error && (
         <p role="alert" className="mb-4 text-sm text-status-danger">
           {error}{" "}

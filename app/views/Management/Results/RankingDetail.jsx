@@ -18,6 +18,7 @@ import {
   ruleShort,
 } from "./resultsUtils";
 import ResultBracket, { layoutBracket } from "./ResultBracket";
+import { courtPendingNote } from "./CourtGapBanner";
 import { DecisionDialog, LockDialog, UnlockDialog } from "./LockDialogs";
 
 /** Quy tắc phụ có thể bật / tắt theo môn (khớp server/shared/ranking.js RULES) */
@@ -60,6 +61,20 @@ export default function RankingDetail({ t, dkId }) {
     }
   };
 
+  // Đối kháng 1 HCĐ: Tổng trọng tài chọn VĐV nhận HCĐ giữa hai người thua bán kết
+  const decideBronze = async (name) => {
+    if (!data) return;
+    setSaving(true);
+    try {
+      setError(null);
+      setData(await api.decide(data.dk_id, { bronze: name }));
+    } catch (e) {
+      setError(errMsg(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   // Ctrl/Cmd + P → In / xuất nội dung này
   useEffect(() => {
     const onKey = (e) => {
@@ -89,7 +104,7 @@ export default function RankingDetail({ t, dkId }) {
   const kind = data.discipline;
   const isDk = kind === "dk";
   const locked = data.locked;
-  const unresolved = !isDk && data.ties.some((x) => !x.resolved);
+  const unresolved = isDk ? !!data.bronze?.needed : data.ties.some((x) => !x.resolved);
   const canLock = data.status === "complete" && !locked && !unresolved;
   const crumbStatus = locked
     ? t("ui.results.crumb_locked", "đã chốt")
@@ -104,7 +119,9 @@ export default function RankingDetail({ t, dkId }) {
         ? t("ui.results.lock_need_dk", { n: data.missing?.length || 0, defaultValue: "Còn {{n}} trận chưa có kết quả" })
         : t("ui.results.lock_need", "Còn lượt chưa có điểm")
       : unresolved
-      ? t("ui.results.lock_need_tie", "Còn VĐV bằng điểm cần Tổng trọng tài quyết")
+      ? isDk
+        ? t("ui.results.lock_need_bronze", "Cần Tổng trọng tài chọn VĐV nhận HCĐ")
+        : t("ui.results.lock_need_tie", "Còn VĐV bằng điểm cần Tổng trọng tài quyết")
       : undefined;
 
   const afterChange = (d) => {
@@ -143,19 +160,25 @@ export default function RankingDetail({ t, dkId }) {
         </p>
       )}
       {locked && data.changed && (
-        <div role="alert" className="mb-4 flex items-start gap-3 rounded-[10px] border-l-4 border-status-danger bg-ws-surface px-4 py-3 text-sm text-ws-text">
+        <div role="alert" className="mb-4 flex items-start gap-3 border-l-4 border-status-danger bg-ws-surface px-4 py-3 text-sm text-ws-text">
           <ExclamationTriangleIcon className="h-5 w-5 shrink-0 text-status-danger" aria-hidden="true" />
           {t("ui.results.changed_banner", "Điểm / kết quả trận đã thay đổi sau khi chốt (qua đồng bộ hoặc nhập gói). Tổng sắp vẫn dùng bản đã chốt. Mở khoá, kiểm tra rồi chốt lại.")}
         </div>
       )}
 
+      {isDk && data.courtPending?.length > 0 && (
+        <div role="status" className="mb-4 flex items-start gap-3 border-l-4 border-status-warning bg-ws-surface px-4 py-3 text-sm text-ws-text" data-testid="ranking-court-pending">
+          <ExclamationTriangleIcon className="h-5 w-5 shrink-0 text-status-warning" aria-hidden="true" />
+          <span>{courtPendingNote(t, data.courtPending)}</span>
+        </div>
+      )}
       <div className="flex flex-col gap-6 xl:flex-row xl:items-start">
         <div className="min-w-0 flex-1">
           {isDk ? <DkMain t={t} data={data} navigate={navigate} /> : <PerformanceMain t={t} data={data} onDecide={(tie) => setDialog({ tie })} onRecord={(r) => navigate(printPath({ template: "record", dk: data.dk_id, content: data.content, match: r.id }))} />}
         </div>
 
         <aside className="flex w-full shrink-0 flex-col gap-4 xl:w-[340px] min-[1800px]:w-[400px]">
-          {isDk ? <DkSide t={t} data={data} /> : <PerformanceSide t={t} data={data} saving={saving} saveRules={saveRules} />}
+          {isDk ? <DkSide t={t} data={data} saving={saving} saveRules={saveRules} onBronze={decideBronze} /> : <PerformanceSide t={t} data={data} saving={saving} saveRules={saveRules} />}
           <StatusCard t={t} data={data} navigate={navigate} />
         </aside>
       </div>
@@ -402,7 +425,9 @@ function FitBracket({ t, data, onOpen }) {
   );
 }
 
-function DkSide({ t, data }) {
+function DkSide({ t, data, saving, saveRules, onBronze }) {
+  const br = data.bronze || { count: 2, candidates: [] };
+  const ro = data.locked || saving;
   const order = { gold: 0, silver: 1, bronze: 2 };
   const medals = data.medals.slice().sort((a, b) => order[a.medal] - order[b.medal]);
   const checks = [
@@ -435,7 +460,46 @@ function DkSide({ t, data }) {
           ))}
           {!medals.length && <li className="text-sm text-ws-muted">{t("ui.results.medals_wait", "Huy chương hiện khi có kết quả bán kết / chung kết")}</li>}
         </ul>
-        <p className={cx("mt-3 text-xs", ui.muted)}>{t("ui.results.dk_bronze_note", "Hai VĐV thua bán kết đồng hạng ba (mỗi trận bán kết một HCĐ).")}</p>
+        {br.count === 1 && br.candidates.length === 2 && !br.thirdNo && (
+          <div className="mt-4 rounded-[10px] border border-ws-border p-3" data-testid="ranking-bronze-decision">
+            <p className="mb-2 text-sm font-medium text-ws-text">
+              {br.decided
+                ? t("ui.results.bronze_decided", "Tổng trọng tài đã chọn VĐV nhận HCĐ")
+                : t("ui.results.bronze_pick", "Tổng trọng tài chọn VĐV nhận HCĐ (không có trận tranh hạng ba)")}
+            </p>
+            <div className="flex flex-col gap-2">
+              {br.candidates.map((c) => (
+                <Btn
+                  key={c.name}
+                  variant={br.decided === c.name ? "primary" : "secondary"}
+                  disabled={ro}
+                  aria-pressed={br.decided === c.name}
+                  onClick={() => onBronze(br.decided === c.name ? "" : c.name)}
+                  data-testid="ranking-bronze-pick"
+                >
+                  <span className="truncate">{c.name}</span>
+                  <span className="ml-auto text-xs opacity-80">{t("ui.results.bronze_semi", { n: c.matchNo, defaultValue: "thua bán kết trận {{n}}" })}</span>
+                </Btn>
+              ))}
+            </div>
+          </div>
+        )}
+        <p className={cx("mt-3 text-xs", ui.muted)} data-testid="ranking-dk-bronze-note">
+          {br.count === 2
+            ? t("ui.results.dk_bronze_note", "Hai VĐV thua bán kết đồng hạng ba (mỗi trận bán kết một HCĐ).")
+            : br.thirdNo
+            ? t("ui.results.dk_bronze_note_third", { n: br.thirdNo, defaultValue: "1 HCĐ: người thắng trận tranh hạng ba (trận {{n}})." })
+            : t("ui.results.dk_bronze_note_one", "1 HCĐ: không có trận tranh hạng ba, Tổng trọng tài chọn một trong hai VĐV thua bán kết.")}
+        </p>
+        <div className="mt-3 flex items-center justify-between gap-3 text-sm">
+          <label htmlFor="ranking-dk-bronze" className={cx("whitespace-nowrap", ui.muted)}>
+            {t("ui.results.dk_bronze_count", "Số HCĐ mỗi nội dung Đối kháng")}
+          </label>
+          <select id="ranking-dk-bronze" className={cx(ui.input, "!w-24")} value={br.count} disabled={ro} onChange={(e) => saveRules({ dkBronze: Number(e.target.value) })}>
+            <option value={1}>1</option>
+            <option value={2}>2</option>
+          </select>
+        </div>
       </Card>
       <Card>
         <h2 className="mb-3 text-base font-semibold text-ws-text">{t("ui.results.checks", "Kiểm tra trước khi chốt")}</h2>

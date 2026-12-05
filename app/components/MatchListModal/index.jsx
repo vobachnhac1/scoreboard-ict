@@ -294,7 +294,7 @@ const MatchRow = ({ match, isSelected, isCurrent, onSelect, onStart, getStatusBa
     return (
       <div
         className={cx(
-          "flex min-w-0 flex-1 items-center gap-2.5 rounded-lg border-l-4 px-3 py-1.5",
+          "flex min-w-0 flex-1 items-center gap-2.5 border-l-4 px-3 py-1.5",
           isRed ? "border-red-600 bg-red-50/60 dark:bg-red-950/20" : "border-blue-600 bg-blue-50/60 dark:bg-blue-950/20"
         )}
       >

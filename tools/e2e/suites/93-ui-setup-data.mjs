@@ -1315,7 +1315,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     await go(p, printPathE2E({ template: 'cert', dk: R.dkId, content: R.content }));
     await pv.locator('[data-testid=results-cert-page]').first().waitFor({ timeout: 15000 });
     c.eq(await pv.locator('[data-testid=results-cert-page]').count(), 3, 'Số giấy chứng nhận (Vàng, Bạc, Đồng)');
-    c.eq((await p.locator('[data-testid=print-paper]').innerText()).trim(), 'A4 ngang', 'Khổ giấy chứng nhận');
+    c.eq((await p.locator('[data-testid=print-paper] option:checked').innerText()).trim(), 'A4 ngang', 'Khổ giấy chứng nhận');
     c.eq((await pv.locator('[data-testid=results-cert-name]').first().innerText()).trim(), R.names[0], 'Tên trên giấy chứng nhận Vàng');
     c.check(/Huy chương Vàng/.test(await pv.locator('[data-testid=results-cert-medal]').first().innerText()), 'Giấy đầu tiên không phải HCV');
     c.check(/GCN-\d{4}-/.test(await pv.locator('[data-testid=results-print-code]').first().innerText()), 'Thiếu số chứng nhận');
@@ -1324,6 +1324,126 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     await waitFor(async () => (await printCount(p)) === 1, { timeout: 10000, label: 'hộp thoại in giấy chứng nhận' });
     const pdf = await expectDownload(a, () => p.locator('[data-testid=print-pdf]').click(), { timeout: 30000 });
     c.eq(fs.readFileSync(pdf.file).subarray(0, 4).toString(), '%PDF', 'PDF giấy chứng nhận hỏng: ' + pdf.file);
+    c.eq(a.errors.slice(errs0).length, 0, 'Lỗi JS: ' + a.errors.slice(errs0).join(' | '));
+  });
+
+  ui({
+    id: 'RES-UI-06', area: '55-results', title: 'Cấu hình 1 HCĐ Đối kháng, khổ A5, giờ nhận / nguồn điểm Quyền, in khi còn sân chưa đồng bộ, chặn đồng bộ sau khi chốt (R3 · R6 · R6b · R11 · R4)', kind: 'happy', priority: 'P1',
+    steps: [
+      'ĐK 3 trận đã thi xong → Quy tắc: 1 HCĐ → Xếp hạng → Tổng trọng tài chọn VĐV nhận HCĐ → chốt',
+      'Máy chủ nhóm sân: nhận kết quả đổi người thắng của nội dung đã chốt',
+      'Nội dung ĐK khác có 1 trận chia cho "Sân Z" chưa về → Kết quả & In / In / xuất',
+      'Lưu điểm Quyền có giờ nhận / nguồn → biên bản lượt; chọn khổ A5',
+    ],
+    expected: '1 HCĐ: chưa chọn thì không chốt được (BRONZE_UNDECIDED), chọn xong còn đúng 1 HCĐ; đồng bộ ghi đè bị đưa vào đối chiếu RESULT_LOCKED, kết quả chốt không đổi, chọn "bản nhận về" bị chặn 423; dải cảnh báo nêu "Sân Z" và trận 3, bản in nội dung đó ghi "Tạm tính", không khối chữ ký; biên bản lượt có cột Giờ nhận, Nguồn "Điện thoại" / "Nhập tay"; A5 xem trước khổ A5',
+  }, async (c, a) => {
+    const p = a.page;
+    const api = a.api;
+    const errs0 = a.errors.length;
+    const rules0 = (await api.get('/results/rules')).body?.data;
+    const courts0 = (await api.get('/court/courts')).body?.data;
+    const hadGroup = !!(await api.get('/court/sync/status')).body?.data?.in_group;
+    const mk = async (name) => {
+      const dk = await importSheet(api, `DK-${name}`, [DK_HEAD,
+        [1, '45kg -Nam', 'BK', `A ${name}`, 'CLB Một', 'vietnam', `B ${name}`, 'CLB Hai', 'vietnam', 'THPT'],
+        [2, '45kg -Nam', 'BK', `C ${name}`, 'CLB Ba', 'vietnam', `D ${name}`, 'CLB Bốn', 'vietnam', 'THPT'],
+        [3, '45kg -Nam', 'CK', 'win.1', null, 'vietnam', 'win.2', null, 'vietnam', 'THPT']]);
+      return { dkId: dk.dkId, ms: (await matchesOf(api, dk.dkId)).sort((x, y) => Number(x.match_no) - Number(y.match_no)) };
+    };
+    let groupMade = false;
+    let gapDk = null;
+    try {
+      // ── 1 HCĐ ──
+      const one = await mk(`Một HCĐ ${S.tag}`);
+      await finishDk(api, one.ms[0], 'red', 5, 2);
+      await finishDk(api, one.ms[1], 'blue', 1, 4);
+      await finishDk(api, one.ms[2], 'red', 6, 3);
+      await api.put('/results/rules', { dkBronze: 1 });
+      await go(p, '/');
+      await go(p, `${RES}/${one.dkId}`);
+      await p.locator('[data-testid=ranking-bronze-decision]').waitFor({ timeout: 15000 });
+      c.eq(await p.locator('[data-testid=ranking-lock]').isDisabled(), true, 'Chốt phải khoá khi chưa chọn HCĐ');
+      c.eq(await p.locator('[data-testid=ranking-dk-medals] li').count(), 2, 'Chưa chọn: chỉ Vàng, Bạc');
+      const lk0 = await api.post(`/results/ranking/${one.dkId}/lock`, { confirmer: 'TT E2E', verified: true });
+      c.eq(lk0.body?.code, 'BRONZE_UNDECIDED', 'Chốt khi chưa chọn HCĐ');
+      await p.locator('[data-testid=ranking-bronze-pick]').filter({ hasText: `B ${'Một HCĐ ' + S.tag}` }).click();
+      await waitFor(async () => (await p.locator('[data-testid=ranking-dk-medals] li').count()) === 3, { timeout: 10000, label: 'HCĐ sau khi chọn' });
+      const mt = await p.locator('[data-testid=ranking-dk-medals]').innerText();
+      c.check(mt.includes(`B Một HCĐ ${S.tag}`) && !mt.includes(`C Một HCĐ ${S.tag}`), 'Danh sách huy chương 1 HCĐ: ' + mt.replace(/\s+/g, ' '));
+      c.check((await p.locator('[data-testid=ranking-dk-bronze-note]').innerText()).includes('1 HCĐ'), 'Ghi chú 1 HCĐ');
+      const lk = await api.post(`/results/ranking/${one.dkId}/lock`, { confirmer: 'TT E2E', verified: true });
+      c.eq(lk.body?.data?.locked, true, 'Chốt sau khi chọn HCĐ: ' + JSON.stringify(lk.body).slice(0, 160));
+      c.eq((lk.body?.data?.lock?.medals || []).filter((m) => m.medal === 'bronze').length, 1, 'Bản chốt có 1 HCĐ');
+
+      // ── Chặn đồng bộ sau khi chốt ──
+      if (!hadGroup) {
+        const g = await api.post('/court/group/create', {});
+        c.eq(g.status, 200, 'Tạo nhóm sân: ' + JSON.stringify(g.body).slice(0, 160));
+        groupMade = true;
+      }
+      const gid = (await api.get('/court/group')).body?.data?.group?.id;
+      const fin = one.ms[2];
+      const push = await api.post('/court/sync/push', { group_id: gid, from: { label: 'Sân Z' }, items: [{ kind: 'match', ref: `${one.dkId}:3`, competition_dk_id: one.dkId, match_no: 3,
+        fields: { ...fin, id: undefined, winner: 'blue', match_status: 'FIN', edit_rev: 99 } }] });
+      c.eq(push.body?.data?.conflict, 1, 'Đồng bộ ghi đè nội dung đã chốt phải thành đối chiếu: ' + JSON.stringify(push.body).slice(0, 200));
+      const cf = ((await api.get('/court/sync/conflicts')).body?.data?.conflicts || []).find((x) => x.reason === 'RESULT_LOCKED' && String(x.ref || '').startsWith(`${one.dkId}:`));
+      c.check(!!cf, 'Không có đối chiếu RESULT_LOCKED');
+      if (cf) {
+        const rs = await api.post(`/court/sync/conflicts/${cf.id}/resolve`, { choose: 'incoming' });
+        c.eq(rs.status, 423, 'Chọn bản nhận về khi đã chốt');
+        await api.post(`/court/sync/conflicts/${cf.id}/resolve`, { choose: 'local' });
+      }
+      const after = await resRank(api, one.dkId);
+      c.eq(after.champion, `A Một HCĐ ${S.tag}`, 'Kết quả chốt bị ghi đè');
+      c.eq(!!after.changed, false, 'Nội dung chốt bị đổi sau đồng bộ');
+
+      // ── R6b: còn sân chưa gửi kết quả ──
+      const gap = await mk(`Sân Z ${S.tag}`);
+      gapDk = gap.dkId;
+      await finishDk(api, gap.ms[0], 'red', 5, 2);
+      const self = courts0?.self || 'Sân A';
+      const sp = await api.put('/court/split', { courts: [...new Set([...(courts0?.courts || [self]), 'Sân Z'])], assignments: [{ competition_dk_id: gap.dkId, match_no: 3, court: 'Sân Z' }] });
+      c.eq(sp.status, 200, 'Chia trận cho Sân Z');
+      await go(p, '/');
+      await go(p, RES);
+      const ban = p.locator('[data-testid=results-court-gap]');
+      await ban.waitFor({ timeout: 15000 });
+      const bt = await ban.innerText();
+      c.check(bt.includes('Sân Z') && /trận 3 · /.test(bt) && bt.includes('Tạm tính'), 'Dải cảnh báo R6b: ' + bt.replace(/\s+/g, ' '));
+      await go(p, printPathE2E({ dk: gap.dkId }));
+      const pv = p.locator('[data-testid=print-preview]');
+      await pv.locator('[data-testid=results-print-page]').first().waitFor({ timeout: 15000 });
+      await p.locator('[data-testid=results-court-gap]').waitFor({ timeout: 10000 });
+      c.eq((await pv.locator('[data-testid=results-print-draft]').first().innerText()).trim().toLowerCase(), 'tạm tính', 'Dấu chìm "Tạm tính"');
+      c.eq(await pv.locator('[data-testid=results-print-signers]').count(), 0, 'Bản tạm tính không có khối chữ ký');
+
+      // ── A5 ──
+      await p.selectOption('[data-testid=print-paper]', 'A5');
+      await waitFor(async () => (await pv.locator('[data-paper=A5]').count()) > 0, { timeout: 5000, label: 'xem trước khổ A5' });
+      await p.selectOption('[data-testid=print-paper]', 'A4');
+
+      // ── R11: giờ nhận / nguồn ──
+      const R = await rankedData(api);
+      const t0 = R.teams[0];
+      const meta = { judge1: { at: '2026-11-29T02:12:03Z', src: 'phone' }, judge2: { at: '2026-11-29T02:12:05Z', src: 'manual' } };
+      if ((await resRank(api, R.dkId, R.content)).locked) await api.post(`/results/ranking/${R.dkId}/unlock`, { content: R.content, reason: 'E2E thêm giờ nhận', by: 'E2E' });
+      const sv = await api.post('/competition-match-team/save-score', { match_id: t0.id, scores: { judge1: 9, judge2: 9, judge3: 9, judge4: 9, judge5: 9, total: 27, meta }, config_system: { so_giam_dinh: 5 }, referrers: [] });
+      c.eq(sv.status, 200, 'Lưu điểm kèm giờ nhận');
+      await go(p, printPathE2E({ template: 'record', dk: R.dkId, content: R.content, match: t0.id }));
+      const jt = pv.locator('[data-testid=results-record-judges]').first();
+      await jt.waitFor({ timeout: 15000 });
+      const src = await pv.locator('[data-testid=results-record-source]').allInnerTexts();
+      c.eq(src.slice(0, 3).map((x) => x.trim()).join('|'), 'Điện thoại|Nhập tay|—', 'Cột Nguồn');
+      const at = await pv.locator('[data-testid=results-record-recv-at]').allInnerTexts();
+      c.check(/^\d\d:12:03$/.test(at[0].trim()) && at[2].trim() === '—', 'Cột Giờ nhận: ' + at.join('|'));
+      c.check((await jt.innerText()).includes('Giờ nhận'), 'Thiếu tiêu đề cột Giờ nhận');
+      c.check((await pv.innerText()).includes('GĐ2 nhập tay'), 'Nhật ký lượt chưa ghi GĐ nhập tay');
+    } finally {
+      await api.put('/results/rules', { dkBronze: rules0?.dkBronze ?? 2 });
+      if (gapDk) await api.put('/court/split', { assignments: [{ competition_dk_id: gapDk, match_no: 3, court: null }] });
+      if (courts0?.courts) await api.put('/court/courts', { courts: courts0.courts });
+      if (groupMade) await api.post('/court/group/leave', {});
+    }
     c.eq(a.errors.slice(errs0).length, 0, 'Lỗi JS: ' + a.errors.slice(errs0).join(' | '));
   });
 

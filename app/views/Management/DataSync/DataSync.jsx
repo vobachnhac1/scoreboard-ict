@@ -296,7 +296,7 @@ const DataSync = () => {
 
       {/* Figma S1e: gói dữ liệu nhận đang chờ duyệt */}
       {waitingSessions.length > 0 && (
-        <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border-l-4 border-status-warning bg-amber-50 px-4 py-3 dark:bg-amber-950/30">
+        <div role="status" className="flex flex-wrap items-center gap-3 border-l-4 border-status-warning bg-amber-50 px-4 py-3 dark:bg-amber-950/30">
           <span className={cx("min-w-[240px] flex-1 text-sm font-medium", ui.text)}>
             {t("ui.lan.pending_banner", {
               count: waitingSessions.length,
@@ -611,7 +611,7 @@ const DataSync = () => {
 
       {/* ===== Figma S1e: ĐÃ NHẬN GÓI ===== */}
       {receivedNotice && !reviewing && (
-        <div role="status" aria-live="polite" data-testid="lan-received-toast" className="fixed right-6 top-20 z-[70] flex w-[340px] items-center gap-3 rounded-xl border border-ws-line border-l-4 border-l-ws-primary bg-ws-surface px-4 py-3 shadow-xl">
+        <div role="status" aria-live="polite" data-testid="lan-received-toast" className="fixed right-6 top-20 z-[70] flex w-[340px] items-center gap-3 border border-ws-line border-l-4 border-l-ws-primary bg-ws-surface px-4 py-3 shadow-xl">
           <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-ws-primary" />
           <div className="min-w-0 flex-1">
             <div className={cx("truncate text-sm font-medium", ui.text)}>

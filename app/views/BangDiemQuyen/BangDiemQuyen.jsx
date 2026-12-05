@@ -182,6 +182,18 @@ export default function BangDiemQuyen() {
   // Getter để dễ sử dụng
   const scores = scoresRef.current;
 
+  // Giờ nhận và nguồn của từng điểm (biên bản lượt R11): scores.meta.judgeN = { at, src: 'phone' | 'manual' }
+  const stampMeta = (prev, next, src) => {
+    const meta = { ...(prev?.meta || {}) };
+    const at = new Date().toISOString();
+    for (let i = 1; i <= 7; i++) {
+      const k = `judge${i}`;
+      if (next[k] === undefined || next[k] === null || next[k] === "") continue;
+      if (Number(next[k]) !== Number(prev?.[k] || 0) || (!meta[k] && Number(next[k]) > 0)) meta[k] = { at, src };
+    }
+    return meta;
+  };
+
   // Waiting overlay states
   const [showWaiting, setShowWaiting] = useState(false);
   const [receivedJudges, setReceivedJudges] = useState([]);
@@ -651,7 +663,8 @@ export default function BangDiemQuyen() {
     const scoresToCalculate = currentScores || scoresRef.current;
 
     // Loại bỏ total và hidden để chỉ lấy điểm giám định
-    const { total, hidden, ...judgeScores } = scoresToCalculate || {};
+    const { total, hidden, meta, ...judgeScores } = scoresToCalculate || {};
+    const keepMeta = meta ? { meta } : {};
     // Chưa có giám định nào chấm → báo rõ (trước đây GĐ1 = 0 là im lặng không tính)
     if (!Object.keys(judgeScores).some((k) => k.startsWith("judge") && Number(judgeScores[k]) > 0)) {
       showAlert(t("ui.quyen.no_scores_to_calculate", "Chưa có điểm giám định nào để tính."));
@@ -664,7 +677,7 @@ export default function BangDiemQuyen() {
         Number(judgeScores.judge2 || 0) +
         Number(judgeScores.judge3 || 0);
       // Làm tròn 2 chữ số (tránh hiển thị lỗi số thực kiểu 25.200000000000003)
-      const newScores = { ...judgeScores, total: roundScore(calculatedTotal) };
+      const newScores = { ...judgeScores, total: roundScore(calculatedTotal), ...keepMeta };
       setScores(newScores);
       return newScores;
     } else if (configSystem.so_giam_dinh == 5) {
@@ -728,6 +741,7 @@ export default function BangDiemQuyen() {
         ...judgeScores,
         total: roundScore(calculatedTotal),
         hidden: { maxIndex: selectedMaxIndex, minIndex: selectedMinIndex },
+        ...keepMeta,
       };
       setScores(newScores);
       return newScores;
@@ -1026,6 +1040,7 @@ export default function BangDiemQuyen() {
     setScores({
       ...scoresRef.current,
       [`judge${referrer}`]: response?.data?.score,
+      meta: { ...(scoresRef.current.meta || {}), [`judge${referrer}`]: { at: new Date().toISOString(), src: "phone" } },
     });
   });
 
@@ -1224,7 +1239,8 @@ export default function BangDiemQuyen() {
           scoresRef={scoresRef}
           matchData={matchDataRef.current}
           onAgree={(data) => {
-            setScores(data);
+            const { meta: _m, ...vals } = data || {};
+            setScores({ ...vals, meta: stampMeta(scoresRef.current, vals, "manual") });
             setOpenModal(false);
           }}
           onGoBack={() => setOpenModal(false)}

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { cx } from "../../../components/ui";
+import { courtPendingNote } from "./CourtGapBanner";
 import { MEDAL, disciplineLabel, fmtDate, fmtDateTime, fmtLockTime, fmtScore, formulaNote, pad2, ruleShort } from "./resultsUtils";
 
 /**
@@ -134,6 +135,7 @@ export const signerList = (t, ctx, d) => [
 ];
 
 export function statusLine(t, d) {
+  if (d.courtPending?.length) return courtPendingNote(t, d.courtPending);
   if (!d.locked) return t("ui.results.pr_draft_status", "Bản nháp, chưa chốt");
   const s = t("ui.results.pr_locked", { at: fmtLockTime(d.lock.at), by: d.lock.confirmer, defaultValue: "Đã chốt {{at}} · {{by}}" });
   return d.editedAfterLock ? `${s} · ${t("ui.results.pr_edited", { n: d.unlocks.length, defaultValue: "Đã sửa sau khi chốt ({{n}} lần mở khoá)" })}` : s;
@@ -141,12 +143,14 @@ export function statusLine(t, d) {
 
 /** R7 · Kết quả nội dung – trả về mảng trang */
 export function contentPages({ t, d, ctx, opts, printedAt }) {
-  const draft = d.locked ? null : t("ui.results.pr_draft", "Bản nháp · chưa chốt");
+  // R6b: còn kết quả chưa về từ sân khác → "Tạm tính", không khối chữ ký
+  const pendingCourt = d.courtPending?.length > 0;
+  const draft = pendingCourt ? t("ui.results.pr_court_draft", "Tạm tính") : d.locked ? null : t("ui.results.pr_draft", "Bản nháp · chưa chốt");
   const kind = d.discipline;
   const code = d.code;
   const qrText = `DigiSports|${code}|${d.name}|${d.locked ? d.lock.at : "draft"}`;
   const title = t("ui.results.pr_title", { kind: disciplineLabel(t, kind), defaultValue: "Kết quả nội dung thi · {{kind}}" });
-  const signers = opts.signers ? <Signers t={t} list={signerList(t, ctx, d)} /> : null;
+  const signers = opts.signers && !pendingCourt ? <Signers t={t} list={signerList(t, ctx, d)} /> : null;
 
   if (kind === "dk") {
     const order = { gold: 0, silver: 1, bronze: 2 };
@@ -227,7 +231,11 @@ export function contentPages({ t, d, ctx, opts, printedAt }) {
         </table>
         {gi === groups.length - 1 && (
           <>
-            <p className="mt-3 text-[11px] text-slate-700">{t("ui.results.pr_dk_note", "Ghi chú: Vàng – thắng chung kết; Bạc – thua chung kết; Đồng – hai VĐV thua bán kết (đồng hạng ba).")}</p>
+            <p className="mt-3 text-[11px] text-slate-700">{d.bronze?.count === 1
+                ? d.bronze.by === "match"
+                  ? t("ui.results.pr_dk_note_third", { n: d.bronze.thirdNo, defaultValue: "Ghi chú: Vàng – thắng chung kết; Bạc – thua chung kết; Đồng – thắng trận tranh hạng ba (trận {{n}}). Giải trao 1 HCĐ." })
+                  : t("ui.results.pr_dk_note_one", "Ghi chú: Vàng – thắng chung kết; Bạc – thua chung kết; Đồng – Tổng trọng tài chọn một trong hai VĐV thua bán kết. Giải trao 1 HCĐ.")
+                : t("ui.results.pr_dk_note", "Ghi chú: Vàng – thắng chung kết; Bạc – thua chung kết; Đồng – hai VĐV thua bán kết (đồng hạng ba).")}</p>
             {signers}
           </>
         )}
@@ -316,7 +324,11 @@ export function contentPages({ t, d, ctx, opts, printedAt }) {
 
 /** R10 / R10b · Tổng sắp huy chương */
 export function tallyPages({ t, tally, ctx, opts, printedAt }) {
-  const draft = tally.final ? null : t("ui.results.pr_provisional", "Bản nháp · tạm tính");
+  const draft = tally.courtGaps?.courts?.length
+    ? t("ui.results.pr_court_draft", "Tạm tính")
+    : tally.final
+    ? null
+    : t("ui.results.pr_provisional", "Bản nháp · tạm tính");
   const groups = chunk(tally.rows, 22, 34);
   const discNames = { dk: t("ui.competition.kind_dk", "Đối kháng"), quyen: t("ui.results.pr_quyen", "Quyền thuật"), vonhac: t("ui.competition.kind_vonhac", "Võ nhạc") };
   const qrText = `DigiSports|${tally.code}|${tally.counts.locked}/${tally.total}`;

@@ -162,6 +162,16 @@ function DkRecordPage({ t, d, rec, ctx, opts, printedAt, page, pages, draft }) {
 const dropLabel = (t, x) => (x === "high" ? t("ui.results.rec_drop_high", "Loại · cao nhất") : x === "low" ? t("ui.results.rec_drop_low", "Loại · thấp nhất") : t("ui.results.rec_counted", "Có"));
 const medalLine = (t, rec, d) => (rec.medal ? `${t(MEDAL[rec.medal].key, MEDAL[rec.medal].label)} · ${d.name}` : d.name);
 
+/** R11 – giờ nhận và nguồn của một điểm giám định (điện thoại / thư ký nhập tay) */
+const RecvCells = ({ t, j }) => (
+  <>
+    <td className={cx(td, "text-center font-mono")} data-testid="results-record-recv-at">{j?.at ? fmtClock(j.at) : "—"}</td>
+    <td className={td} data-testid="results-record-source">
+      {j?.src === "phone" ? t("ui.results.src_phone", "Điện thoại") : j?.src === "manual" ? t("ui.results.src_manual", "Nhập tay") : "—"}
+    </td>
+  </>
+);
+
 function TurnRecordPage({ t, d, rec, ctx, opts, printedAt, page, pages, draft }) {
   const von = rec.kind === "vonhac";
   const n = rec.nJudges;
@@ -182,7 +192,11 @@ function TurnRecordPage({ t, d, rec, ctx, opts, printedAt, page, pages, draft })
   const log = [
     rec.timeResult && t("ui.results.rec_time", { v: rec.timeResult, defaultValue: "Thời gian bài {{v}}" }),
     ...rec.history.slice(-3).map((h) => [fmtClock(h.at), h.notes || h.action].filter(Boolean).join(" · ")),
+    ...rec.judges
+      .filter((j) => j.src === "manual")
+      .map((j) => [fmtClock(j.at), t("ui.results.rec_manual_line", { seat: j.seat, score: fmtScore(j.score), defaultValue: "GĐ{{seat}} nhập tay {{score}}" })].filter(Boolean).join(" · ")),
   ].filter(Boolean);
+  const hasMeta = rec.judges.some((j) => j.src);
   return (
     <Page draft={draft} testid="results-print-page">
       <Header t={t} ctx={ctx} opts={opts} />
@@ -218,8 +232,10 @@ function TurnRecordPage({ t, d, rec, ctx, opts, printedAt, page, pages, draft })
                 <th className={cx(th, "w-20 text-center")}>{t("ui.results.rec_group_score", "Điểm nhóm")}</th>
               </>
             ) : (
-              <th className={cx(th, "w-36")}>{t("ui.results.rec_in_total", "Tính tổng")}</th>
+              <th className={cx(th, "w-28")}>{t("ui.results.rec_in_total", "Tính tổng")}</th>
             )}
+            <th className={cx(th, "w-16 text-center")}>{t("ui.results.rec_recv_at", "Giờ nhận")}</th>
+            <th className={cx(th, "w-20")}>{t("ui.results.rec_source", "Nguồn")}</th>
           </tr>
         </thead>
         <tbody>
@@ -236,6 +252,7 @@ function TurnRecordPage({ t, d, rec, ctx, opts, printedAt, page, pages, draft })
                       <td className={cx(td, "text-center font-mono")}>{i === 0 && g.avg !== null ? g.avg.toFixed(2) : ""}</td>
                       <td className={cx(td, "text-center")}>{i === 0 ? `${Math.round(g.weight * 100)}%` : ""}</td>
                       <td className={cx(td, "text-center font-mono")}>{i === 0 && g.weighted !== null ? g.weighted.toFixed(3) : ""}</td>
+                      <RecvCells t={t} j={j} />
                     </tr>
                   );
                 })
@@ -246,6 +263,7 @@ function TurnRecordPage({ t, d, rec, ctx, opts, printedAt, page, pages, draft })
                   <td className={td}>{j.name}</td>
                   <td className={cx(td, "text-center font-mono font-semibold", j.dropped && "font-normal text-slate-500 line-through")}>{fmtScore(j.score)}</td>
                   <td className={cx(td, j.dropped && "text-slate-500")}>{dropLabel(t, j.dropped)}</td>
+                  <RecvCells t={t} j={j} />
                 </tr>
               ))}
           <tr className="font-semibold">
@@ -265,6 +283,8 @@ function TurnRecordPage({ t, d, rec, ctx, opts, printedAt, page, pages, draft })
                 <td className={td} />
               </>
             )}
+            <td className={td} />
+            <td className={td} />
           </tr>
         </tbody>
       </table>
@@ -279,7 +299,7 @@ function TurnRecordPage({ t, d, rec, ctx, opts, printedAt, page, pages, draft })
         </Box>
         <Box title={t("ui.results.rec_log", "Nhật ký lượt")}>
           <div className="text-[11px] leading-5">
-            {log.length ? log.map((x, i) => <div key={i}>{x}</div>) : <span className="text-slate-500">{t("ui.results.rec_log_none", "Máy chỉ lưu điểm cuối của lượt")}</span>}
+            {log.length ? log.map((x, i) => <div key={i}>{x}</div>) : <span className="text-slate-500">{hasMeta ? t("ui.results.rec_log_phone", "Mọi điểm nhận từ điện thoại giám định") : t("ui.results.rec_log_none", "Máy chỉ lưu điểm cuối của lượt")}</span>}
           </div>
         </Box>
       </div>

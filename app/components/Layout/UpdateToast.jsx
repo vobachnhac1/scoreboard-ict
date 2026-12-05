@@ -63,7 +63,7 @@ export default function UpdateToast() {
     <div
       role="status"
       data-testid="update-toast"
-      className="fixed right-6 top-[68px] z-40 flex w-[352px] items-center gap-3 rounded-xl border-l-4 border-status-info bg-ws-surface py-2.5 pl-4 pr-2 shadow-lg"
+      className="fixed right-6 top-[68px] z-40 flex w-[352px] items-center gap-3 border-l-4 border-status-info bg-ws-surface py-2.5 pl-4 pr-2 shadow-lg"
     >
       <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-status-info" />
       <div className="min-w-0 flex-1">

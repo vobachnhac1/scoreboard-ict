@@ -5,7 +5,8 @@ import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import { Btn, Card, Checkbox, Kbd, PageHeader, cx, ui } from "../../../components/ui";
 import { printContext } from "../Draw/drawUtils";
-import { MEDAL, RESULTS_PATH, api, disciplineLabel, errMsg, fmtDateTime, pad2 } from "./resultsUtils";
+import { MEDAL, RESULTS_PATH, api, disciplineLabel, errMsg, fmtClock, fmtDateTime, pad2 } from "./resultsUtils";
+import CourtGapBanner from "./CourtGapBanner";
 import { A4, buildPages, signerList } from "./ResultPrintPages";
 import { A4_LANDSCAPE, certEntries, certPages, recordPages } from "./ResultRecordPages";
 
@@ -113,6 +114,9 @@ export default function PrintCenter({ t }) {
   );
   const landscape = template === "cert";
   const paper = landscape ? A4_LANDSCAPE : A4;
+  // Khổ A5: trang dựng theo A4 rồi thu theo tỉ lệ A5/A4 (1/√2) khi xem trước, in và xuất PDF
+  const a5 = opts.paper === "A5";
+  const zoom = a5 ? Math.SQRT1_2 : 1;
   const drafts = template === "tally" ? (tally && !tally.final ? 1 : 0) : contents.filter((d) => !d.locked).length;
   const canPrint = pages.length > 0 && !busy;
 
@@ -122,7 +126,7 @@ export default function PrintCenter({ t }) {
     const id = setTimeout(async () => {
       try {
         if (job.mode === "pdf" && window.electron?.printToPdf) {
-          const bytes = await window.electron.printToPdf({ landscape });
+          const bytes = await window.electron.printToPdf({ landscape, pageSize: a5 ? "A5" : "A4" });
           saveAs(new Blob([bytes], { type: "application/pdf" }), `${fileName()}.pdf`);
           setJob(null);
           setBusy(false);
@@ -220,7 +224,7 @@ export default function PrintCenter({ t }) {
             [3, 4, 13].forEach((c) => (ws.getColumn(c).width = 26));
           } else {
             const n = recs[0]?.nJudges || d.nJudges;
-            ws.addRow(["Lượt", "VĐV / đội", "Đơn vị", ...Array.from({ length: n }, (_, i) => `GĐ${i + 1}`), "Bị loại", "Tổng", "Hạng", "Huy chương", "Mã xác thực"]).font = { bold: true };
+            ws.addRow(["Lượt", "VĐV / đội", "Đơn vị", ...Array.from({ length: n }, (_, i) => `GĐ${i + 1}`), "Bị loại", "Tổng", "Hạng", "Huy chương", "Giờ nhận · nguồn", "Mã xác thực"]).font = { bold: true };
             recs.forEach((r) =>
               ws.addRow([
                 pad2(r.turn),
@@ -231,6 +235,10 @@ export default function PrintCenter({ t }) {
                 r.total ?? "",
                 r.rank ?? "",
                 medalText(r.medal),
+                r.judges
+                  .filter((j) => j.at || j.src)
+                  .map((j) => `GĐ${j.seat} ${fmtClock(j.at)} ${j.src === "phone" ? "điện thoại" : j.src === "manual" ? "nhập tay" : ""}`.trim())
+                  .join("; "),
                 r.code,
               ])
             );
@@ -283,7 +291,7 @@ export default function PrintCenter({ t }) {
       desc: t("ui.results.tpl_record_desc2", "Mỗi trận / lượt một trang: điểm theo hiệp hoặc từng giám định, kết quả, chữ ký"),
     },
     { key: "tally", title: t("ui.results.tpl_tally", "Tổng sắp huy chương"), desc: t("ui.results.tpl_tally_desc", "Theo đơn vị, chỉ nội dung đã chốt") },
-    { key: "cert", title: t("ui.results.tpl_cert", "Giấy chứng nhận"), desc: t("ui.results.tpl_cert_desc2", "Cho VĐV / đơn vị đạt huy chương · A4 ngang") },
+    { key: "cert", title: t("ui.results.tpl_cert", "Giấy chứng nhận"), desc: t("ui.results.tpl_cert_desc2", "Cho VĐV / đơn vị đạt huy chương · A4 / A5 ngang") },
   ];
   const signers = ctx ? signerList(t, ctx, null) : [];
 
@@ -323,6 +331,7 @@ export default function PrintCenter({ t }) {
           {error}
         </p>
       )}
+      <CourtGapBanner t={t} gaps={tally?.courtGaps} className="mb-4" />
       <div className="flex flex-col gap-6 xl:flex-row xl:items-start">
         <Card className="flex w-full shrink-0 flex-col gap-6 p-5 xl:w-[440px]">
           <fieldset>
@@ -389,10 +398,13 @@ export default function PrintCenter({ t }) {
             <legend className="mb-2 text-sm font-medium text-ws-text">{t("ui.results.paper", "Giấy và số bản")}</legend>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <div className="mb-1 text-xs text-ws-muted">{t("ui.results.paper_size", "Khổ")}</div>
-                <div className={cx(ui.input, "flex items-center")} data-testid="print-paper">
-                  {landscape ? t("ui.results.paper_a4l", "A4 ngang") : t("ui.results.paper_a4p", "A4 dọc")}
-                </div>
+                <label htmlFor="print-paper" className="mb-1 block text-xs text-ws-muted">
+                  {t("ui.results.paper_size", "Khổ")}
+                </label>
+                <select id="print-paper" className={ui.input} value={a5 ? "A5" : "A4"} onChange={(e) => setOpt("paper", e.target.value)} data-testid="print-paper">
+                  <option value="A4">{landscape ? t("ui.results.paper_a4l", "A4 ngang") : t("ui.results.paper_a4p", "A4 dọc")}</option>
+                  <option value="A5">{landscape ? t("ui.results.paper_a5l", "A5 ngang") : t("ui.results.paper_a5p", "A5 dọc")}</option>
+                </select>
               </div>
               <div>
                 <label htmlFor="print-copies" className="mb-1 block text-xs text-ws-muted">
@@ -442,8 +454,8 @@ export default function PrintCenter({ t }) {
           </p>
           <div className="ds-print-preview mx-auto flex flex-col items-center gap-4" data-testid="print-preview">
             {pages.map((p, i) => (
-              <div key={i} className="overflow-hidden bg-white shadow-lg" style={{ width: paper.w * PREVIEW_SCALE, height: paper.h * PREVIEW_SCALE }}>
-                <div style={{ transform: `scale(${PREVIEW_SCALE})`, transformOrigin: "top left", width: paper.w }}>{p}</div>
+              <div key={i} className="overflow-hidden bg-white shadow-lg" style={{ width: paper.w * PREVIEW_SCALE * zoom, height: paper.h * PREVIEW_SCALE * zoom }} data-paper={a5 ? "A5" : "A4"}>
+                <div style={{ transform: `scale(${PREVIEW_SCALE * zoom})`, transformOrigin: "top left", width: paper.w }}>{p}</div>
               </div>
             ))}
           </div>
@@ -452,8 +464,8 @@ export default function PrintCenter({ t }) {
 
       {printPages &&
         createPortal(
-          <div className="ds-print-root" data-testid="results-print">
-            <style>{`@media print { @page { size: A4 ${landscape ? "landscape" : "portrait"}; margin: 0; } body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }`}</style>
+          <div className="ds-print-root" data-testid="results-print" data-paper={a5 ? "A5" : "A4"} style={a5 ? { zoom } : undefined}>
+            <style>{`@media print { @page { size: ${a5 ? "A5" : "A4"} ${landscape ? "landscape" : "portrait"}; margin: 0; } body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }`}</style>
             {printPages}
           </div>,
           document.body

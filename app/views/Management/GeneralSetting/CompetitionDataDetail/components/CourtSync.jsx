@@ -53,7 +53,7 @@ export const SyncBanner = ({ st, conflictsHere, onOpenConflict, onExport }) => {
   return (
     <div className="mb-3 flex flex-col gap-2">
       {offline.map((p) => (
-        <div key={p.label} role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border-l-4 border-amber-500 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+        <div key={p.label} role="status" className="flex flex-wrap items-center justify-between gap-3 border-l-4 border-amber-500 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
           <span>
             {t("ui.sync.offline_banner", "Mất kết nối với {{label}} từ {{time}} ({{min}} phút). Máy này vẫn chấm bình thường; {{pending}} kết quả đang chờ, tự gửi khi nối lại. Kiểm tra dây mạng hoặc bộ phát Wi-Fi.", {
               label: p.label, time: hhmm(p.offline_since), min: Math.max(0, Math.round((p.offline_sec || 0) / 60)), pending: p.pending,
@@ -71,7 +71,7 @@ export const SyncBanner = ({ st, conflictsHere, onOpenConflict, onExport }) => {
         </div>
       ) : null}
       {conflictsHere?.length ? (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border-l-4 border-red-600 bg-red-50 px-4 py-3 text-sm text-red-900 dark:bg-red-950/30 dark:text-red-200">
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border-l-4 border-red-600 bg-red-50 px-4 py-3 text-sm text-red-900 dark:bg-red-950/30 dark:text-red-200">
           <span>{t("ui.sync.conflict_banner", "{{count}} trận có hai kết quả khác nhau giữa các máy. Chọn bản đúng trước khi in kết quả.", { count: conflictsHere.length })}</span>
           <Btn size="sm" variant="danger-outline" onClick={() => onOpenConflict(conflictsHere[0])}>{t("ui.sync.reconcile", "Đối chiếu")}</Btn>
         </div>
@@ -141,7 +141,9 @@ export const ConflictDialog = ({ conflict, selfLabel, onClose, onResolved }) => 
     >
       <div className="flex flex-col gap-4">
         <p className={cx("text-sm", ui.text)}>
-          {manual
+          {conflict.reason === "RESULT_LOCKED"
+            ? t("ui.sync.conflict_locked", "Nội dung đã chốt kết quả nên kết quả từ {{peer}} chưa được ghi. Muốn dùng kết quả này: mở khoá (ghi lý do) ở màn Kết quả & In rồi chọn lại; giữ bản trên máy này thì kết quả đã chốt không đổi.", { peer: conflict.from_label })
+            : manual
             ? t("ui.sync.conflict_manual", "Máy này đã nhập tay người thắng; kết quả từ {{peer}} vừa về lại khác. Chọn bản đúng.", { peer: conflict.from_label })
             : t("ui.sync.conflict_both", "Hai máy cùng sửa trận này lúc mất kết nối. Chọn bản đúng; bản được chọn gửi cho mọi máy trong nhóm.")}
         </p>

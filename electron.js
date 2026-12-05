@@ -124,10 +124,10 @@ if (!gotTheLock) {
   let mainWindow;
   let secondaryDisplayWindow = null; // Cửa sổ hiển thị điểm phụ
 
-  // Kết quả & In (Figma R6): "Xuất PDF" – in phần .ds-print-root của trang đang mở ra PDF (A4, theo CSS @page)
+  // Kết quả & In (Figma R6): "Xuất PDF" – in phần .ds-print-root của trang đang mở ra PDF (A4 hoặc A5, theo CSS @page)
   ipcMain.handle('print:pdf', async (event, opt = {}) => {
     const data = await event.sender.printToPDF({
-      pageSize: 'A4',
+      pageSize: opt.pageSize === 'A5' ? 'A5' : 'A4',
       landscape: !!opt.landscape,
       printBackground: true,
       preferCSSPageSize: true,

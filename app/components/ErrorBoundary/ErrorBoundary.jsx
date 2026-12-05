@@ -103,7 +103,7 @@ const ErrorFallback = ({ error, errorInfo, errorCount, resetError, navigate }) =
                 <h2 className="text-lg font-bold text-gray-900">Chi tiết lỗi:</h2>
               </div>
 
-              <div className="bg-red-50 border-l-4 border-red-500 p-4 rounded-r">
+              <div className="bg-red-50 border-l-4 border-red-500 p-4">
                 <p className="text-red-800 font-semibold mb-1">
                   {error?.message || 'Unknown error occurred'}
                 </p>

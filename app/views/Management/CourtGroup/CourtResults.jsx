@@ -179,7 +179,7 @@ export function UsbImportDialog({ onClose, onDone, onReconcile }) {
     {
       tone: "bg-amber-500",
       label: t("ui.usb.pv_conflict", "Lệch với máy này"),
-      hint: c0 ? t(c0.reason === "MANUAL_VS_REAL" ? "ui.usb.pv_conflict_manual" : "ui.usb.pv_conflict_both", c0.reason === "MANUAL_VS_REAL" ? "Trận {{no}}: máy này đã nhập tay người thắng khác" : "Trận {{no}}: hai máy cùng sửa, khác người thắng", { no: c0.match_no }) : t("ui.usb.pv_none", "Không có"),
+      hint: c0 ? (c0.reason === "RESULT_LOCKED" ? t("ui.usb.pv_conflict_locked", "Trận {{no}}: nội dung đã chốt kết quả, không ghi đè", { no: c0.match_no }) : t(c0.reason === "MANUAL_VS_REAL" ? "ui.usb.pv_conflict_manual" : "ui.usb.pv_conflict_both", c0.reason === "MANUAL_VS_REAL" ? "Trận {{no}}: máy này đã nhập tay người thắng khác" : "Trận {{no}}: hai máy cùng sửa, khác người thắng", { no: c0.match_no })) : t("ui.usb.pv_none", "Không có"),
       n: pv.conflicts.length,
     },
   ] : [];

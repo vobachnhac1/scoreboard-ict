@@ -717,6 +717,33 @@ class SyncService {
     /**
      * Apply changes từ staging vào database thực
      */
+    /**
+     * Bản ghi đồng bộ có ghi vào nội dung đã chốt không → thông báo lỗi (null nếu không).
+     * competition_dk: cả sheet (danh sách + trận/đội đi kèm); competition_match_team: đội/bài đã có trên máy.
+     */
+    lockedTarget(staging) {
+        const results = require('../results');
+        const { table_name, record_data = {}, mapping_to_id, meta } = staging;
+        const ids = new Set();
+        if (table_name === 'competition_dk') {
+            if (mapping_to_id) ids.add(Number(mapping_to_id));
+            if (meta?.record_id) ids.add(Number(meta.record_id));
+            if (record_data.sheet_name != null) {
+                for (const r of this.db.prepare('SELECT id FROM competition_dk WHERE sheet_name = ? AND file_name IS ?').all(record_data.sheet_name, record_data.file_name ?? null)) ids.add(r.id);
+            }
+        } else if (table_name === 'competition_match_team') {
+            const sheet = record_data._dk_sheet_name;
+            const dk = sheet != null ? this.db.prepare('SELECT id FROM competition_dk WHERE sheet_name = ? AND file_name IS ? ORDER BY id DESC LIMIT 1').get(sheet, record_data._dk_file_name ?? null) : null;
+            if (dk) {
+                const content = record_data.match_name;
+                const locks = results.lockedContents(dk.id).filter((l) => content == null || String(l.content) === String(content).trim());
+                return locks.length ? results.lockedMessage(locks) : null;
+            }
+        }
+        const locks = [...ids].flatMap((id) => results.lockedContents(id));
+        return locks.length ? results.lockedMessage(locks) : null;
+    }
+
     async applyStagingChanges(sessionId) {
         try {
             // Lấy tất cả staging records của session
@@ -739,6 +766,13 @@ class SyncService {
                             staging_id: staging.id,
                             error: `Table ${table_name} không tồn tại`
                         });
+                        continue;
+                    }
+                    // Nội dung đã chốt kết quả (R4): không ghi đè – báo lỗi để mở khoá rồi áp dụng lại
+                    const lockErr = action === 'skip' ? null : this.lockedTarget(staging);
+                    if (lockErr) {
+                        results.skipped++;
+                        results.errors.push({ staging_id: staging.id, code: 'RESULT_LOCKED', error: lockErr });
                         continue;
                     }
                     // Trường hợp: Cập nhật từng dòng

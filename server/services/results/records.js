@@ -159,7 +159,19 @@ function turnRecord(t, dk, sys, rankRow, rankCount) {
     dropHigh = vals.indexOf(Math.max(...vals));
     dropLow = vals.findIndex((v, i) => v === Math.min(...vals) && i !== dropHigh);
   }
-  const judges = vals.map((v, i) => ({ seat: i + 1, name: nameOf(i + 1), score: v, dropped: i === dropHigh ? 'high' : i === dropLow ? 'low' : null }));
+  // Giờ nhận / nguồn từng điểm do bảng điểm ghi (scores.meta.judgeN = { at, src: 'phone' | 'manual' }); bản cũ không có → null
+  const meta = scores.meta && typeof scores.meta === 'object' ? scores.meta : {};
+  const judges = vals.map((v, i) => {
+    const m = meta[`judge${i + 1}`] || {};
+    return {
+      seat: i + 1,
+      name: nameOf(i + 1),
+      score: v,
+      dropped: i === dropHigh ? 'high' : i === dropLow ? 'low' : null,
+      at: v !== null && m.at ? str(m.at) : null,
+      src: v !== null && (m.src === 'phone' || m.src === 'manual') ? m.src : null,
+    };
+  });
   const finished = t.match_status === 'FIN';
   const total = finished && scores.total !== undefined && scores.total !== null && scores.total !== '' ? ranking.round2(scores.total) : null;
   let groups = null;

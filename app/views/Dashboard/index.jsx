@@ -293,7 +293,7 @@ export default function Dashboard() {
         )}
 
         {resume && (
-          <section className="flex items-center gap-6 rounded-xl border-l-4 border-ws-primary bg-ws-surface px-6 py-5" aria-label={t("ui.dashboard.live", "Đang thi")}>
+          <section className="flex items-center gap-6 border-l-4 border-ws-primary bg-ws-surface px-6 py-5" aria-label={t("ui.dashboard.live", "Đang thi")}>
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <StatusChip tone="info">{t("ui.dashboard.live", "Đang thi")}</StatusChip>
               <p className="truncate text-[20px] font-semibold leading-7 text-ws-text">{resumeTitle}</p>

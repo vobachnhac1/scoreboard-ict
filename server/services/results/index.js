@@ -68,6 +68,8 @@ function getRules() {
     quyen: ranking.normRules('quyen', v.quyen),
     vonhac: ranking.normRules('vonhac', v.vonhac),
     bronze: Number(v.bronze) === 2 ? 2 : 1,
+    // Đối kháng: mặc định 2 HCĐ (hai VĐV thua bán kết); 1 = trận tranh hạng ba hoặc Tổng trọng tài quyết
+    dkBronze: Number(v.dkBronze) === 1 ? 1 : 2,
     tallyOrder: v.tallyOrder === 'total' ? 'total' : 'gold',
     signers: { secretary: cleanName(v.signers?.secretary), referee: cleanName(v.signers?.referee), head: cleanName(v.signers?.head) },
   };
@@ -79,6 +81,7 @@ function saveRules(body = {}) {
     quyen: body.quyen !== undefined ? ranking.normRules('quyen', body.quyen) : cur.quyen,
     vonhac: body.vonhac !== undefined ? ranking.normRules('vonhac', body.vonhac) : cur.vonhac,
     bronze: body.bronze !== undefined ? (Number(body.bronze) === 2 ? 2 : 1) : cur.bronze,
+    dkBronze: body.dkBronze !== undefined ? (Number(body.dkBronze) === 1 ? 1 : 2) : cur.dkBronze,
     tallyOrder: body.tallyOrder !== undefined ? (body.tallyOrder === 'total' ? 'total' : 'gold') : cur.tallyOrder,
     signers:
       body.signers !== undefined
@@ -134,8 +137,13 @@ function dkData(dkId) {
         WHERE m.competition_dk_id = ?`
     )
     .all(dk.id);
-  const b = buildBracket(matches, dkUnits(dk, matches));
-  const hash = sha(matches.map((m) => [m.id, m.winner || '', m.red_score ?? '', m.blue_score ?? '', m.red_name, m.blue_name]).sort());
+  const rules = getRules();
+  const decision = cfgGet('result_decision', keyOf(dk.id, null), null);
+  const b = buildBracket(matches, dkUnits(dk, matches), { bronze: rules.dkBronze, decision: decision?.bronze });
+  const hash = sha([
+    ...matches.map((m) => [m.id, m.winner || '', m.red_score ?? '', m.blue_score ?? '', m.red_name, m.blue_name]).sort(),
+    ...(rules.dkBronze === 1 ? [['bronze', b.bronze.decided || '']] : []),
+  ]);
   const lastAt = matches.reduce((a, m) => (m.updated_at && m.updated_at > a ? m.updated_at : a), '');
   return { dk, bracket: b, hash, lastAt };
 }
@@ -248,6 +256,7 @@ function lock(dkId, content, body = {}) {
   const d = detailOf(dkId, content);
   if (d.status !== 'complete') throw fail(409, 'Nội dung chưa đủ kết quả, chưa chốt được', 'NOT_COMPLETE');
   if (d.locked) throw fail(409, 'Nội dung đã chốt', 'ALREADY_LOCKED');
+  if (d.discipline === 'dk' && d.bronze?.needed) throw fail(409, 'Cấu hình 1 HCĐ: cần Tổng trọng tài chọn VĐV nhận HCĐ giữa hai người thua bán kết trước khi chốt', 'BRONZE_UNDECIDED');
   if (d.discipline !== 'dk' && d.ties.some((t) => !t.resolved)) throw fail(409, 'Còn VĐV bằng điểm chưa phân định, cần Tổng trọng tài quyết trước khi chốt', 'TIE_UNRESOLVED');
   const confirmer = cleanName(body.confirmer);
   if (!confirmer) throw fail(400, 'Chọn người xác nhận', 'NO_CONFIRMER');
@@ -281,6 +290,16 @@ function unlock(dkId, content, body = {}) {
 function decide(dkId, content, body = {}) {
   const name = contentOf(dkId, content);
   if (lockOf(dkId, name)) throw fail(423, 'Nội dung đã chốt. Mở khoá trước khi đổi thứ tự', 'LOCKED');
+  const dk = raw().prepare('SELECT id, sheet_name FROM competition_dk WHERE id = ?').get(Number(dkId));
+  if (dk && disciplineOf(dk.sheet_name) === 'dk') {
+    // Đối kháng 1 HCĐ: { bronze: tên VĐV } (rỗng = bỏ quyết định)
+    const pick = str(body.bronze);
+    const cand = dkData(dk.id).bracket.bronze;
+    if (pick && !cand.candidates.some((c) => c.name === pick)) throw fail(400, 'VĐV không thuộc hai người thua bán kết', 'BAD_BRONZE');
+    cfgSet('result_decision', keyOf(dk.id, null), pick ? { bronze: pick } : null);
+    if (pick) pushLog(dk.id, null, { action: 'decide', bronze: pick, by: cleanName(body.by) });
+    return detailOf(dk.id, null);
+  }
   const ids = Array.isArray(body.ids) ? body.ids.map(Number).filter(Number.isFinite) : [];
   const cur = cfgGet('result_decision', keyOf(dkId, name), []) || [];
   // gộp: nhóm mới thay chỗ các id cũ trùng
@@ -291,6 +310,19 @@ function decide(dkId, content, body = {}) {
 }
 
 /** Chặn sửa điểm khi nội dung đã chốt (gắn vào các route lưu điểm / người thắng) */
+/** Nội dung đã chốt của một sheet: [{ content, name, at, confirmer }] – dùng để chặn đồng bộ ghi đè kết quả */
+function lockedContents(dkId) {
+  return raw()
+    .prepare("SELECT child_key, value FROM config_values WHERE key = 'result_lock' AND child_key LIKE ?")
+    .all(`${Number(dkId)}|%`)
+    .map((r) => {
+      const v = parse(r.value, {}) || {};
+      return { content: r.child_key.slice(String(Number(dkId)).length + 1), name: v.name || '', at: v.at, confirmer: v.confirmer };
+    });
+}
+const lockedMessage = (list) =>
+  `Nội dung "${list.map((x) => x.name || x.content).join('", "')}" đã chốt kết quả – mở khoá (ghi lý do) ở màn Kết quả & In trước khi nhận dữ liệu đồng bộ`;
+
 function lockedFor({ teamId, matchId }) {
   const db = raw();
   if (teamId) {
@@ -305,10 +337,59 @@ function lockedFor({ teamId, matchId }) {
 }
 
 /* ------------------------------------------------------------------ */
+/* R6b – in khi còn sân chưa đồng bộ                                    */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Trận Đối kháng chia cho sân khác (Nhóm sân, N1) mà máy này chưa có kết quả.
+ * null khi máy không ở trong nhóm sân hoặc không thiếu trận nào.
+ * → { self, courts: [{ court, online, offlineSince, pendingOut, matches: [{ dk_id, no }], contents: [{ dk_id, name, nos }] }], dkIds }
+ */
+function courtGaps() {
+  let st;
+  try {
+    // nạp muộn: court/sync cũng require module này
+    if (!require('../court/group').readGroup()) return null;
+    st = require('../court/sync').status();
+  } catch {
+    return null;
+  }
+  if (!st?.in_group) return null;
+  const rows = raw()
+    .prepare(
+      `SELECT m.match_no, m.court, m.competition_dk_id AS dk_id, d.sheet_name
+         FROM competition_match m JOIN competition_dk d ON d.id = m.competition_dk_id
+        WHERE m.court IS NOT NULL AND m.court <> ? AND (m.winner IS NULL OR m.winner NOT IN ('red', 'blue'))
+        ORDER BY m.court, d.id, CAST(m.match_no AS INTEGER)`
+    )
+    .all(st.self);
+  if (!rows.length) return null;
+  const byCourt = new Map();
+  for (const r of rows) {
+    if (!byCourt.has(r.court)) {
+      const p = (st.peers || []).find((x) => x.label === r.court);
+      byCourt.set(r.court, { court: r.court, online: p ? p.online : null, offlineSince: p?.offline_since || null, pendingOut: p?.pending || 0, matches: [], contents: [] });
+    }
+    const c = byCourt.get(r.court);
+    const no = Number(r.match_no);
+    c.matches.push({ dk_id: r.dk_id, no });
+    let ct = c.contents.find((x) => x.dk_id === r.dk_id);
+    if (!ct) c.contents.push((ct = { dk_id: r.dk_id, name: displayName(r.sheet_name), nos: [] }));
+    ct.nos.push(no);
+  }
+  const courts = [...byCourt.values()];
+  return { self: st.self, courts, dkIds: [...new Set(rows.map((r) => r.dk_id))] };
+}
+
+/** Phần thiếu của một nội dung Đối kháng: [{ court, nos }] */
+const courtPendingOf = (gaps, dkId) =>
+  (gaps?.courts || []).flatMap((c) => c.contents.filter((x) => x.dk_id === Number(dkId)).map((x) => ({ court: c.court, online: c.online, nos: x.nos })));
+
+/* ------------------------------------------------------------------ */
 /* R1 / R2 / R3                                                         */
 /* ------------------------------------------------------------------ */
 
-function detailOf(dkId, content) {
+function detailOf(dkId, content, gaps) {
   const dk = raw().prepare('SELECT id, sheet_name, data FROM competition_dk WHERE id = ?').get(Number(dkId));
   if (!dk) throw fail(404, 'Không tìm thấy nội dung', 'NOT_FOUND');
   const discipline = disciplineOf(dk.sheet_name);
@@ -327,6 +408,7 @@ function detailOf(dkId, content) {
       ...bracket,
       roundNames: Array.from({ length: bracket.rounds }, (_, i) => roundName(i + 1, bracket.rounds)),
       finished: bracket.done,
+      courtPending: courtPendingOf(gaps === undefined ? courtGaps() : gaps, dk.id),
     };
   } else {
     d = performanceRank(dk, content);
@@ -347,6 +429,7 @@ const rowOf = (dk, d) => ({
   status: d.locked ? 'locked' : d.status,
   lockedAt: d.lock?.at || null,
   changed: !!d.changed,
+  courtPending: d.courtPending || [],
   first:
     d.status === 'complete' || d.locked
       ? d.discipline === 'dk'
@@ -358,9 +441,10 @@ const rowOf = (dk, d) => ({
 /** Mọi nội dung (đã tính chi tiết) – dùng cho R1, R5, R6 */
 function allDetails() {
   const out = [];
+  const gaps = courtGaps();
   for (const dk of raw().prepare('SELECT id, sheet_name FROM competition_dk ORDER BY id').all()) {
     if (disciplineOf(dk.sheet_name) === 'dk') {
-      out.push({ dk, d: detailOf(dk.id, null) });
+      out.push({ dk, d: detailOf(dk.id, null, gaps) });
       continue;
     }
     const names = raw()
@@ -381,7 +465,7 @@ function list() {
   const stats = { locked: 0, complete: 0, running: 0, pending: 0 };
   rows.forEach((r) => (stats[r.status] += 1));
   const sys = readSystem();
-  return { tournament: sys.ten_giai_dau || '', rows, stats };
+  return { tournament: sys.ten_giai_dau || '', rows, stats, courtGaps: courtGaps() };
 }
 
 /** R2 / R3 – chi tiết một nội dung */
@@ -433,6 +517,7 @@ function tally({ discipline } = {}) {
     counts,
     total,
     final: total > 0 && counts.locked === total,
+    courtGaps: courtGaps(),
     order: rules.tallyOrder,
     lastLockAt,
     code: verifyCode(counts.locked === total && total ? 'TS' : 'TT', 0, hash),
@@ -450,6 +535,9 @@ module.exports = {
   unlock,
   decide,
   lockedFor,
+  courtGaps,
+  lockedContents,
+  lockedMessage,
   tally,
   disciplineOf,
   displayName,

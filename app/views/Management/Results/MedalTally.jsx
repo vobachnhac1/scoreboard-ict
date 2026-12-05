@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Btn, Card, EmptyState, FilterChips, Kbd, PageHeader, cx, ui } from "../../../components/ui";
+import CourtGapBanner from "./CourtGapBanner";
 import { MEDAL, RESULTS_PATH, api, disciplineLabel, errMsg, printPath } from "./resultsUtils";
 
 /** Figma R5 · Tổng sắp huy chương: chỉ nội dung đã chốt, xếp Vàng → Bạc → Đồng (hoặc theo tổng – cấu hình) */
@@ -66,8 +67,9 @@ export default function MedalTally({ t }) {
           {error}
         </p>
       )}
+      <CourtGapBanner t={t} gaps={data?.courtGaps} className="mb-4" />
       {data && notLocked > 0 && (
-        <div role="status" className="mb-4 flex items-center gap-3 rounded-[10px] border-l-4 border-status-warning bg-ws-surface px-4 py-3 text-sm font-medium text-ws-text" data-testid="tally-provisional">
+        <div role="status" className="mb-4 flex items-center gap-3 border-l-4 border-status-warning bg-ws-surface px-4 py-3 text-sm font-medium text-ws-text" data-testid="tally-provisional">
           <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-status-warning" />
           {t("ui.results.tally_provisional", {
             a: c.locked || 0,

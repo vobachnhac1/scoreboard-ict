@@ -11,7 +11,7 @@ import { cloudApi, fmtDateTime } from "../../../../../common/cloudApi";
  */
 const KIND_LABEL = { DK: "Đối kháng", DOL: "Đơn luyện", SOL: "Song luyện", DAL: "Đa luyện", TUV: "Tự vệ", VON: "Võ nhạc" };
 // Figma M4: cách nạp / hành động = StatusChip (chấm màu + chữ)
-const MODE_TONE = { new: "success", replace: "info", partial: "info", version_only: "neutral", same_version: "neutral", conflict: "danger" };
+const MODE_TONE = { new: "success", replace: "info", partial: "info", version_only: "neutral", same_version: "neutral", conflict: "danger", locked: "warning" };
 const ACTION_TONE = { add: "success", update: "info", skip: "warning", remove: "neutral" };
 
 const fmtDate = (d) => {
@@ -51,6 +51,7 @@ export default function OnlineEventsPanel({ onImported, showError, showSuccess, 
     partial: t("ui.online.mode_partial", "Cập nhật trận chưa thi"),
     version_only: t("ui.online.mode_version_only", "Không đổi nội dung"),
     same_version: t("ui.online.mode_same_version", "Đã có bản này"),
+    locked: t("ui.online.mode_locked", "Đã chốt kết quả – không nạp đè"),
     conflict: t("ui.online.mode_conflict", "Không nạp được (đổi loại nội dung đã thi)"),
   };
   const ACTION_LABEL = {
@@ -192,7 +193,7 @@ export default function OnlineEventsPanel({ onImported, showError, showSuccess, 
   };
 
   const pv = preview?.data;
-  const canImport = pv && pv.divisions.some((d) => !["same_version", "conflict"].includes(d.mode));
+  const canImport = pv && pv.divisions.some((d) => !["same_version", "conflict", "locked"].includes(d.mode));
   const serverImportable = preview?.source === "server" && canImport;
   const fileImportable = preview?.source === "file" && canImport;
 

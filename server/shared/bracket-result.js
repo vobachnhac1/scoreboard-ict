@@ -4,7 +4,9 @@
  *
  * Trận chung kết = trận có số lớn nhất. Tên dạng "win.<…>_<n>" / "win.<n>" là người thắng trận n
  * → dựng cây ngược từ chung kết. Huy chương: thắng chung kết Vàng, thua chung kết Bạc,
- * thua bán kết đồng hạng ba (mỗi trận bán kết một HCĐ).
+ * thua bán kết đồng hạng ba (mỗi trận bán kết một HCĐ) – hoặc chỉ 1 HCĐ khi BTC cấu hình (opts.bronze = 1):
+ * lấy người thắng trận tranh hạng ba nếu có (trận ngoài cây, hai VĐV là hai người thua bán kết),
+ * không có thì Tổng trọng tài quyết (opts.decision = tên VĐV được HCĐ).
  */
 
 const str = (v) => (v === null || v === undefined ? "" : String(v).trim());
@@ -25,7 +27,8 @@ const isDone = (m) => m.winner === "red" || m.winner === "blue";
  * }}
  *   round: 1 = vòng đầu … rounds = chung kết. Trận không nối tới chung kết (nhánh lẻ) xếp theo số trận.
  */
-function buildBracket(matches, unitOf = () => "") {
+function buildBracket(matches, unitOf = () => "", opts = {}) {
+    const bronzeCount = Number(opts.bronze) === 1 ? 1 : 2;
     const byNo = new Map(matches.map((m) => [parseInt(m.match_no, 10), m]));
     const finalM = matches.reduce((a, m) => (!a || parseInt(m.match_no, 10) > parseInt(a.match_no, 10) ? m : a), null);
     const winnerName = (m, depth = 0) => {
@@ -87,11 +90,41 @@ function buildBracket(matches, unitOf = () => "") {
         if (g) medals.push({ medal: "gold", name: g, unit: str(unitOf(g)), matchNo: fno });
         if (s) medals.push({ medal: "silver", name: s, unit: str(unitOf(s)), matchNo: fno });
     }
+    // Người thua bán kết (ứng viên HCĐ)
+    const semis = [];
     if (finalM) {
         for (const ref of [refOf(finalM.red_name), refOf(finalM.blue_name)]) {
             const semi = ref !== null ? byNo.get(ref) : null;
             const b = loserName(semi);
-            if (b) medals.push({ medal: "bronze", name: b, unit: str(unitOf(b)), matchNo: parseInt(semi.match_no, 10) });
+            if (b) semis.push({ name: b, unit: str(unitOf(b)), matchNo: parseInt(semi.match_no, 10) });
+        }
+    }
+    let bronze = { count: bronzeCount, candidates: semis, needed: false, decided: null, by: null, thirdNo: null };
+    if (bronzeCount === 2) {
+        for (const b of semis) medals.push({ medal: "bronze", ...b });
+    } else {
+        // Trận tranh hạng ba: ngoài cây chung kết, hai VĐV (đã giải tên) là hai người thua bán kết
+        const pair = new Set(semis.map((x) => x.name));
+        const third =
+            semis.length === 2
+                ? list.find((m) => m.round === null && m.red.name && m.blue.name && pair.has(m.red.name) && pair.has(m.blue.name) && m.red.name !== m.blue.name)
+                : null;
+        if (third) {
+            bronze.thirdNo = third.no;
+            if (third.done) {
+                const w = third.winner === "red" ? third.red : third.blue;
+                medals.push({ medal: "bronze", name: w.name, unit: w.unit, matchNo: third.no });
+                bronze = { ...bronze, decided: w.name, by: "match" };
+            }
+        } else if (semis.length === 2) {
+            const pick = semis.find((x) => x.name === str(opts.decision));
+            if (pick) {
+                medals.push({ medal: "bronze", ...pick, decidedBy: "referee" });
+                bronze = { ...bronze, decided: pick.name, by: "decision" };
+            } else bronze.needed = true;
+        } else if (semis.length === 1) {
+            medals.push({ medal: "bronze", ...semis[0] });
+            bronze = { ...bronze, decided: semis[0].name, by: "single" };
         }
     }
     const running = list.filter((m) => m.status === "IN").map((m) => m.no);
@@ -100,6 +133,7 @@ function buildBracket(matches, unitOf = () => "") {
         rounds,
         finalNo: finalM ? parseInt(finalM.match_no, 10) : null,
         medals,
+        bronze,
         champion: medals.find((x) => x.medal === "gold")?.name || null,
         done: list.filter((m) => m.done).length,
         total: list.length,

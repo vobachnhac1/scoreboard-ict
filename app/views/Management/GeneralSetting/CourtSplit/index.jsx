@@ -312,12 +312,12 @@ export default function CourtSplit() {
           </div>
 
           {unassigned ? (
-            <p className="mt-4 rounded-lg border-l-4 border-amber-500 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+            <p className="mt-4 border-l-4 border-amber-500 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
               {t("ui.split.unassigned", "{{count}} trận chưa có sân. Chọn một cách chia ở trên hoặc mở nội dung để gán từng trận.", { count: unassigned })}
             </p>
           ) : null}
           {splitContents.length ? (
-            <p className={cx("mt-4 rounded-lg border-l-4 border-blue-600 bg-white px-4 py-3 text-sm dark:bg-slate-800", ui.text)}>
+            <p className={cx("mt-4 border-l-4 border-blue-600 bg-white px-4 py-3 text-sm dark:bg-slate-800", ui.text)}>
               {t("ui.split.cross", "{{count}} nội dung chia qua nhiều sân ({{names}}). Người thắng ở sân này tự chuyển sang trận sau ở sân kia khi hai máy đồng bộ.", {
                 count: splitContents.length,
                 names: splitContents.slice(0, 3).map((c) => c.sheet_name).join(", ") + (splitContents.length > 3 ? "…" : ""),

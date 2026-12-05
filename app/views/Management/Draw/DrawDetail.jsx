@@ -8,16 +8,19 @@ import {
   api,
   bracketScale,
   bracketTree,
-  byeLabel,
+  byText,
   disciplineLabel,
   entryCountLabel,
   errMsg,
+  fetchReferees,
   fmtDateTime,
   hotkeyAllowed,
   knockoutAthletes,
   methodLabel,
   isTeamEntry,
+  printContext,
   roundSummary,
+  rulesText,
 } from "./drawUtils";
 
 const BY_KEY = "ds.draw.by";
@@ -37,6 +40,7 @@ export default function DrawDetail({ t, id }) {
   const [createOpen, setCreateOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [printJob, setPrintJob] = useState(null);
+  const [recordOpen, setRecordOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -50,13 +54,28 @@ export default function DrawDetail({ t, id }) {
     load();
   }, [load]);
 
-  const print = useCallback(async () => {
-    if (!c?.draw) return;
-    const ov = await fetch("http://localhost:6789/api/overview")
-      .then((r) => r.json())
-      .catch(() => null);
-    setPrintJob({ contents: [c], tournament: ov?.data?.tournament || null, seq: Date.now() });
-  }, [c]);
+  const print = useCallback(
+    async (mode = "sheets", content = c) => {
+      if (!content?.draw) return;
+      const ctx = await printContext();
+      setPrintJob({ contents: [content], ...ctx, mode, seq: Date.now() });
+    },
+    [c]
+  );
+
+  const printRecord = async (meta) => {
+    setBusy(true);
+    try {
+      const next = await api.meta(c.id, meta);
+      setC(next);
+      setRecordOpen(false);
+      await print("record", next);
+    } catch (e) {
+      setError(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   if (error && !c)
     return (
@@ -135,6 +154,7 @@ export default function DrawDetail({ t, id }) {
           redraw={redraw}
           onCancelRedraw={() => setRedraw(false)}
           onDrawn={onDrawn}
+          onMeta={setC}
         />
       ) : (
         <ResultView
@@ -148,7 +168,8 @@ export default function DrawDetail({ t, id }) {
           }}
           onCreate={() => setCreateOpen(true)}
           onCancelMatches={() => setCancelOpen(true)}
-          onPrint={print}
+          onPrint={() => print("sheets")}
+          onPrintRecord={() => setRecordOpen(true)}
           onOpenMatches={() =>
             navigate(isDk ? `/management/competition-data/${c.competition_dk_id}` : `/management/competition-data-other/${c.competition_dk_id}`)
           }
@@ -156,6 +177,7 @@ export default function DrawDetail({ t, id }) {
       )}
       <CreateDialog t={t} c={c} open={createOpen} busy={busy} onClose={() => setCreateOpen(false)} onConfirm={doCreate} />
       <CancelDialog t={t} c={c} open={cancelOpen} busy={busy} onClose={() => setCancelOpen(false)} onConfirm={doCancel} />
+      <RecordDialog t={t} c={c} open={recordOpen} busy={busy} onClose={() => setRecordOpen(false)} onConfirm={printRecord} />
       {printJob && <PrintSheets key={printJob.seq} t={t} job={printJob} onDone={() => setPrintJob(null)} />}
     </div>
   );
@@ -165,7 +187,7 @@ export default function DrawDetail({ t, id }) {
 /* D2 / D5 – thiết lập bốc thăm                                         */
 /* ------------------------------------------------------------------ */
 
-function SetupView({ t, c, single, breadcrumb, redraw, onCancelRedraw, onDrawn }) {
+function SetupView({ t, c, single, breadcrumb, redraw, onCancelRedraw, onDrawn, onMeta }) {
   const isDk = c.kind === "DK";
   const prev = c.draw || {};
   const st = c.settings || {};
@@ -178,7 +200,32 @@ function SetupView({ t, c, single, breadcrumb, redraw, onCancelRedraw, onDrawn }
   const [lots, setLots] = useState({});
   const [bye, setBye] = useState(st.byePosition || prev.byePosition || "bottom");
   const [separate, setSeparate] = useState(st.separateUnits ?? prev.separateUnits ?? true);
+  const [seedHalves, setSeedHalves] = useState(st.seedHalves ?? prev.seedHalves ?? true);
+  const [seedBye, setSeedBye] = useState(st.seedBye ?? prev.seedBye ?? true);
   const [by, setBy] = useState(() => st.by || prev.by || localStorage.getItem(BY_KEY) || "");
+  const [witness, setWitness] = useState(() => String(st.witnessUnits ?? prev.witnessUnits ?? ""));
+  const [referees, setReferees] = useState([]);
+  const [weighed, setWeighed] = useState(() => {
+    const w = {};
+    Object.entries(st.meta?.weighed || {}).forEach(([k, v]) => (w[k] = String(v)));
+    return w;
+  });
+  useEffect(() => {
+    fetchReferees().then(setReferees);
+  }, []);
+  const saveWeighed = async (i) => {
+    const v = String(weighed[i] ?? "").trim();
+    const cur = st.meta?.weighed?.[i];
+    if ((cur == null && v === "") || (cur != null && Number(v.replace(",", ".")) === cur)) return;
+    try {
+      const next = await api.meta(c.id, { weighed: { [i]: v === "" ? null : v } });
+      const kg = next.settings?.meta?.weighed?.[i];
+      setWeighed((w) => ({ ...w, [i]: kg != null ? String(kg) : "" }));
+      onMeta(next);
+    } catch (e) {
+      setErr(errMsg(e));
+    }
+  };
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
@@ -208,7 +255,10 @@ function SetupView({ t, c, single, breadcrumb, redraw, onCancelRedraw, onDrawn }
         lots: method === "manual" ? Object.fromEntries(Object.entries(lots).map(([k, v]) => [k, Number(v)])) : undefined,
         byePosition: bye,
         separateUnits: separate,
+        seedHalves,
+        seedBye,
         by,
+        witnessUnits: witness.trim() ? Number(witness) : null,
         reason: redraw ? reason.trim() : undefined,
       });
       onDrawn(next);
@@ -219,7 +269,7 @@ function SetupView({ t, c, single, breadcrumb, redraw, onCancelRedraw, onDrawn }
     } finally {
       setBusy(false);
     }
-  }, [canDraw, by, seeds, lots, method, bye, separate, reason, redraw, c.id, isDk, onDrawn]);
+  }, [canDraw, by, witness, seeds, lots, method, bye, separate, seedHalves, seedBye, reason, redraw, c.id, isDk, onDrawn]);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -284,7 +334,7 @@ function SetupView({ t, c, single, breadcrumb, redraw, onCancelRedraw, onDrawn }
                   <th scope="col" className={cx(ui.th, "w-12")}>#</th>
                   <th scope="col" className={ui.th}>{t("ui.draw.col_athlete", "Vận động viên")}</th>
                   <th scope="col" className={ui.th}>{t("ui.draw.col_unit", "Đơn vị")}</th>
-                  {isDk && <th scope="col" className={ui.th}>{t("ui.draw.col_weight", "Hạng cân")}</th>}
+                  {isDk && <th scope="col" className={cx(ui.th, "w-32")}>{t("ui.draw.col_weighed", "Cân nặng")}</th>}
                   {isDk && <th scope="col" className={cx(ui.th, "w-32")}>{method === "excel" ? t("ui.draw.col_priority", "Thứ tự ưu tiên") : t("ui.draw.col_seed", "Hạt giống")}</th>}
                   <th scope="col" className={cx(ui.th, "w-28")}>{t("ui.draw.col_lot", "Số thăm")}</th>
                 </tr>
@@ -297,7 +347,25 @@ function SetupView({ t, c, single, breadcrumb, redraw, onCancelRedraw, onDrawn }
                       <td className={cx(ui.td, "py-2 font-mono text-xs", ui.muted)}>{i + 1}</td>
                       <td className={cx(ui.td, "py-2 font-medium")}>{e.name}</td>
                       <td className={cx(ui.td, "py-2")}>{e.unit}</td>
-                      {isDk && <td className={cx(ui.td, "py-2 font-mono text-xs")}>{e.weight}</td>}
+                      {isDk && (
+                        <td className={cx(ui.td, "py-1")}>
+                          <span className="inline-flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              aria-label={t("ui.draw.weighed_for", { name: e.name, defaultValue: "Cân thực tế của {{name}} (kg)" })}
+                              title={e.weight ? t("ui.draw.weight_class", { w: e.weight, defaultValue: "Hạng cân {{w}}" }) : undefined}
+                              value={weighed[i] ?? ""}
+                              placeholder="—"
+                              onChange={(ev) => setWeighed((w) => ({ ...w, [i]: ev.target.value }))}
+                              onBlur={() => saveWeighed(i)}
+                              onKeyDown={(ev) => ev.key === "Enter" && ev.currentTarget.blur()}
+                              className={cx(ui.input, "h-8 w-20 font-mono")}
+                            />
+                            <span className={cx("text-xs", ui.muted)}>kg</span>
+                          </span>
+                        </td>
+                      )}
                       {isDk && (
                         <td className={cx(ui.td, "py-1")}>
                           {method === "excel" ? (
@@ -342,6 +410,7 @@ function SetupView({ t, c, single, breadcrumb, redraw, onCancelRedraw, onDrawn }
             {isDk
               ? t("ui.draw.seed_note", "Hạt giống theo điều lệ (ví dụ nhất, nhì giải trước). Để trống nếu bốc thăm hoàn toàn ngẫu nhiên.")
               : t("ui.draw.order_note", "Số thăm nhỏ thi trước.")}
+            {isDk && " " + t("ui.draw.weighed_note", "Cân nặng: số cân thực tế (kg) khi cân trước giải.")}
             {method === "manual" && " " + t("ui.draw.manual_note", { n: manualCount, defaultValue: "Nhập đủ số thăm 1–{{n}}, không trùng." })}
           </p>
           {isDk && method !== "excel" && (dupSeed || badSeed) && (
@@ -410,8 +479,20 @@ function SetupView({ t, c, single, breadcrumb, redraw, onCancelRedraw, onDrawn }
             <div className={cx("text-sm", ui.text)}>{t("ui.draw.rules", "Quy tắc")}</div>
             {isDk && (
               <>
-                <Checkbox id="draw-r1" checked disabled onChange={() => {}} label={t("ui.draw.rule_seed12", "Hạt giống 1 và 2 ở hai nhánh khác nhau")} />
-                <Checkbox id="draw-r2" checked disabled onChange={() => {}} label={t("ui.draw.rule_seedbye", "Hạt giống được ưu tiên miễn đấu")} />
+                <Checkbox
+                  id="draw-r1"
+                  checked={method === "excel" || seedHalves}
+                  disabled={method === "excel"}
+                  onChange={setSeedHalves}
+                  label={t("ui.draw.rule_seed12", "Hạt giống 1 và 2 ở hai nhánh khác nhau")}
+                />
+                <Checkbox
+                  id="draw-r2"
+                  checked={method === "excel" || seedBye}
+                  disabled={method === "excel"}
+                  onChange={setSeedBye}
+                  label={t("ui.draw.rule_seedbye", "Hạt giống được ưu tiên miễn đấu")}
+                />
               </>
             )}
             <Checkbox
@@ -426,6 +507,10 @@ function SetupView({ t, c, single, breadcrumb, redraw, onCancelRedraw, onDrawn }
               }
             />
             {method !== "random" && <p className={cx("text-xs", ui.muted)}>{t("ui.draw.rule_sep_note", "Chỉ áp dụng khi máy bốc ngẫu nhiên.")}</p>}
+            {isDk && method === "excel" && <p className={cx("text-xs", ui.muted)}>{t("ui.draw.rule_excel_note", "Nhập từ Excel giữ cách xếp hạt giống như sheet HC.")}</p>}
+            {isDk && method !== "excel" && nSeeded === 0 && (
+              <p className={cx("text-xs", ui.muted)}>{t("ui.draw.rule_seed_none", "Hai quy tắc hạt giống chỉ có tác dụng khi có VĐV hạt giống.")}</p>
+            )}
           </div>
 
           <div>
@@ -434,11 +519,32 @@ function SetupView({ t, c, single, breadcrumb, redraw, onCancelRedraw, onDrawn }
             </label>
             <input
               id="draw-by"
+              list="draw-referees"
               value={by}
               onChange={(e) => setBy(e.target.value)}
-              placeholder={t("ui.draw.by_ph", "Ví dụ: Lê Thu Hà · có đại diện các đơn vị")}
+              placeholder={t("ui.draw.by_ph", "Chọn trọng tài hoặc gõ tên")}
               className={ui.input}
             />
+            <datalist id="draw-referees">
+              {referees.map((r) => (
+                <option key={r} value={r} />
+              ))}
+            </datalist>
+            <label htmlFor="draw-witness" className={cx("mb-1.5 mt-3 block text-sm", ui.text)}>
+              {t("ui.draw.witness", "Số đơn vị có đại diện chứng kiến")}
+            </label>
+            <div className="w-28">
+              <input
+                id="draw-witness"
+                type="number"
+                min="0"
+                inputMode="numeric"
+                value={witness}
+                onChange={(e) => setWitness(e.target.value)}
+                placeholder="—"
+                className={cx(ui.input, "font-mono")}
+              />
+            </div>
           </div>
 
           {redraw && (
@@ -500,7 +606,7 @@ function SetupView({ t, c, single, breadcrumb, redraw, onCancelRedraw, onDrawn }
 /* D3 / D5 – kết quả                                                     */
 /* ------------------------------------------------------------------ */
 
-function ResultView({ t, c, breadcrumb, error, onRedraw, onCreate, onCancelMatches, onPrint, onOpenMatches }) {
+function ResultView({ t, c, breadcrumb, error, onRedraw, onCreate, onCancelMatches, onPrint, onPrintRecord, onOpenMatches }) {
   const isDk = c.kind === "DK";
   const created = c.status === "created";
   const tree = useMemo(() => (isDk ? bracketTree(knockoutAthletes(c.entries, c.draw), c.draw.byePosition || "bottom") : null), [c, isDk]);
@@ -524,9 +630,9 @@ function ResultView({ t, c, breadcrumb, error, onRedraw, onCreate, onCancelMatch
   const strip = [
     [t("ui.draw.k_code", "Mã lần bốc"), <span className="font-mono">{c.draw.code}</span>],
     [t("ui.draw.k_time", "Thời điểm"), fmtDateTime(c.draw.at)],
-    c.draw.by ? [t("ui.draw.k_by", "Người bốc"), c.draw.by] : null,
+    byText(t, c.draw) ? [t("ui.draw.k_by", "Người bốc"), byText(t, c.draw)] : null,
     isDk
-      ? [t("ui.draw.k_method", "Cách bốc"), `${methodLabel(t, c.draw.method)} · ${byeLabel(t, c.draw.byePosition)}`]
+      ? [t("ui.draw.k_method", "Cách bốc"), `${methodLabel(t, c.draw.method)} · ${rulesText(t, c)}`]
       : [
           t("ui.draw.k_rule", "Quy tắc"),
           c.draw.separateUnits && c.draw.method === "random"
@@ -557,6 +663,9 @@ function ResultView({ t, c, breadcrumb, error, onRedraw, onCreate, onCancelMatch
                 {t("ui.draw.redraw", "Bốc lại")}
               </Btn>
             )}
+            <Btn onClick={onPrintRecord} data-testid="draw-print-record">
+              {t("ui.draw.print_record", "In biên bản")}
+            </Btn>
             <Btn onClick={onPrint} data-testid="draw-print">
               {t("ui.draw.print", "In")}
               <span aria-hidden="true">
@@ -769,7 +878,10 @@ function CreateDialog({ t, c, open, busy, onClose, onConfirm }) {
       </div>
       <p className={cx("mt-4 text-sm", ui.text)}>
         {isDk
-          ? t("ui.draw.create_note", "Các trận được thêm vào danh sách trận của máy này với số 1–{{n}} của nội dung; chia sân ở màn Chia sân.", { n: sum.total })
+          ? t("ui.draw.create_note", {
+              n: sum.total,
+              defaultValue: "Các trận mang số 1–{{n}} trong nội dung này. Số trận theo lịch từng sân có sau bước Chia sân.",
+            })
           : t("ui.draw.create_note_team", "Các lượt được thêm vào danh sách lượt của máy này theo đúng thứ tự trên.")}
       </p>
     </WsDialog>
@@ -822,6 +934,79 @@ function CancelDialog({ t, c, open, busy, onClose, onConfirm }) {
         className={cx(ui.input, "h-auto py-2")}
         placeholder={t("ui.draw.reason_ph", "Ví dụ: nhập sai hạt giống")}
       />
+    </WsDialog>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* D7 – thông tin biên bản bốc thăm trước khi in                        */
+/* ------------------------------------------------------------------ */
+
+const RECORD_FIELDS = [
+  ["place", "ui.draw.rec_place", "Địa điểm"],
+  ["secretary", "ui.draw.print_secretary", "Thư ký"],
+  ["referee", "ui.draw.print_referee", "Tổng trọng tài"],
+  ["supervisor", "ui.draw.print_supervisor", "Giám sát"],
+];
+
+function RecordDialog({ t, c, open, busy, onClose, onConfirm }) {
+  const [form, setForm] = useState({});
+  const [referees, setReferees] = useState([]);
+  useEffect(() => {
+    if (!open) return;
+    const m = c.settings?.meta || {};
+    setForm({ place: m.place || "", seedNote: m.seedNote || "", secretary: m.secretary || "", referee: m.referee || "", supervisor: m.supervisor || "" });
+    fetchReferees().then(setReferees);
+    if (!m.place)
+      printContext().then((ctx) => ctx.tournament?.venue && setForm((f) => (f.place ? f : { ...f, place: ctx.tournament.venue })));
+  }, [open, c]);
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  return (
+    <WsDialog
+      open={open}
+      onClose={onClose}
+      width={520}
+      title={t("ui.draw.rec_dialog_title", "In biên bản bốc thăm")}
+      description={t("ui.draw.rec_dialog_desc", "Thông tin được lưu cùng nội dung và in lên biên bản. Để trống chỗ nào thì ký tay chỗ đó.")}
+      footer={
+        <>
+          <Btn onClick={onClose}>{t("ui.draw.cancel", "Huỷ")}</Btn>
+          <Btn variant="primary" onClick={() => onConfirm(form)} loading={busy} data-testid="draw-record-confirm">
+            {t("ui.draw.rec_print", "Lưu và in")}
+          </Btn>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        {RECORD_FIELDS.map(([k, key, label]) => (
+          <div key={k}>
+            <label htmlFor={`draw-rec-${k}`} className={cx("mb-1.5 block text-sm", ui.text)}>
+              {t(key, label)}
+            </label>
+            <input id={`draw-rec-${k}`} list={k === "place" ? undefined : "draw-rec-referees"} value={form[k] ?? ""} onChange={set(k)} className={ui.input} />
+          </div>
+        ))}
+        {c.kind === "DK" && (
+          <div>
+            <label htmlFor="draw-rec-seedNote" className={cx("mb-1.5 block text-sm", ui.text)}>
+              {t("ui.draw.rec_seed_note", "Ghi chú hạt giống")}
+            </label>
+            <textarea
+              id="draw-rec-seedNote"
+              rows={2}
+              value={form.seedNote ?? ""}
+              onChange={set("seedNote")}
+              placeholder={t("ui.draw.rec_seed_ph", "Ví dụ: HG1 vô địch, HG2 á quân giải năm trước")}
+              className={cx(ui.input, "h-auto py-2")}
+            />
+          </div>
+        )}
+        <datalist id="draw-rec-referees">
+          {referees.map((r) => (
+            <option key={r} value={r} />
+          ))}
+        </datalist>
+      </div>
     </WsDialog>
   );
 }

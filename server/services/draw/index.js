@@ -293,7 +293,11 @@ function doDraw(id, body = {}) {
   if (c.draw && !reason) throw fail(400, 'Bốc lại phải ghi lý do', 'REASON_REQUIRED');
   const method = ['random', 'manual', 'excel'].includes(body.method) ? body.method : 'random';
   const by = str(body.by).slice(0, 120);
+  const witnessUnits = Number.isInteger(Number(body.witnessUnits)) && Number(body.witnessUnits) > 0 ? Number(body.witnessUnits) : null;
   const separateUnits = body.separateUnits !== false;
+  const seedHalves = body.seedHalves !== false;
+  const seedBye = body.seedBye !== false;
+  const meta = c.settings.meta;
   const code = method === 'random' ? (draw.isDrawCode(body.code) ? draw.normCode(body.code) : draw.newDrawCode()) : draw.newDrawCode();
   const at = new Date().toISOString();
   let result;
@@ -301,18 +305,18 @@ function doDraw(id, body = {}) {
   try {
     if (c.kind === 'DK') {
       const byePosition = body.byePosition === 'top' ? 'top' : 'bottom';
-      settings = { method, seeds: body.seeds || {}, byePosition, separateUnits, by };
-      const r = draw.drawKnockout(c.entries, { method, seeds: body.seeds, lots: body.lots, byePosition, separateUnits, code });
+      settings = { method, seeds: body.seeds || {}, byePosition, separateUnits, seedHalves, seedBye, by, witnessUnits, meta };
+      const r = draw.drawKnockout(c.entries, { method, seeds: body.seeds, lots: body.lots, byePosition, separateUnits, seedHalves, seedBye, code });
       result = { ...r, byePosition };
     } else {
-      settings = { method, separateUnits, by };
+      settings = { method, separateUnits, by, witnessUnits, meta };
       result = draw.drawOrder(c.entries, { method, lots: body.lots, separateUnits, code });
     }
   } catch (e) {
     if (e.code === 'LOT_DUPLICATE' || e.code === 'LOT_MISSING') throw fail(400, e.message, e.code, { index: e.index });
     throw e;
   }
-  const rec = { code, at, by, method, separateUnits, ...result };
+  const rec = { code, at, by, witnessUnits, method, separateUnits, ...result };
   const history = c.draw ? [...c.history, { ...c.draw, action: 'redraw', reason, replaced_at: at }] : c.history;
   raw()
     .prepare("UPDATE draw_content SET draw = ?, settings = ?, history = ?, status = 'drawn', updated_at = datetime('now') WHERE id = ?")
@@ -324,8 +328,35 @@ function doDraw(id, body = {}) {
 function saveSettings(id, body = {}) {
   const c = getRow(id);
   if (c.status !== 'new') return get(c.id);
-  const settings = { ...c.settings, ...body };
+  const settings = { ...c.settings, ...body, meta: c.settings.meta };
   raw().prepare("UPDATE draw_content SET settings = ?, updated_at = datetime('now') WHERE id = ?").run(JSON.stringify(settings), c.id);
+  return get(c.id);
+}
+
+const META_TEXT = ['place', 'seedNote', 'secretary', 'referee', 'supervisor'];
+
+/**
+ * Thông tin biên bản (Figma D7) và cân thực tế – sửa được ở mọi trạng thái, không đổi kết quả bốc.
+ * body: { place, seedNote, secretary, referee, supervisor, weighed: { [chỉ số VĐV]: kg | null } }
+ */
+function saveMeta(id, body = {}) {
+  const c = getRow(id);
+  const meta = { ...(c.settings.meta || {}) };
+  for (const k of META_TEXT) if (body[k] !== undefined) meta[k] = str(body[k]).slice(0, k === 'seedNote' ? 500 : 120);
+  if (body.weighed && typeof body.weighed === 'object') {
+    const w = { ...(meta.weighed || {}) };
+    for (const [k, v] of Object.entries(body.weighed)) {
+      const i = Number(k);
+      if (!Number.isInteger(i) || i < 0 || i >= c.entries.length) continue;
+      const kg = Number(String(v ?? '').replace(',', '.'));
+      if (v === null || v === '' || !Number.isFinite(kg) || kg <= 0 || kg >= 300) delete w[i];
+      else w[i] = Math.round(kg * 10) / 10;
+    }
+    meta.weighed = w;
+  }
+  raw()
+    .prepare("UPDATE draw_content SET settings = ?, updated_at = datetime('now') WHERE id = ?")
+    .run(JSON.stringify({ ...c.settings, meta }), c.id);
   return get(c.id);
 }
 
@@ -449,4 +480,4 @@ function byDk(dkId) {
   return r ? { id: r.id } : null;
 }
 
-module.exports = { ensureSchema, list, get, byDk, importSheets, doDraw, saveSettings, create, cancel, remove, teamSheetRows };
+module.exports = { ensureSchema, list, get, byDk, importSheets, doDraw, saveSettings, saveMeta, create, cancel, remove, teamSheetRows };

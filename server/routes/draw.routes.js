@@ -18,6 +18,7 @@ router.post('/import', wrap((req) => draw.importSheets(req.body || {})));
 router.get('/by-dk/:dkId', wrap((req) => draw.byDk(req.params.dkId)));
 router.get('/:id', wrap((req) => draw.get(req.params.id)));
 router.put('/:id/settings', wrap((req) => draw.saveSettings(req.params.id, req.body || {})));
+router.put('/:id/meta', wrap((req) => draw.saveMeta(req.params.id, req.body || {})));
 router.post('/:id/draw', wrap((req) => draw.doDraw(req.params.id, req.body || {})));
 router.post('/:id/create', wrap((req) => draw.create(req.params.id)));
 router.post('/:id/cancel', wrap((req) => draw.cancel(req.params.id, req.body || {})));

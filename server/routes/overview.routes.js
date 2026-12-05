@@ -115,6 +115,8 @@ const overview = () => {
       starts_at: config.thoi_gian_bat_dau || null,
       ends_at: config.thoi_gian_ket_thuc || null,
       sport: config.bo_mon || '',
+      // Địa điểm thi (mục Thông tin giải – key 'competition') cho đầu trang bản in bốc thăm
+      venue: safe(() => raw().prepare("SELECT value FROM config_values WHERE key = 'competition' AND child_key = 'dia_diem' ORDER BY id DESC LIMIT 1").get()?.value, null) || '',
     },
     config: {
       configured: !!(config.ten_giai_dau && config.he_diem),

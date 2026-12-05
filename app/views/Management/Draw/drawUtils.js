@@ -17,7 +17,46 @@ export const api = {
   draw: (id, body) => axios.post(`${API}/${id}/draw`, body).then((r) => r.data.data),
   create: (id) => axios.post(`${API}/${id}/create`).then((r) => r.data.data),
   cancel: (id, reason) => axios.post(`${API}/${id}/cancel`, { reason }).then((r) => r.data.data),
+  meta: (id, body) => axios.put(`${API}/${id}/meta`, body).then((r) => r.data.data),
 };
+
+const BASE = "http://localhost:6789";
+
+const loadsOk = (src) =>
+  new Promise((resolve) => {
+    const img = new Image();
+    const done = (v) => {
+      clearTimeout(timer);
+      resolve(v);
+    };
+    const timer = setTimeout(() => done(false), 3000);
+    img.onload = () => done(true);
+    img.onerror = () => done(false);
+    img.src = src;
+  });
+
+/** Đầu trang bản in: thông tin giải (/api/overview) + logo (Cài đặt › Logo, tối đa 2: logo giải, logo BTC) */
+export const printContext = async () => {
+  const [ov, lg] = await Promise.all([
+    fetch(`${BASE}/api/overview`).then((r) => r.json()).catch(() => null),
+    fetch(`${BASE}/api/config/logos`).then((r) => r.json()).catch(() => null),
+  ]);
+  const urls = (lg?.data || [])
+    .slice()
+    .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+    .map((l) => (/^https?:/i.test(l.url) ? l.url : `${BASE}${l.url}`));
+  // Bỏ logo không tải được (tệp đã xoá) để bản in không có ô ảnh hỏng
+  const ok = await Promise.all(urls.map(loadsOk));
+  const logos = urls.filter((_, i) => ok[i]).slice(0, 2);
+  return { tournament: ov?.data?.tournament || null, logos };
+};
+
+/** Danh sách trọng tài (chọn Người bốc / người ký biên bản) */
+export const fetchReferees = () =>
+  axios
+    .get(`${BASE}/api/referees`)
+    .then((r) => [...new Set((r.data?.data || []).map((x) => String(x.full_name || "").replace(/\s+/g, " ").trim()).filter(Boolean))])
+    .catch(() => []);
 
 export const errMsg = (e) => e?.response?.data?.message || e?.message || "Lỗi không xác định";
 
@@ -96,6 +135,48 @@ export const roundSummary = (tree) => {
     if (nos.length) rows.push({ name: r.name, from: Math.min(...nos), to: Math.max(...nos) });
   }
   return { rows, byes };
+};
+
+/** Mô tả quy tắc đã dùng (dải D3, biên bản D7) */
+export const rulesText = (t, c) => {
+  const d = c.draw || {};
+  const out = [];
+  if (c.kind === "DK") {
+    if ((d.seeds || []).length) {
+      if (d.seedHalves !== false) out.push(t("ui.draw.rt_halves", "HG1, HG2 khác nhánh"));
+      if (d.seedBye !== false) out.push(t("ui.draw.rt_seedbye", "hạt giống ưu tiên miễn đấu"));
+    }
+    out.push(byeLabel(t, d.byePosition));
+    if (d.separateUnits && d.method === "random") out.push(t("ui.draw.rt_sep_dk", "tách cùng đơn vị ở vòng đầu"));
+  } else if (d.separateUnits && d.method === "random") out.push(t("ui.draw.rt_sep_team", "không để 2 VĐV cùng đơn vị thi liền nhau"));
+  return out.join(" · ");
+};
+
+/** Người bốc kèm số đơn vị có đại diện: "Lê Thu Hà · có đại diện 9 đơn vị" */
+export const byText = (t, d) =>
+  [d?.by, d?.witnessUnits ? t("ui.draw.witness_n", { n: d.witnessUnits, defaultValue: "có đại diện {{n}} đơn vị" }) : null].filter(Boolean).join(" · ");
+
+/**
+ * Vị trí của từng VĐV trên sơ đồ (biên bản D7): { [chỉ số VĐV]: { match, color: 'red'|'blue', bye } }
+ * VĐV miễn đấu vòng 1 → trận đầu tiên họ thi ở vòng 2.
+ */
+export const positionsOf = (tree) => {
+  const out = {};
+  const byeIdx = new Set();
+  tree.rounds.forEach((r, ri) =>
+    r.slots.forEach((s) => {
+      if (s.kind === "bye" && ri === 0 && s.side?.athlete) byeIdx.add(s.side.athlete._idx);
+      if (s.kind !== "match") return;
+      [
+        ["red", s.red],
+        ["blue", s.blue],
+      ].forEach(([color, side]) => {
+        const a = side?.athlete;
+        if (a && out[a._idx] == null) out[a._idx] = { match: s.no, color, bye: byeIdx.has(a._idx) };
+      });
+    })
+  );
+  return out;
 };
 
 /** Phím tắt màn: bỏ qua khi đang gõ trong ô nhập hoặc có hộp thoại mở */

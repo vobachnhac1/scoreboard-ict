@@ -56,7 +56,8 @@ export default function BracketTree({ t, tree, lots = {}, legend = [], className
 
   const Side = ({ side, color, dashed }) => {
     const a = side?.athlete;
-    const tag = a ? (a.seed ? `HG${a.seed}` : lots[a._idx] ?? "") : "";
+    const hg = a ? a.hg ?? a.seed : null;
+    const tag = a ? (hg ? `HG${hg}` : lots[a._idx] ?? "") : "";
     return (
       <div className={cx("flex h-8 items-center gap-2 pr-2 text-[13px]", !dashed && "bg-ws-subtle/60")}>
         <span aria-hidden="true" className={cx("ml-2 h-5 w-[3px] shrink-0 rounded-full", color === "red" ? "bg-red-600" : "bg-blue-600")} />
@@ -64,7 +65,7 @@ export default function BracketTree({ t, tree, lots = {}, legend = [], className
           <>
             <span className="min-w-0 flex-1 truncate font-medium text-ws-text">{a.name}</span>
             <span className="max-w-[80px] shrink-0 truncate text-[11px] text-ws-muted">{shortUnit(a.unit)}</span>
-            {a.seed ? (
+            {hg ? (
               <span className="shrink-0 rounded bg-slate-900 px-1.5 py-px font-mono text-[10px] font-semibold text-white">{tag}</span>
             ) : (
               <span className="w-4 shrink-0 text-right font-mono text-[11px] text-ws-muted">{tag}</span>

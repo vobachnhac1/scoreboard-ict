@@ -636,6 +636,63 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     c.check(pages >= 2, 'In tất cả phải có ít nhất 2 trang (sơ đồ + thứ tự): ' + pages);
   });
 
+  ui({
+    id: 'DRW-UI-04', title: 'Quy tắc hạt giống tắt được, cân thực tế, người bốc + đơn vị chứng kiến, in biên bản bốc thăm (D2 · D3 · D7)', kind: 'happy', priority: 'P1',
+    steps: ['Mở 54kg → Bốc lại (ghi lý do) → bỏ "Hạt giống được ưu tiên miễn đấu", nhập cân thực tế 54,6 cho VĐV 1, số đơn vị có đại diện 7 → Bốc lại', 'In biên bản → nhập Thư ký / Tổng trọng tài / Giám sát → Lưu và in'],
+    expected: 'HG1, HG2 vẫn ở hai nửa sơ đồ nhưng phải thi vòng 1 (không miễn đấu); sơ đồ trên màn = trận server tạo; cân thực tế lưu 54.6 kg; dải trên ghi "có đại diện 7 đơn vị"; biên bản có tiêu đề, HG1/HG2, vị trí "Trận n · Đỏ/Xanh", mã xác thực BT-, tên người ký; cân ngoài khoảng bị bỏ',
+  }, async (c, a) => {
+    const p = a.page;
+    c.check(S.drwDk, 'Cần DRW-UI-01 chạy trước');
+    const names = DRW_HC.slice(1).map((r) => r[3]);
+    await go(p, '/');
+    await go(p, `${DRAW}/${S.drwDk.id}`);
+    await p.locator('[data-testid=draw-redraw]').click();
+    await p.locator('#draw-reason').fill('Điều lệ không cho hạt giống miễn đấu');
+    await p.locator('#draw-r2').uncheck();
+    const w = p.getByLabel(`Cân thực tế của ${names[0]} (kg)`, { exact: true });
+    await w.fill('54,6');
+    await w.press('Enter');
+    await waitFor(async () => (await drawGet(a.api, S.drwDk.id)).settings?.meta?.weighed?.[0] === 54.6, { timeout: 8000, label: 'lưu cân thực tế' });
+    await p.fill('#draw-witness', '7');
+    await p.locator('[data-testid=draw-submit]').click();
+    await waitFor(async () => (await drawGet(a.api, S.drwDk.id)).draw?.layout === 'free', { timeout: 10000, label: 'bốc lại với quy tắc mới' });
+    await p.locator('[data-testid=draw-strip]').waitFor({ timeout: 15000 });
+    const d = await drawGet(a.api, S.drwDk.id);
+    c.eq(d.draw.seedBye, false, 'Quy tắc ưu tiên miễn đấu chưa tắt');
+    c.eq(d.draw.witnessUnits, 7, 'Số đơn vị có đại diện');
+    c.check((await p.locator('[data-testid=draw-strip]').innerText()).includes('có đại diện 7 đơn vị'), 'Dải trên không ghi số đơn vị có đại diện');
+    const athletes = drawLib.knockoutAthletes(d.entries, d.draw);
+    const exp = bracket.generateKnockoutMatches(athletes, 'bottom').filter((m) => !m.isVirtual);
+    const r1 = exp.filter((m) => m.roundIndex === 1);
+    const seedMatch = (nm) => r1.findIndex((m) => m.red_name === nm || m.blue_name === nm);
+    c.check(seedMatch(names[0]) >= 0 && seedMatch(names[1]) >= 0, 'Tắt ưu tiên miễn đấu mà hạt giống vẫn miễn đấu vòng 1');
+    const tree = drawLib.bracketTree(athletes, 'bottom');
+    const half = tree.rounds[0].slots.length / 2;
+    const slotOf = (nm) => tree.rounds[0].slots.findIndex((s) => [s.red, s.blue, s.side].some((x) => x?.athlete?.name === nm));
+    c.check((slotOf(names[0]) < half) !== (slotOf(names[1]) < half), 'HG1, HG2 phải ở hai nửa sơ đồ');
+    const shown = await p.locator('[data-testid=draw-bracket]').innerText();
+    for (const m of r1) c.check(shown.includes(m.red_name) && shown.includes(m.blue_name), 'Sơ đồ thiếu VĐV trận ' + m.matchNo);
+    c.check(/HG1/.test(shown) && /HG2/.test(shown), 'Sơ đồ không gắn nhãn HG1 / HG2');
+    // Biên bản D7
+    await stubPrint(p);
+    await p.locator('[data-testid=draw-print-record]').click();
+    await p.locator('#draw-rec-secretary').fill('Thư ký E2E');
+    await p.locator('#draw-rec-referee').fill('Tổng trọng tài E2E');
+    await p.locator('#draw-rec-supervisor').fill('Giám sát E2E');
+    await p.locator('[data-testid=draw-record-confirm]').click();
+    await waitFor(async () => (await printCount(p)) === 1, { timeout: 10000, label: 'hộp in biên bản' });
+    const rec = await p.evaluate(() => document.querySelector('[data-testid=draw-record]')?.textContent || '');
+    c.check(/Biên bản bốc thăm/.test(rec) && /Mã xác thực BT-/.test(rec), 'Biên bản thiếu tiêu đề / mã xác thực');
+    c.check(rec.includes('HG1') && rec.includes('HG2') && /Trận \d+ · (Đỏ|Xanh)/.test(rec), 'Biên bản thiếu hạt giống / vị trí trên sơ đồ');
+    c.check(['Thư ký E2E', 'Tổng trọng tài E2E', 'Giám sát E2E'].every((x) => rec.includes(x)), 'Biên bản thiếu tên người ký');
+    c.check(rec.includes(d.draw.code), 'Biên bản thiếu mã lần bốc');
+    const m = (await drawGet(a.api, S.drwDk.id)).settings.meta;
+    c.eq(m.secretary, 'Thư ký E2E', 'Lưu tên thư ký');
+    // Cân ngoài khoảng hợp lệ bị bỏ
+    const bad = await a.api.put(`/draw/${S.drwDk.id}/meta`, { weighed: { 0: 500 } });
+    c.check(bad.status === 200 && bad.body?.data?.settings?.meta?.weighed?.[0] === undefined, 'Cân 500 kg không bị bỏ');
+  });
+
   // ════════════════════════ 20 · Giám định ════════════════════════
   ui({
     id: 'SET-M-07-A', title: 'Quản lý giám định và phân công hội đồng', kind: 'happy', priority: 'P1',

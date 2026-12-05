@@ -112,12 +112,14 @@ const pairsOf = (n, byePosition, nSeeded) => bracket.firstRoundLayout(n, byePosi
  * Tách VĐV cùng đơn vị ở vòng 1: đổi chỗ hai VĐV không hạt giống khi cặp của họ trùng đơn vị.
  * @param {string[]} units - đơn vị theo danh sách đã sắp (hạt giống trước)
  * @param {number} k - số VĐV có hạt giống (không di chuyển)
+ * @param {object} [layout] - { pairs, fixed:Set } khi hạt giống không đứng ở ô chuẩn (quy tắc HG tắt)
  * @returns {{ order: number[], swaps: Array<[number, number]>, conflicts: number }} order: hoán vị chỉ số trong danh sách
  */
-function separateFirstRound(units, k, byePosition) {
+function separateFirstRound(units, k, byePosition, layout) {
     const n = units.length;
     const order = units.map((_, i) => i);
-    const pairs = pairsOf(n, byePosition, k);
+    const pairs = layout ? layout.pairs : pairsOf(n, byePosition, k);
+    const isFixed = layout ? (pos) => layout.fixed.has(pos) : (pos) => pos < k;
     const unitAt = (pos) => unitKey(units[order[pos]]);
     const clash = (pr) => pr.length === 2 && unitAt(pr[0]) && unitAt(pr[0]) === unitAt(pr[1]);
     const pairOfPos = new Map();
@@ -129,10 +131,11 @@ function separateFirstRound(units, k, byePosition) {
             const pr = pairs[pi];
             if (!clash(pr)) continue;
             // Ưu tiên dời VĐV ở ô sau (thường là VĐV không hạt giống)
-            const movable = [pr[1], pr[0]].filter((pos) => pos >= k);
+            const movable = [pr[1], pr[0]].filter((pos) => !isFixed(pos));
             let done = false;
             for (const a of movable) {
-                for (let b = k; b < n && !done; b++) {
+                for (let b = 0; b < n && !done; b++) {
+                    if (isFixed(b)) continue;
                     const pj = pairOfPos.get(b);
                     if (pj === pi) continue;
                     const before = (clash(pr) ? 1 : 0) + (clash(pairs[pj]) ? 1 : 0);
@@ -153,6 +156,42 @@ function separateFirstRound(units, k, byePosition) {
     }
     const conflicts = pairs.filter(clash).length;
     return { order, swaps, conflicts };
+}
+
+/**
+ * Đặt hạt giống khi một trong hai quy tắc HG bị tắt (Figma D2 · Quy tắc):
+ *   seedHalves – HG1, HG2 ở hai nửa sơ đồ khác nhau (HG3+ xen kẽ hai nửa)
+ *   seedBye    – hạt giống được ưu tiên vào ô miễn đấu
+ * Bố cục vòng 1 lấy theo firstRoundLayout(n, bye, 0) (không có ô hạt giống chuẩn); ô của từng hạt giống
+ * chọn ngẫu nhiên theo mã lần bốc trong các ô thoả quy tắc còn bật, nới dần nếu không còn ô thoả.
+ * @returns {{ pairs, posOfSeed:number[] }} posOfSeed[r] = vị trí (chỉ số đầu vào) của hạt giống thứ r+1
+ */
+function freeSeedLayout(n, byePosition, k, rules, rng) {
+    const pairs = pairsOf(n, byePosition, 0);
+    const half = pairs.length / 2;
+    const info = [];
+    pairs.forEach((pr, pi) => pr.forEach((pos) => (info[pos] = { pos, bye: pr.length === 1, top: pi < half })));
+    const taken = new Set();
+    const posOfSeed = [];
+    for (let r = 0; r < k; r++) {
+        const free = info.filter((x) => !taken.has(x.pos));
+        const wantTop = r % 2 === 0;
+        const tiers = [
+            (x) => (!rules.seedHalves || x.top === wantTop) && (!rules.seedBye || x.bye) && (rules.seedBye || !x.bye),
+            (x) => (!rules.seedHalves || x.top === wantTop) && (rules.seedBye ? x.bye : true),
+            (x) => !rules.seedHalves || x.top === wantTop,
+            () => true,
+        ];
+        let cand = [];
+        for (const f of tiers) {
+            cand = free.filter(f);
+            if (cand.length) break;
+        }
+        const pick = cand[Math.floor(rng() * cand.length)];
+        taken.add(pick.pos);
+        posOfSeed.push(pick.pos);
+    }
+    return { pairs, posOfSeed };
 }
 
 /**
@@ -199,6 +238,30 @@ function drawKnockout(entries, opt = {}) {
             unseeded = shuffle(rest, rngFromCode(opt.code));
         }
     }
+    const rules = { seedHalves: opt.seedHalves !== false, seedBye: opt.seedBye !== false };
+    if (opt.method !== "excel" && seeded.length && (!rules.seedHalves || !rules.seedBye)) {
+        // Quy tắc HG tắt: tự đặt hạt giống, còn lại xếp theo số thăm vào các ô trống
+        const lay = freeSeedLayout(n, byePosition, seeded.length, rules, rngFromCode(`${opt.code || ""}|HG`));
+        const fixed = new Set(lay.posOfSeed);
+        let list = new Array(n);
+        lay.posOfSeed.forEach((pos, r) => (list[pos] = seeded[r]));
+        let q = 0;
+        for (let pos = 0; pos < n; pos++) if (!fixed.has(pos)) list[pos] = unseeded[q++];
+        let swaps = 0;
+        const clashOf = (pr) => pr.length === 2 && unitKey(entries[list[pr[0]]].unit) && unitKey(entries[list[pr[0]]].unit) === unitKey(entries[list[pr[1]]].unit);
+        if (opt.separateUnits && opt.method === "random") {
+            const sep = separateFirstRound(list.map((i) => entries[i].unit), 0, byePosition, { pairs: lay.pairs, fixed });
+            list = sep.order.map((p) => list[p]);
+            swaps = sep.swaps.length;
+        }
+        const conflicts = lay.pairs.filter(clashOf).length;
+        const lots = {};
+        let lot = 0;
+        list.forEach((i, pos) => {
+            if (!fixed.has(pos)) lots[i] = ++lot;
+        });
+        return { seeds: seeded, lots, order: list, swaps, conflicts, layout: "free", seedHalves: rules.seedHalves, seedBye: rules.seedBye };
+    }
     let list = [...seeded, ...unseeded];
     let swaps = 0;
     let conflicts = 0;
@@ -221,18 +284,24 @@ function drawKnockout(entries, opt = {}) {
     list.slice(seeded.length).forEach((i, pos) => {
         lots[i] = pos + 1;
     });
-    return { seeds: seeded, lots, order: list, swaps, conflicts };
+    return { seeds: seeded, lots, order: list, swaps, conflicts, seedHalves: true, seedBye: true };
 }
 
 /** Danh sách VĐV đưa vào generateKnockoutMatches theo order đã bốc */
 function knockoutAthletes(entries, draw) {
-    const k = (draw.seeds || []).length;
+    const seeds = draw.seeds || [];
+    const k = seeds.length;
+    const free = draw.layout === "free";
+    // hg: nhãn hạt giống để hiển thị. Bố cục "free" (quy tắc HG tắt) không đặt seed để generateKnockoutMatches
+    // giữ nguyên thứ tự đã bốc thay vì đưa hạt giống về ô chuẩn.
+    const rank = new Map(seeds.map((idx, r) => [idx, r + 1]));
     return (draw.order || []).map((i, pos) => ({
         name: entries[i].name,
         unit: entries[i].unit,
         weight: entries[i].weight,
         country: "Việt Nam",
-        seed: pos < k ? pos + 1 : null,
+        seed: free ? null : pos < k ? pos + 1 : null,
+        hg: free ? rank.get(i) ?? null : pos < k ? pos + 1 : null,
         _idx: i,
     }));
 }
@@ -380,6 +449,7 @@ function drawOrder(entries, opt = {}) {
 }
 
 module.exports = {
+    freeSeedLayout,
     newDrawCode,
     isDrawCode,
     normCode,

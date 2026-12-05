@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import * as XLSX from "xlsx";
 import { ArrowUpTrayIcon } from "@heroicons/react/24/outline";
 import { Btn, Card, EmptyState, Kbd, PageHeader, StatCard, StatusChip, WsDialog, cx, ui } from "../../../components/ui";
-import { DRAW_PATH, api, disciplineLabel, entryCountLabel, errMsg, hotkeyAllowed, statusOf } from "./drawUtils";
+import { DRAW_PATH, api, disciplineLabel, entryCountLabel, errMsg, hotkeyAllowed, printContext, statusOf } from "./drawUtils";
 import PrintSheets from "./PrintSheets";
 
 const COMPETITION_PATH = "/management/general-setting/competition-management";
@@ -37,13 +37,8 @@ export default function DrawList({ t }) {
     if (!printable.length || printing) return;
     setPrinting(true);
     try {
-      const [full, ov] = await Promise.all([
-        Promise.all(printable.map((c) => api.get(c.id))),
-        fetch("http://localhost:6789/api/overview")
-          .then((r) => r.json())
-          .catch(() => null),
-      ]);
-      setPrintJob({ contents: full.filter((c) => c.draw && (c.kind !== "DK" || c.entries.length > 1)), tournament: ov?.data?.tournament || null, seq: Date.now() });
+      const [full, ctx] = await Promise.all([Promise.all(printable.map((c) => api.get(c.id))), printContext()]);
+      setPrintJob({ contents: full.filter((c) => c.draw && (c.kind !== "DK" || c.entries.length > 1)), ...ctx, seq: Date.now() });
     } catch (e) {
       setError(errMsg(e));
     } finally {

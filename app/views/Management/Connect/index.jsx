@@ -1,14 +1,6 @@
 import React, { useEffect, useMemo, useState, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  ArrowPathIcon,
-  ArrowsRightLeftIcon,
-  ArrowDownTrayIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  PowerIcon,
-  QrCodeIcon,
-} from "@heroicons/react/24/outline";
+import { QrCodeIcon } from "@heroicons/react/24/outline";
 import DisconnectForm from "./Forms/DisconnectForm";
 import NotificationForm from "./Forms/NotificationForm";
 import UpdateForm from "./Forms/UpdateForm";
@@ -33,7 +25,7 @@ import {
 import { useStore } from "react-redux";
 import useConfirmModal from "../../../hooks/useConfirmModal";
 import ConfirmModal from "../../../components/ConfirmModal";
-import { Btn, Card, EmptyState, PageHeader, Pill, SectionTitle, cx, ui } from "../../../components/ui";
+import { Btn, Card, EmptyState, Kbd, PageHeader, Pill, StatusChip, cx, ui } from "../../../components/ui";
 
 const MAX_SEATS = 7;
 const DEFAULT_SEATS = 5;
@@ -243,6 +235,24 @@ export default function ManagementConnectionSocket() {
   const emptySeats = seats.filter((s) => !seatDevice[s]);
   const onlineCount = seats.filter((s) => seatDevice[s]?.status === "active").length;
   const offlineCount = seats.filter((s) => seatDevice[s] && seatDevice[s].status !== "active").length;
+  const adminCount = data.filter((d) => d.accepted === "admin").length;
+  // Figma M8: Enter = Duyệt thiết bị đầu hàng chờ (khi không gõ chữ / không mở hộp thoại)
+  const approveFirstRef = useRef(null);
+  approveFirstRef.current = pendingDevices[0] ? () => handleApprovePending(pendingDevices[0]) : null;
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== "Enter" || e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = document.activeElement;
+      if (el && (["input", "textarea", "select", "button", "a"].includes(el.tagName.toLowerCase()) || el.isContentEditable)) return;
+      if (document.querySelector('[role="dialog"], .ant-modal-wrap')) return;
+      if (approveFirstRef.current) {
+        e.preventDefault();
+        approveFirstRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // Gợi ý vị trí mặc định cho thiết bị chờ duyệt: lần lượt các ghế trống
   const defaultSeatFor = (device) => {
@@ -538,47 +548,38 @@ export default function ManagementConnectionSocket() {
     <div className="flex flex-col gap-4">
       <PageHeader
         className="!mb-0"
+        eyebrow={t("ui.nav.group_play", { defaultValue: "Thi đấu" })}
         title={t("ui.connect.title", { defaultValue: "Kết nối giám định" })}
-        subtitle={t("ui.connect.subtitle", {
-          defaultValue: "Duyệt thiết bị, xếp vị trí giám định và theo dõi trạng thái kết nối",
-        })}
         actions={
           <>
-            {socket.connected ? (
-              <Pill tone="green" dot>
-                {t("ui.connect.server_online", { defaultValue: "Máy chủ trực tuyến" })}
-              </Pill>
-            ) : (
-              <Pill tone="red" dot>
-                {t("connection.server_disconnected")}
-              </Pill>
-            )}
-            <Btn icon={ArrowPathIcon} onClick={handleRefresh} disabled={loading}>
-              {loading ? t("connection.scanning") : t("connection.refresh_list")}
+            {!socket.connected && <StatusChip tone="danger">{t("connection.server_disconnected")}</StatusChip>}
+            <Btn onClick={handleRefresh} loading={loading}>
+              {loading ? t("connection.scanning") : t("ui.connect.refresh", { defaultValue: "Làm mới" })}
             </Btn>
             <Btn
-              icon={ArrowsRightLeftIcon}
+              variant="danger-outline"
               onClick={handleRecreateConnection}
               loading={isReconnecting}
               disabled={loading || !currentRoom}
             >
               {isReconnecting ? t("connection.processing") : t("connection.restart_connection")}
             </Btn>
-            <Btn icon={PowerIcon} variant="danger-outline" onClick={handleTurnOffAll}>
+            <Btn variant="danger-outline" onClick={handleTurnOffAll}>
               {t("ui.connect.disconnect_all", { defaultValue: "Ngắt tất cả" })}
             </Btn>
           </>
         }
       />
 
-      {/* Phòng + QR */}
+      {/* Phòng + QR · Chờ duyệt (Figma M8: 2 thẻ cạnh nhau) */}
+      <div className={cx("grid grid-cols-1 gap-4", currentRoom && "xl:grid-cols-2")}>
       {currentRoom ? (
-        <Card className="flex flex-wrap items-center gap-5">
-          <div className="flex h-[132px] w-[132px] shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-600">
+        <Card className="flex flex-wrap items-start gap-5">
+          <div className="flex h-[132px] w-[132px] shrink-0 items-center justify-center overflow-hidden rounded-lg border border-ws-line bg-white">
             {roomQr ? (
               <img src={roomQr} alt={t("connection.qr_code")} className="h-full w-full object-contain" />
             ) : roomQr === null ? (
-              <span className="px-2 text-center text-xs font-medium text-amber-700 dark:text-amber-300">
+              <span className="px-2 text-center text-xs font-medium text-status-danger">
                 {t("ui.connect.qr_failed", { defaultValue: "Không tạo được mã QR – kiểm tra license" })}
               </span>
             ) : (
@@ -587,54 +588,41 @@ export default function ManagementConnectionSocket() {
               </span>
             )}
           </div>
-          <div className="flex min-w-[240px] flex-1 flex-col gap-1.5">
-            <div className={cx("text-[13px] font-semibold", ui.muted)}>
+          <div className="flex min-w-[240px] flex-1 flex-col gap-2">
+            <h2 className={cx("text-base font-semibold", ui.text)}>
               {t("ui.connect.scan_hint", { defaultValue: "Giám định quét mã để vào phòng" })}
-            </div>
-            <div className={cx("text-xl font-bold", ui.text)}>
-              {t("connection.server_address")}:{" "}
-              <span className="font-mono" title={serverIpHash.current?.tooltip}>
-                {serverIpHash.current?.display || "—"}
-              </span>
+            </h2>
+            <div className={cx("font-mono text-sm", ui.text)}>
+              {t("ui.connect.room", { defaultValue: "Phòng" })} {currentRoom.room_id}
+              {" · "}
+              {t("ui.connect.server_short", { defaultValue: "máy chủ" })}{" "}
+              <span title={serverIpHash.current?.tooltip}>{serverIpHash.current?.display || "—"}</span>
             </div>
             {roomInvite ? (
-              <div className={cx("text-sm", ui.muted)} data-testid="room-manual-code">
+              <div className={cx("text-xs", ui.muted)} data-testid="room-manual-code">
                 {t("ui.connect.manual_join", { defaultValue: "Không quét được: nhập số cuối máy chủ" })}{" "}
-                <b className={cx("font-mono text-base", ui.text)}>{roomInvite.octet}</b>
+                <b className={cx("font-mono text-sm", ui.text)}>{roomInvite.octet}</b>
                 {" · "}
                 {t("ui.connect.manual_code", { defaultValue: "mã phòng" })}{" "}
-                <b className={cx("font-mono text-base tracking-wider", ui.text)}>
+                <b className={cx("font-mono text-sm tracking-wider", ui.text)}>
                   {roomInvite.code.slice(0, 3)} {roomInvite.code.slice(3)}
                 </b>
               </div>
             ) : null}
             <div className={cx("text-sm", ui.muted)}>
-              {t("ui.connect.summary_seats", { count: seatCount, defaultValue: "{{count}} vị trí" })}
-              {" · "}
-              <b className="text-emerald-700 dark:text-emerald-400">
-                {t("ui.connect.summary_online", { count: onlineCount, defaultValue: "{{count}} trực tuyến" })}
-              </b>
-              {" · "}
-              <b className={offlineCount ? "text-red-700 dark:text-red-400" : ""}>
-                {t("ui.connect.summary_offline", { count: offlineCount, defaultValue: "{{count}} mất kết nối" })}
-              </b>
-              {" · "}
-              {t("ui.connect.summary_empty", { count: emptySeats.length, defaultValue: "{{count}} ghế trống" })}
-              {" · "}
-              <b className={pendingDevices.length ? "text-amber-700 dark:text-amber-400" : ""}>
-                {t("ui.connect.summary_pending", { count: pendingDevices.length, defaultValue: "{{count}} chờ duyệt" })}
-              </b>
+              {[
+                t("ui.connect.summary_seats2", { count: seatCount, defaultValue: "{{count}} ghế" }),
+                t("ui.connect.summary_online", { count: onlineCount, defaultValue: "{{count}} trực tuyến" }),
+                t("ui.connect.summary_offline", { count: offlineCount, defaultValue: "{{count}} mất kết nối" }),
+                t("ui.connect.summary_empty2", { count: emptySeats.length, defaultValue: "{{count}} trống" }),
+                t("ui.connect.summary_pending", { count: pendingDevices.length, defaultValue: "{{count}} chờ duyệt" }),
+              ].join(" · ")}
             </div>
-            <div className="mt-1.5 flex flex-wrap gap-2">
-              <Btn
-                size="sm"
-                icon={ArrowDownTrayIcon}
-                disabled={!roomQr}
-                onClick={() => downloadRoomQr(currentRoom.room_id, roomQr)}
-              >
+            <div className="mt-1 flex flex-wrap gap-2">
+              <Btn size="sm" disabled={!roomQr} onClick={() => downloadRoomQr(currentRoom.room_id, roomQr)}>
                 {t("ui.connect.download_qr", { defaultValue: "Tải mã QR" })}
               </Btn>
-              <Btn size="sm" icon={QrCodeIcon} onClick={handleOpenCreateRoom}>
+              <Btn size="sm" variant="ghost" onClick={handleOpenCreateRoom}>
                 {t("ui.connect.change_room", { defaultValue: "Đổi mã phòng" })}
               </Btn>
             </div>
@@ -647,7 +635,7 @@ export default function ManagementConnectionSocket() {
             title={t("ui.connect.no_room", { defaultValue: "Chưa thiết lập phòng" })}
             description={t("connection.setup_room_required")}
             action={
-              <Btn variant="primary" icon={QrCodeIcon} onClick={handleOpenCreateRoom}>
+              <Btn variant="primary" onClick={handleOpenCreateRoom}>
                 {t("ui.connect.setup_room", { defaultValue: "Thiết lập phòng" })}
               </Btn>
             }
@@ -656,49 +644,50 @@ export default function ManagementConnectionSocket() {
       )}
 
       {/* Chờ duyệt */}
-      {pendingDevices.length > 0 && (
+      {currentRoom && (
         <section
           aria-labelledby="connect-pending-title"
-          className="flex flex-col gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/30"
+          className={cx(
+            "flex flex-col gap-3 rounded-xl border bg-ws-surface p-5",
+            pendingDevices.length ? "border-status-warning" : "border-ws-line"
+          )}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 id="connect-pending-title" className="text-[15px] font-bold text-amber-900 dark:text-amber-200">
+            <h2 id="connect-pending-title" className={cx("text-base font-semibold", ui.text)}>
               {t("ui.connect.pending_title", { count: pendingDevices.length, defaultValue: "Chờ duyệt ({{count}})" })}
             </h2>
-            <Btn size="sm" variant="warning" onClick={handleApproveAll}>
-              {t("ui.connect.approve_all", { defaultValue: "Duyệt tất cả" })}
-            </Btn>
+            {pendingDevices.length > 0 && (
+              <Btn size="sm" onClick={handleApproveAll}>
+                {t("ui.connect.approve_all", { defaultValue: "Duyệt tất cả" })}
+              </Btn>
+            )}
           </div>
-          {pendingDevices.map((row) => {
+          {pendingDevices.length === 0 && (
+            <p className={cx("text-sm", ui.muted)}>
+              {t("ui.connect.pending_empty", { defaultValue: "Chưa có thiết bị chờ duyệt. Giám định quét mã QR để xin vào phòng." })}
+            </p>
+          )}
+          {pendingDevices.map((row, i) => {
             const selectId = `seat-${row.socket_id}`;
             const masked = maskId(row, row.order - 1);
             const freeOpts = seats.filter((s) => !seatDevice[s]);
             const takenOpts = seats.filter((s) => seatDevice[s]);
             return (
-              <div
-                key={row.socket_id}
-                className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-white px-3 py-2.5 dark:border-amber-900/60 dark:bg-slate-800"
-              >
-                <div className="min-w-[200px] flex-1">
-                  <div className={cx("font-semibold", ui.text)}>
-                    {row.device_name || t("connection.device_unnamed")}
-                  </div>
-                  <div className={cx("text-[13px]", ui.muted)}>
-                    <span className="font-mono" title={masked.tooltip}>
-                      {masked.display}
-                    </span>
+              <div key={row.socket_id} className={cx("flex flex-wrap items-center gap-3 py-2", i > 0 && "border-t border-ws-line")}>
+                <div className="min-w-[160px] flex-1">
+                  <div className={cx("font-medium", ui.text)}>{row.device_name || t("connection.device_unnamed")}</div>
+                  <div className={cx("font-mono text-xs", ui.muted)}>
+                    <span title={masked.tooltip}>{masked.display}</span>
                     {" · "}
-                    {row.status === "active"
-                      ? t("connection.online")
-                      : t("ui.connect.lost", { defaultValue: "Mất kết nối" })}
+                    {row.status === "active" ? t("ui.connect.online_lc", { defaultValue: "trực tuyến" }) : t("ui.connect.lost_lc", { defaultValue: "mất kết nối" })}
                   </div>
                 </div>
-                <label htmlFor={selectId} className={cx("text-sm font-semibold", ui.muted)}>
+                <label htmlFor={selectId} className={cx("text-sm", ui.muted)}>
                   {t("ui.connect.assign_to", { defaultValue: "Xếp vào" })}
                 </label>
                 <select
                   id={selectId}
-                  className={cx(ui.select, "!w-auto min-w-[180px]")}
+                  className={cx(ui.select, "!h-8 !w-auto min-w-[160px]")}
                   value={getPendingSeat(row)}
                   onChange={(e) =>
                     setPendingSeat((prev) => ({
@@ -719,10 +708,15 @@ export default function ManagementConnectionSocket() {
                     </option>
                   ))}
                 </select>
-                <Btn size="sm" variant="success" onClick={() => handleApprovePending(row)}>
+                <Btn size="sm" variant="primary" onClick={() => handleApprovePending(row)} aria-keyshortcuts={i === 0 ? "Enter" : undefined}>
                   {t("ui.connect.approve", { defaultValue: "Duyệt" })}
+                  {i === 0 && (
+                    <span aria-hidden="true">
+                      <Kbd className="border-ws-on-primary text-ws-on-primary">Enter</Kbd>
+                    </span>
+                  )}
                 </Btn>
-                <Btn size="sm" variant="danger-outline" onClick={() => handleRejectPending(row)}>
+                <Btn size="sm" variant="ghost" onClick={() => handleRejectPending(row)}>
                   {t("connection.reject")}
                 </Btn>
               </div>
@@ -730,13 +724,14 @@ export default function ManagementConnectionSocket() {
           })}
         </section>
       )}
+      </div>
 
       {/* Vị trí giám định */}
       <section aria-labelledby="connect-seats-title" className="flex flex-col gap-2.5">
-        <h2 id="connect-seats-title" className={cx("text-[15px] font-semibold", ui.text)}>
+        <h2 id="connect-seats-title" className={cx("text-base font-semibold", ui.text)}>
           {t("ui.connect.seats_title", { defaultValue: "Vị trí giám định" })}
         </h2>
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-4">
           {seats.map((s) => {
             const device = seatDevice[s];
             return (
@@ -746,7 +741,6 @@ export default function ManagementConnectionSocket() {
                 device={device}
                 maskedId={device ? maskId(device, device.order - 1) : null}
                 onMove={(row) => openAction(Constants.ACTION_UPDATE, row)}
-                onMessage={(row) => openAction(Constants.ACTION_CONNECT_MSG, row)}
                 onDisconnect={(row) => openAction(Constants.ACTION_CONNECT_DIS, row)}
               />
             );
@@ -756,25 +750,28 @@ export default function ManagementConnectionSocket() {
 
       {/* Tất cả thiết bị (thu gọn) */}
       <Card padded={false}>
-        <button
-          type="button"
-          aria-expanded={showAllDevices}
-          aria-controls="connect-all-devices"
-          onClick={() => setShowAllDevices((v) => !v)}
-          className="flex w-full items-center gap-2 px-4 py-3 text-left"
-        >
-          {showAllDevices ? (
-            <ChevronDownIcon className="h-4 w-4 text-slate-500" />
-          ) : (
-            <ChevronRightIcon className="h-4 w-4 text-slate-500" />
-          )}
-          <span className={cx("flex-1 text-[15px] font-semibold", ui.text)}>
-            {t("ui.connect.all_devices", { defaultValue: "Tất cả thiết bị" })}
+        <div className="flex flex-wrap items-center gap-3 px-5 py-3">
+          <span className={cx("flex-1 text-sm", ui.text)}>
+            {t("ui.connect.all_devices", { defaultValue: "Tất cả thiết bị" })} ({data.length})
+            {adminCount > 0 && (
+              <span className={ui.muted}>
+                {" · "}
+                {t("ui.connect.incl_admin", { count: adminCount, defaultValue: "gồm {{count}} máy quản trị" })}
+              </span>
+            )}
           </span>
-          <Pill tone="slate">{data.length}</Pill>
-        </button>
+          <Btn
+            size="sm"
+            variant="ghost"
+            aria-expanded={showAllDevices}
+            aria-controls="connect-all-devices"
+            onClick={() => setShowAllDevices((v) => !v)}
+          >
+            {showAllDevices ? t("ui.connect.close_list", { defaultValue: "Thu gọn" }) : t("ui.connect.open_list", { defaultValue: "Mở danh sách" })}
+          </Btn>
+        </div>
         {showAllDevices && (
-          <div id="connect-all-devices" className="overflow-x-auto border-t border-slate-200 dark:border-slate-700">
+          <div id="connect-all-devices" className="overflow-x-auto border-t border-ws-line">
             {data.length === 0 ? (
               <EmptyState
                 title={t("ui.connect.no_devices", { defaultValue: "Chưa có thiết bị nào kết nối" })}

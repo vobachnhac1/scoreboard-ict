@@ -128,7 +128,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
       [1, '45kg -Nam', 'VL', 'Bảng Điểm Đỏ', 'CLB A', 'vietnam', 'Bảng Điểm Xanh', 'CLB B', 'vietnam', 'THCS'],
     ]);
     await go(p, '/management/competition-data/' + r.dkId);
-    await btn(p, 'Vào trận').click();
+    await p.locator('tbody').getByRole('button', { name: 'Vào trận', exact: true }).click();
     await dialog(p).getByRole('button', { name: 'Vào trận' }).click();
     await p.getByText('THỜI GIAN').waitFor({ timeout: 15000 });
     const board = await p.locator('body').innerText();
@@ -454,7 +454,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     // Danh sách trận trên giao diện: ≥10 trận vẫn đúng thứ tự
     await go(p, '/management/competition-data/' + saved.id);
     await p.getByText('Hiển thị 1–12 / 12').waitFor({ timeout: 15000 });
-    const nums = await p.locator('tbody tr td:first-child div.font-bold').allInnerTexts();
+    const nums = await p.locator('tbody tr td:first-child span.font-mono').allInnerTexts();
     c.eq(nums.map((x) => x.trim()).join(','), Array.from({ length: 12 }, (_, i) => i + 1).join(','), 'Thứ tự trận trên danh sách');
   });
 

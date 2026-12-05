@@ -30,7 +30,7 @@ export default function RefereeAllocationSection({
       onSave={onSave}
       maxReferees={maxReferees}
       scopeText={itemCount ? t("ui.matches.alloc.scope_turn", { count: itemCount, defaultValue: "Áp dụng cho {{count}} lượt của nội dung này" }) : null}
-      subtitle={t("ui.matches.alloc.count", "{{count}} giám định", { count: maxReferees })}
+      subtitle={t("ui.matches.alloc.count_cfg", "{{count}} giám định theo Cấu hình thi đấu", { count: maxReferees })}
       seatHint={isVon ? vonHint : null}
       refereeFilter={(ref, role) => !!ref[role] || isVon}
     />

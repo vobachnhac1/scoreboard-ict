@@ -11,6 +11,7 @@ import {
   PrinterIcon,
   Squares2X2Icon,
   TableCellsIcon,
+  PencilIcon,
   TrashIcon,
   ArrowDownTrayIcon,
 } from "@heroicons/react/24/outline";
@@ -19,7 +20,7 @@ import { useAppDispatch, useAppSelector } from "../../../../config/redux/store";
 import { fetchConfigSystem } from "../../../../config/redux/controller/configSystemSlice";
 import useConfirmModal from "../../../../hooks/useConfirmModal";
 import ConfirmModal from "../../../../components/ConfirmModal";
-import { Btn, Card, cx, EmptyState, PageHeader, Pagination, Tabs, ui } from "../../../../components/ui";
+import { Btn, Card, cx, EmptyState, Kbd, PageHeader, Pagination, Tabs, ui } from "../../../../components/ui";
 
 // Local Sub-components
 import MatchCard from "./components/MatchCard";
@@ -101,6 +102,23 @@ export default function CompetitionDataDetail() {
 
   const { modalProps, showAlert, showError, showSuccess } = useConfirmModal();
   const exportToExcelRef = React.useRef(null);
+  // Phím tắt trang (Figma M5): Enter = Vào trận tiếp theo, Ctrl/⌘+P = In
+  const hotkeyRef = React.useRef({});
+  useEffect(() => {
+    const onKey = (e) => {
+      const el = document.activeElement;
+      const typing = el && (["input", "textarea", "select", "button", "a"].includes(el.tagName.toLowerCase()) || el.isContentEditable);
+      if (document.querySelector('[role="dialog"], .ant-modal-wrap')) return;
+      if ((e.ctrlKey || e.metaKey) && (e.key === "p" || e.key === "P")) {
+        e.preventDefault();
+        hotkeyRef.current.print?.();
+      } else if (e.key === "Enter" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (hotkeyRef.current.enter) { e.preventDefault(); hotkeyRef.current.enter(); }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const configSystem = useAppSelector((state) => state.configSystem);
 
   useEffect(() => {
@@ -222,10 +240,13 @@ export default function CompetitionDataDetail() {
       : allowed.includes(Constants.ACTION_MATCH_REPORT)
         ? Constants.ACTION_MATCH_REPORT
         : null;
-    const primaryVariant = primaryKey === Constants.ACTION_MATCH_START
-      ? (row.match_status === "IN" ? "primary" : "soft")
-      : "secondary";
-    return { actions, primaryKey, primaryVariant };
+    // Figma M5: trận đang đấu = nút Chính "Vào lại"; còn lại nút Phụ
+    const resume = primaryKey === Constants.ACTION_MATCH_START && row.match_status === "IN";
+    if (resume) {
+      const i = actions.findIndex((a) => a.key === primaryKey);
+      actions[i] = { ...actions[i], label: t("ui.matches.resume", "Vào lại") };
+    }
+    return { actions, primaryKey, primaryVariant: resume ? "primary" : "secondary" };
   };
 
   const tableData = rows.map((row, index) => {
@@ -526,11 +547,26 @@ export default function CompetitionDataDetail() {
   }
 
   const finishedRows = tableData.filter((r) => r.match_status === "FIN");
+  const liveRows = tableData.filter((r) => r.match_status === "IN");
+  /** Trận tiếp theo của máy này: trận đang đấu dở, nếu không thì trận chờ có số nhỏ nhất */
+  const playable = (r) => !r.transfer_state && !otherCourtOf(r);
+  const byNo = (a, b) => Number(a.data[0] || 0) - Number(b.data[0] || 0);
+  const nextRow = liveRows.filter(playable).sort(byNo)[0] || tableData.filter((r) => r.match_status === "WAI" && playable(r)).sort(byNo)[0] || null;
+  const goNext = () => nextRow && openAction(Constants.ACTION_MATCH_START, nextRow);
+  hotkeyRef.current = { enter: activeTab === "matches" && nextRow ? goNext : null, print: () => window.print() };
+  const drawnAt = (() => {
+    const v = sheetData.created_at;
+    if (!v) return null;
+    const d = new Date(String(v).includes("T") || String(v).endsWith("Z") ? v : String(v).replace(" ", "T") + "Z");
+    if (Number.isNaN(d.getTime())) return null;
+    const p2 = (n) => String(n).padStart(2, "0");
+    return `${p2(d.getHours())}:${p2(d.getMinutes())} ${p2(d.getDate())}/${p2(d.getMonth() + 1)}`;
+  })();
 
   const renderWinner = (row) => {
     const w = (row.winner || "").toUpperCase();
-    if (w === "RED") return <span className="font-semibold text-red-700 dark:text-red-400">{t("ui.matches.red_wins", "Đỏ thắng")}</span>;
-    if (w === "BLUE") return <span className="font-semibold text-blue-700 dark:text-blue-400">{t("ui.matches.blue_wins", "Xanh thắng")}</span>;
+    if (w === "RED") return <span className={cx("font-medium", ui.text)}>{t("ui.matches.red_wins", "Đỏ thắng")}</span>;
+    if (w === "BLUE") return <span className={cx("font-medium", ui.text)}>{t("ui.matches.blue_wins", "Xanh thắng")}</span>;
     return <span className={ui.muted}>—</span>;
   };
 
@@ -558,12 +594,14 @@ export default function CompetitionDataDetail() {
     );
   };
 
+  /** Figma M5: vạch màu giáp 4×28 + tên + đơn vị */
   const renderSide = (name, unit, side) => (
-    <div className="min-w-0">
-      <div className={cx("truncate font-semibold", side === "red" ? "text-red-700 dark:text-red-400" : "text-blue-700 dark:text-blue-400")}>
-        {formatMatchName(name, t) || "—"}
+    <div className="flex min-w-0 items-center gap-3">
+      <span aria-hidden="true" className={cx("h-7 w-1 shrink-0 rounded-full", side === "red" ? "bg-side-red" : "bg-side-blue")} />
+      <div className="min-w-0">
+        <div className={cx("truncate font-medium", ui.text)}>{formatMatchName(name, t) || "—"}</div>
+        <div className={cx("truncate text-xs", ui.muted)}>{unit || "—"}</div>
       </div>
-      <div className={cx("truncate text-xs", ui.muted)}>{unit || "—"}</div>
     </div>
   );
 
@@ -572,14 +610,52 @@ export default function CompetitionDataDetail() {
       <PageHeader
         breadcrumb={breadcrumb}
         title={sheetData.sheet_name}
-        subtitle={t("ui.matches.count_dk", "{{count}} trận", { count: tableData.length })}
+        subtitle={
+          <span className="inline-flex flex-wrap items-center gap-x-1.5" data-testid="dk-summary">
+            <span>
+              {[
+                t("ui.matches.count_dk", "{{count}} trận", { count: tableData.length }),
+                t("ui.matches.count_done", "{{count}} đã xong", { count: finishedRows.length }),
+                t("ui.matches.count_live", "{{count}} đang đấu", { count: liveRows.length }),
+              ].join(" · ")}
+            </span>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => setCourtDialog("label")}
+              title={t("ui.court.label_title", "Tên sân của máy này")}
+              className="inline-flex items-center gap-1 rounded hover:text-ws-text focus:outline-none focus-visible:ring-2 focus-visible:ring-ws-primary"
+            >
+              {t("ui.court.this_machine", "Máy này: {{label}}", { label: myCourt })}
+              <PencilIcon className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => navigate("/management/court-split")}
+              className="rounded hover:text-ws-text focus:outline-none focus-visible:ring-2 focus-visible:ring-ws-primary"
+            >
+              {t("ui.split.title_short", "Chia sân")}
+            </button>
+            {drawnAt ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{t("ui.matches.drawn_at", "bốc thăm {{time}}", { time: drawnAt })}</span>
+              </>
+            ) : null}
+          </span>
+        }
         actions={
           <>
-            <Btn size="sm" variant="secondary" onClick={() => setCourtDialog("label")} title={t("ui.court.label_title", "Tên sân của máy này")}>
-              {t("ui.court.this_machine", "Máy này: {{label}}", { label: courtSelf?.label || "Sân A" })}
+            <Btn onClick={() => navigate("/management/general-setting/competition-management?view=bracket")}>
+              {t("ui.matches.view_bracket", "Xem sơ đồ")}
             </Btn>
-            <Btn size="sm" variant="secondary" onClick={() => navigate("/management/court-split")}>
-              {t("ui.split.title_short", "Chia sân")}
+            <Btn onClick={() => window.print()}>
+              {t("ui.matches.print", "In")} <Kbd>Ctrl P</Kbd>
+            </Btn>
+            <Btn variant="primary" onClick={goNext} disabled={!nextRow}>
+              {t("ui.matches.next_match", "Vào trận tiếp theo")}
+              <Kbd className="border-ws-on-primary text-ws-on-primary">Enter</Kbd>
             </Btn>
           </>
         }
@@ -627,7 +703,7 @@ export default function CompetitionDataDetail() {
             onStatus={setFilterStatus}
             search={search}
             onSearch={setSearch}
-            searchPlaceholder={t("competition_detail.form.search_placeholder")}
+            searchPlaceholder={t("ui.matches.search_dk_ph", "Tìm trận, VĐV, đơn vị")}
             extra={
               <ViewToggle
                 label={t("ui.matches.view_mode", "Chế độ xem")}
@@ -656,7 +732,7 @@ export default function CompetitionDataDetail() {
               <table className={cx(ui.table, "min-w-[860px]")}>
                 <thead>
                   <tr>
-                    <th scope="col" className={cx(ui.th, "w-32")}>
+                    <th scope="col" className={cx(ui.th, "w-24")}>
                       <span className="inline-flex items-center gap-3">
                         <input
                           type="checkbox"
@@ -674,42 +750,42 @@ export default function CompetitionDataDetail() {
                         {t("ui.matches.col_match", "Trận")}
                       </span>
                     </th>
+                    <th scope="col" className={cx(ui.th, "w-40")}>{t("ui.matches.col_round", "Vòng")}</th>
                     <th scope="col" className={ui.th}>{t("ui.matches.col_red", "Giáp đỏ")}</th>
                     <th scope="col" className={ui.th}>{t("ui.matches.col_blue", "Giáp xanh")}</th>
                     {hasCourts ? <th scope="col" className={ui.th}>{t("ui.court.col", "Sân")}</th> : null}
-                    <th scope="col" className={ui.th}>{t("ui.matches.col_status", "Trạng thái")}</th>
-                    <th scope="col" className={ui.th}>{t("ui.matches.col_result", "Kết quả")}</th>
-                    <th scope="col" className={cx(ui.th, "text-right")}>{t("ui.matches.col_actions", "Thao tác")}</th>
+                    <th scope="col" className={cx(ui.th, "w-48")}>{t("ui.matches.col_status", "Trạng thái")}</th>
+                    <th scope="col" className={cx(ui.th, "w-36")}>{t("ui.matches.col_result", "Kết quả")}</th>
+                    <th scope="col" className={cx(ui.th, "w-[220px] text-right")}>
+                      <span className="sr-only">{t("ui.matches.col_actions", "Thao tác")}</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {paginatedData.map((row) => (
+                  {paginatedData.map((row) => {
+                    const live = row.match_status === "IN";
+                    return (
                     <tr
                       key={row.key}
-                      className={cx(ui.tr, "cursor-default hover:bg-slate-50 dark:hover:bg-slate-700/40")}
+                      className={cx(ui.tr, "h-[60px] cursor-default", live ? "bg-ws-subtle" : "hover:bg-ws-subtle")}
                       onDoubleClick={() => openAction(Constants.ACTION_UPDATE, row)}
                     >
-                      <td className={ui.td}>
-                        <div className="flex items-start gap-3">
+                      <td className={cx(ui.td, live && "shadow-[inset_4px_0_0_var(--ws-primary)]")}>
+                        <div className="flex items-center gap-3">
                           {/* Chọn trận để chuyển sang máy khác / nhận về (N6 · N9) */}
                           <input
                             type="checkbox"
-                            className="mt-1"
                             aria-label={t("ui.court.select_match", "Chọn trận {{no}}", { no: row.data[0] })}
                             disabled={!isTakeable(row)}
                             checked={selectedKeys.has(row.key)}
                             onChange={() => toggleSelect(row)}
                             onDoubleClick={(e) => e.stopPropagation()}
                           />
-                          <div className="min-w-0">
-                            <div className={cx("font-bold tabular-nums", ui.text)}>{row.data[0]}</div>
-                            {(row.data[1] || row.data[2]) && (
-                              <div className={cx("max-w-[160px] truncate text-xs", ui.muted)}>
-                                {[row.data[1], row.data[2]].filter(Boolean).join(" · ")}
-                              </div>
-                            )}
-                          </div>
+                          <span className={cx("font-mono", ui.text)}>{row.data[0]}</span>
                         </div>
+                      </td>
+                      <td className={cx(ui.td, "max-w-[180px] truncate", ui.muted)}>
+                        {[row.data[1], row.data[2]].filter(Boolean).join(" · ") || "—"}
                       </td>
                       <td className={cx(ui.td, "max-w-[240px]")}>{renderSide(row.data[3], row.data[4], "red")}</td>
                       <td className={cx(ui.td, "max-w-[240px]")}>{renderSide(row.data[6], row.data[7], "blue")}</td>
@@ -725,7 +801,8 @@ export default function CompetitionDataDetail() {
                       <td className={ui.td}>{renderWinner(row)}</td>
                       <td className={cx(ui.td, "whitespace-nowrap")}><RowActions {...rowActionProps(row)} /></td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

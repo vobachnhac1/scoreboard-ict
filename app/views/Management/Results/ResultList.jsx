@@ -1,17 +1,20 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Btn, Card, EmptyState, FilterChips, Kbd, PageHeader, SearchField, StatusChip, cx, ui } from "../../../components/ui";
 import CourtGapBanner from "./CourtGapBanner";
+import ResultStatus from "./ResultStatus";
 import { RESULTS_PATH, api, detailPath, disciplineLabel, errMsg, printPath, progressLabel, statusOf } from "./resultsUtils";
 
 /** Figma R1 · Kết quả theo nội dung */
 export default function ResultList({ t }) {
   const navigate = useNavigate();
+  // ?status=complete: mở sẵn bộ lọc (từ dòng "Tạm tính" của Tổng sắp / In)
+  const initStatus = new URLSearchParams(useLocation().search).get("status");
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [q, setQ] = useState("");
   const [disc, setDisc] = useState("all");
-  const [status, setStatus] = useState(null);
+  const [status, setStatus] = useState(["locked", "complete", "running", "pending"].includes(initStatus) ? initStatus : null);
 
   const load = async () => {
     try {
@@ -70,13 +73,26 @@ export default function ResultList({ t }) {
         }
       />
       <CourtGapBanner t={t} gaps={data?.courtGaps} className="mb-4" />
+      {/* Chuẩn ERP: lỗi tải = dòng trạng thái nổi bật + nút Thử lại */}
       {error && (
-        <p role="alert" className="mb-4 text-sm text-status-danger">
-          {error}{" "}
-          <button type="button" className="underline" onClick={load}>
-            {t("ui.common.retry", "Thử lại")}
-          </button>
-        </p>
+        <ResultStatus
+          tone="danger"
+          className="mb-4"
+          title={t("ui.results.load_failed", "Không tải được kết quả")}
+          hint={error}
+          actions={[{ key: "retry", label: t("ui.common.retry", "Thử lại"), onClick: load }]}
+        />
+      )}
+      {/* Bước tiếp theo của người vận hành: xem xếp hạng → chốt → tổng sắp → in */}
+      {(stats.complete || 0) > 0 && status !== "complete" && (
+        <ResultStatus
+          tone="warning"
+          className="mb-4"
+          testid="results-need-lock"
+          title={t("ui.results.need_lock", { n: stats.complete, defaultValue: "{{n}} nội dung đủ kết quả, chưa chốt" })}
+          hint={t("ui.results.need_lock_hint", "Mở từng nội dung, đối chiếu rồi bấm Chốt kết quả – chỉ nội dung đã chốt được tính vào tổng sắp và in bản chính thức")}
+          actions={[{ key: "filter", label: t("ui.results.filter_need_lock", "Lọc nội dung chờ chốt"), onClick: () => setStatus("complete") }]}
+        />
       )}
 
       <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4" role="group" aria-label={t("ui.results.filter_status", "Lọc theo trạng thái")}>
@@ -88,13 +104,14 @@ export default function ResultList({ t }) {
             onClick={() => setStatus((s) => (s === c.key ? null : c.key))}
             className={cx(
               ui.card,
-              "flex min-w-0 flex-col gap-1 px-6 py-4 text-left transition-colors hover:bg-ws-subtle/50",
+              "flex min-w-0 flex-col gap-1 px-5 py-4 text-left transition-colors hover:bg-ws-subtle/50",
               status === c.key && "ring-2 ring-ws-primary"
             )}
             data-testid={`results-stat-${c.key}`}
           >
             <StatusChip tone={c.tone}>{c.label}</StatusChip>
-            <span className="font-score text-[44px] font-semibold leading-[50px] text-ws-text tabular-nums">{c.n}</span>
+            {/* Chuẩn ERP: số ô thống kê 32px */}
+            <span className="font-score text-[32px] font-semibold leading-10 text-ws-text tabular-nums">{c.n}</span>
           </button>
         ))}
       </div>
@@ -106,7 +123,7 @@ export default function ResultList({ t }) {
           onChange={setQ}
           placeholder={t("ui.results.search", "Tìm nội dung")}
           label={t("ui.results.search", "Tìm nội dung")}
-          className="w-[420px]"
+          className="w-full sm:w-[420px]"
         />
         <FilterChips items={chips} value={disc} onChange={setDisc} label={t("ui.results.filter_disc", "Lọc theo môn")} />
       </div>
@@ -126,10 +143,11 @@ export default function ResultList({ t }) {
                 <th scope="col" className={ui.th}>{t("ui.results.col_content", "Nội dung")}</th>
                 <th scope="col" className={cx(ui.th, "w-[140px]")}>{t("ui.results.col_disc", "Môn")}</th>
                 <th scope="col" className={cx(ui.th, "w-[160px]")}>{t("ui.results.col_progress", "Tiến độ")}</th>
-                <th scope="col" className={cx(ui.th, "w-[220px]")}>{t("ui.results.col_status", "Trạng thái")}</th>
-                <th scope="col" className={cx(ui.th, "w-[240px]")}>{t("ui.results.col_first", "Nhất")}</th>
-                <th scope="col" className={cx(ui.th, "w-[160px]")}>
-                  <span className="sr-only">{t("ui.results.col_action", "Thao tác")}</span>
+                {/* Chuẩn ERP: cột tự co theo nội dung (không ép bề rộng) để tên nội dung không bị xuống 3 dòng */}
+                <th scope="col" className={ui.th}>{t("ui.results.col_status", "Trạng thái")}</th>
+                <th scope="col" className={ui.th}>{t("ui.results.col_first", "Nhất")}</th>
+                <th scope="col" className={cx(ui.th, "w-[1%] text-right")}>
+                  {t("ui.results.col_action", "Thao tác")}
                 </th>
               </tr>
             </thead>
@@ -145,18 +163,18 @@ export default function ResultList({ t }) {
                     className={cx(ui.tr, rankable && "border-l-4 border-l-status-warning bg-ws-bg", pending && "opacity-60")}
                     data-testid="results-row"
                   >
-                    <td className={cx(ui.td, "font-medium")}>{r.name}</td>
+                    <td className={cx(ui.td, "min-w-[180px] max-w-[420px] break-words font-medium 2xl:max-w-[640px]")}>{r.name}</td>
                     <td className={cx(ui.td, ui.muted)}>{disciplineLabel(t, r.discipline)}</td>
                     <td className={cx(ui.td, "tabular-nums")}>{progressLabel(t, r)}</td>
                     <td className={ui.td}>
                       <StatusChip tone={st.tone}>{st.text}</StatusChip>
-                      {r.changed && <div className="mt-0.5 text-xs text-status-danger">{t("ui.results.changed_after_lock", "Điểm đổi sau khi chốt")}</div>}
+                      {r.changed && <div className="mt-0.5 text-xs font-medium text-status-danger">{t("ui.results.changed_after_lock", "Điểm đổi sau khi chốt")}</div>}
                     </td>
-                    <td className={ui.td}>{r.first || "—"}</td>
+                    <td className={cx(ui.td, "max-w-[260px] break-words 2xl:max-w-[360px]")}>{r.first || "—"}</td>
                     <td className={cx(ui.td, "text-right")}>
                       <Btn
                         size="sm"
-                        className="w-[140px]"
+                        className="min-w-[96px]"
                         variant={rankable ? "primary" : "secondary"}
                         onClick={() => open(r)}
                         aria-label={`${label}: ${r.name}`}

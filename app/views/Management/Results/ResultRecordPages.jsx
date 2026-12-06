@@ -102,7 +102,7 @@ function DkRecordPage({ t, d, rec, ctx, opts, printedAt, page, pages, draft }) {
             <tr key={r.round}>
               <td className={td}>{r.type && r.type !== "NORMAL" ? t("ui.results.rec_extra", { n: r.round, defaultValue: "Hiệp phụ {{n}}" }) : t("ui.results.rec_round_n", { n: r.round, defaultValue: "Hiệp {{n}}" })}</td>
               {cols.map(([k]) => (
-                <td key={k} className={cx(td, "text-center font-mono")}>
+                <td key={k} className={cx(td, "text-center tabular-nums")}>
                   {dash(r.red[k], r.blue[k])}
                 </td>
               ))}
@@ -112,7 +112,7 @@ function DkRecordPage({ t, d, rec, ctx, opts, printedAt, page, pages, draft }) {
           <tr className="font-semibold">
             <td className={td}>{t("ui.results.col_total", "Tổng")}</td>
             {cols.map(([k]) => (
-              <td key={k} className={cx(td, "text-center font-mono")}>
+              <td key={k} className={cx(td, "text-center tabular-nums")}>
                 {dash(rec.totals.red[k], rec.totals.blue[k])}
               </td>
             ))}
@@ -165,7 +165,7 @@ const medalLine = (t, rec, d) => (rec.medal ? `${t(MEDAL[rec.medal].key, MEDAL[r
 /** R11 – giờ nhận và nguồn của một điểm giám định (điện thoại / thư ký nhập tay) */
 const RecvCells = ({ t, j }) => (
   <>
-    <td className={cx(td, "text-center font-mono")} data-testid="results-record-recv-at">{j?.at ? fmtClock(j.at) : "—"}</td>
+    <td className={cx(td, "text-center tabular-nums")} data-testid="results-record-recv-at">{j?.at ? fmtClock(j.at) : "—"}</td>
     <td className={td} data-testid="results-record-source">
       {j?.src === "phone" ? t("ui.results.src_phone", "Điện thoại") : j?.src === "manual" ? t("ui.results.src_manual", "Nhập tay") : "—"}
     </td>
@@ -248,10 +248,10 @@ function TurnRecordPage({ t, d, rec, ctx, opts, printedAt, page, pages, draft })
                       <td className={td}>{i === 0 ? g.label : ""}</td>
                       <td className={cx(td, "text-center")}>{seat}</td>
                       <td className={td}>{j?.name || ""}</td>
-                      <td className={cx(td, "text-center font-mono")}>{j?.score !== null && j?.score !== undefined ? Number(j.score).toFixed(2) : "—"}</td>
-                      <td className={cx(td, "text-center font-mono")}>{i === 0 && g.avg !== null ? g.avg.toFixed(2) : ""}</td>
+                      <td className={cx(td, "text-center tabular-nums")}>{j?.score !== null && j?.score !== undefined ? Number(j.score).toFixed(2) : "—"}</td>
+                      <td className={cx(td, "text-center tabular-nums")}>{i === 0 && g.avg !== null ? g.avg.toFixed(2) : ""}</td>
                       <td className={cx(td, "text-center")}>{i === 0 ? `${Math.round(g.weight * 100)}%` : ""}</td>
-                      <td className={cx(td, "text-center font-mono")}>{i === 0 && g.weighted !== null ? g.weighted.toFixed(3) : ""}</td>
+                      <td className={cx(td, "text-center tabular-nums")}>{i === 0 && g.weighted !== null ? g.weighted.toFixed(3) : ""}</td>
                       <RecvCells t={t} j={j} />
                     </tr>
                   );
@@ -261,7 +261,7 @@ function TurnRecordPage({ t, d, rec, ctx, opts, printedAt, page, pages, draft })
                 <tr key={j.seat}>
                   <td className={cx(td, "text-center")}>{j.seat}</td>
                   <td className={td}>{j.name}</td>
-                  <td className={cx(td, "text-center font-mono font-semibold", j.dropped && "font-normal text-slate-500 line-through")}>{fmtScore(j.score)}</td>
+                  <td className={cx(td, "text-center tabular-nums font-semibold", j.dropped && "font-normal text-slate-500 line-through")}>{fmtScore(j.score)}</td>
                   <td className={cx(td, j.dropped && "text-slate-500")}>{dropLabel(t, j.dropped)}</td>
                   <RecvCells t={t} j={j} />
                 </tr>
@@ -275,11 +275,11 @@ function TurnRecordPage({ t, d, rec, ctx, opts, printedAt, page, pages, draft })
                 <td className={td} />
                 <td className={td} />
                 <td className={td} />
-                <td className={cx(td, "text-center font-mono")}>{rec.total !== null ? Number(rec.total).toFixed(2) : "—"}</td>
+                <td className={cx(td, "text-center tabular-nums")}>{rec.total !== null ? Number(rec.total).toFixed(2) : "—"}</td>
               </>
             ) : (
               <>
-                <td className={cx(td, "text-center font-mono")}>{fmtScore(rec.total)}</td>
+                <td className={cx(td, "text-center tabular-nums")}>{fmtScore(rec.total)}</td>
                 <td className={td} />
               </>
             )}

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Btn, Kbd, StatCard, Tabs, cx, ui } from "../../../../../components/ui";
+import { Btn, Kbd, StatCard, Tabs, WithReason, cx, ui } from "../../../../../components/ui";
+import SyncStatusLines from "../SyncStatusLines";
 import { STATE_TONE, contentKind, describe, diffRowCount, kindLabel, rowState, stateLabel } from "./lanUtils";
 import { receivedAt, sessionSource } from "./ReceivedPackages";
 
@@ -42,6 +43,14 @@ export default function PackageReview({
   const nChoose = counts.choose || 0;
   const nApply = rows.filter((r) => r.state !== "skip").length;
   const canApply = !applying && !loading && nChoose === 0 && nApply > 0;
+  // Chuẩn ERP: nút Áp dụng khoá thì nói lý do
+  const applyReason = loading
+    ? t("ui.lan.reason_loading", "Đang tải gói…")
+    : nChoose > 0
+      ? t("ui.lan.need_choose", { count: nChoose, defaultValue: "Còn {{count}} mục cần chọn lại trước khi áp dụng" })
+      : nApply === 0
+        ? t("ui.lan.reason_nothing", "Mọi mục đang để Bỏ qua – không có gì để áp dụng")
+        : null;
 
   useEffect(() => {
     const onKey = (e) => {
@@ -101,7 +110,7 @@ export default function PackageReview({
               {t("ui.sync.tab_receive", "Dữ liệu nhận")}
             </button>
           </nav>
-          <h1 className={cx("mt-1 text-[30px] font-semibold leading-9 tracking-tight", ui.text)}>
+          <h1 className={cx("mt-1 break-words text-[20px] font-bold leading-[26px] tracking-[-0.01em]", ui.text)}>
             {t("ui.lan.pkg_title", {
               name: sessionSource(t, session),
               at: receivedAt(t, session?.received_at).replace(/ hôm nay$/, ""),
@@ -109,16 +118,19 @@ export default function PackageReview({
             })}
           </h1>
         </div>
-        <div className="flex items-center gap-2">
-          <Btn variant="ghost" onClick={() => onDelete(session.session_id)}>
-            {t("ui.lan.delete_pkg", "Xoá gói")}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Chuẩn ERP: Từ chối gói = nguy hiểm (viền đỏ, có hộp xác nhận); Áp dụng = nút chính duy nhất */}
+          <Btn variant="danger-outline" onClick={() => onDelete(session.session_id)}>
+            {t("ui.lan.reject_pkg", "Từ chối gói")}
           </Btn>
-          <Btn variant="primary" onClick={onApply} disabled={!canApply} loading={applying} data-testid="lan-apply">
-            {t("ui.lan.apply_n", { count: nApply, defaultValue: "Áp dụng {{count}} mục" })}
-            <span aria-hidden="true">
-              <Kbd className="ml-2 border-ws-on-primary text-ws-on-primary">Ctrl+S</Kbd>
-            </span>
-          </Btn>
+          <WithReason reason={!applying ? applyReason : null}>
+            <Btn variant="primary" onClick={onApply} disabled={!canApply} loading={applying} data-testid="lan-apply">
+              {t("ui.lan.apply_n", { count: nApply, defaultValue: "Áp dụng {{count}} mục" })}
+              <span aria-hidden="true">
+                <Kbd className="ml-2 border-ws-on-primary text-ws-on-primary">Ctrl+S</Kbd>
+              </span>
+            </Btn>
+          </WithReason>
         </div>
       </div>
 
@@ -129,14 +141,20 @@ export default function PackageReview({
         <StatCard label={t("ui.lan.st_choose", "Cần chọn lại")} value={nChoose} tone={nChoose > 0 ? "danger" : undefined} />
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Tabs value={tab} onChange={setTab} items={tabs} />
-        {nChoose > 0 && (
-          <p role="alert" className="text-sm text-status-danger">
-            {t("ui.lan.need_choose", { count: nChoose, defaultValue: "Còn {{count}} mục cần chọn lại trước khi áp dụng" })}
-          </p>
-        )}
-      </div>
+      {/* Figma S1f/S1g: mục xung đột → một dòng nổi bật kèm nút lọc ra các mục đó */}
+      <SyncStatusLines
+        lines={[
+          nChoose > 0 && {
+            key: "choose",
+            tone: "danger",
+            title: t("ui.lan.need_choose", { count: nChoose, defaultValue: "Còn {{count}} mục cần chọn lại trước khi áp dụng" }),
+            hint: t("ui.lan.need_choose_hint", "Nội dung nhận khác loại hoặc chưa có nội dung đích. Bấm Chọn ở từng dòng để quyết định Thêm mới, Cập nhật hay Bỏ qua"),
+            actions: tab !== "choose" ? [{ key: "show", label: t("ui.lan.show_choose", "Xem các mục cần chọn"), onClick: () => setTab("choose") }] : [],
+          },
+        ]}
+      />
+
+      <Tabs value={tab} onChange={setTab} items={tabs} />
 
       {loading ? (
         <p className={cx("py-10 text-center text-sm", ui.muted)}>{t("data_sync.loading_data_structure")}</p>
@@ -164,12 +182,12 @@ export default function PackageReview({
                     onClick={() => onShowDetail({ type: "incoming", data: r.s.record_data })}
                     data-testid="lan-review-row"
                   >
-                    <td className={cx(ui.td, "font-medium", ui.text)}>{inc.name}</td>
-                    <td className={ui.td}>
+                    <td className={cx(ui.td, "max-w-[280px] break-words font-medium 2xl:max-w-[420px]", ui.text)}>{inc.name}</td>
+                    <td className={cx(ui.td, "max-w-[280px] break-words")}>
                       <div className={ui.text}>{inc.line || "—"}</div>
                       {inc.sub && <div className={cx("text-xs", ui.muted)}>{inc.sub}</div>}
                     </td>
-                    <td className={ui.td}>
+                    <td className={cx(ui.td, "max-w-[280px] break-words")}>
                       {loc ? (
                         <>
                           <div className={ui.text}>{loc.line || loc.name}</div>

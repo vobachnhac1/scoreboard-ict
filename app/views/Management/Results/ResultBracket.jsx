@@ -6,13 +6,13 @@ import { cx } from "../../../components/ui";
  * người thắng in đậm, người thua mờ, trận còn thiếu kết quả viền đứt. Đường nối từ trận con sang dòng của trận cha.
  * data: kết quả buildBracket() (server/shared/bracket-result.js) + roundNames.
  */
-const CARD_W = 250;
-const ROW_H = 38;
-const LABEL_H = 20;
+export const CARD_W = 250;
+export const ROW_H = 38;
+export const LABEL_H = 20;
 const CARD_H = LABEL_H + ROW_H * 2;
 const UNIT = 52; // chiều cao một "suất" VĐV ở vòng đầu
-const COL_GAP = 68;
-const HEAD_H = 32;
+export const COL_GAP = 68;
+export const HEAD_H = 32;
 
 export function layoutBracket(data) {
   const byNo = new Map(data.matches.map((m) => [m.no, m]));
@@ -40,7 +40,7 @@ export function layoutBracket(data) {
   return { byNo, box, width, height, cols };
 }
 
-export default function ResultBracket({ t, data, onOpen }) {
+export default function ResultBracket({ t, data, onOpen, heads = true }) {
   if (!data.matches.length) return null;
   const { byNo, box, width, height, cols } = layoutBracket(data);
 
@@ -70,14 +70,14 @@ export default function ResultBracket({ t, data, onOpen }) {
         <span className={cx("min-w-0 flex-1 truncate text-[13px]", win ? "font-semibold text-ws-text" : lose ? "text-ws-muted" : "text-ws-text", !s.name && "italic text-ws-muted")} title={s.unit || undefined}>
           {s.name || (s.ref != null ? t("ui.results.winner_of", { n: s.ref, defaultValue: "Thắng trận {{n}}" }) : "—")}
         </span>
-        <span className={cx("font-mono text-[13px] tabular-nums", win ? "font-semibold text-ws-text" : "text-ws-muted")}>{s.score ?? ""}</span>
+        <span className={cx(" text-[13px] tabular-nums", win ? "font-semibold text-ws-text" : "text-ws-muted")}>{s.score ?? ""}</span>
       </div>
     );
   };
 
   return (
     <div className="relative" style={{ width, height }} data-testid="result-bracket">
-      {Array.from({ length: cols }, (_, r) => (
+      {heads && Array.from({ length: cols }, (_, r) => (
         <div key={r} className="absolute text-[13px] font-medium text-ws-muted" style={{ left: r * (CARD_W + COL_GAP), top: 0 }}>
           {data.roundNames?.[r] || ""}
         </div>
@@ -93,7 +93,7 @@ export default function ResultBracket({ t, data, onOpen }) {
         const winnerName = m.winner ? m[m.winner].name : null;
         return (
           <div key={m.no} className="absolute" style={{ left: b.x, top: b.y, width: CARD_W }} data-testid="result-bracket-match">
-            <div className="font-mono text-[11px] text-ws-muted" style={{ height: LABEL_H }}>
+            <div className="tabular-nums text-[11px] text-ws-muted" style={{ height: LABEL_H }}>
               {label}
               {m.status === "IN" && <span className="ml-2 font-sans text-status-info">· {t("ui.results.st_running", "Đang thi")}</span>}
             </div>

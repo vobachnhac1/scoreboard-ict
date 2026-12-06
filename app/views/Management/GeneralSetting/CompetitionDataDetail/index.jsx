@@ -20,7 +20,7 @@ import { useAppDispatch, useAppSelector } from "../../../../config/redux/store";
 import { fetchConfigSystem } from "../../../../config/redux/controller/configSystemSlice";
 import useConfirmModal from "../../../../hooks/useConfirmModal";
 import ConfirmModal from "../../../../components/ConfirmModal";
-import { Btn, Card, cx, EmptyState, Kbd, PageHeader, Pagination, Tabs, ui } from "../../../../components/ui";
+import { Btn, Card, cx, EmptyState, Kbd, PageHeader, Pagination, RowActions as KitRowActions, Tabs, ui } from "../../../../components/ui";
 
 // Local Sub-components
 import MatchCard from "./components/MatchCard";
@@ -456,10 +456,11 @@ export default function CompetitionDataDetail() {
         return (
           <ModalShell
             size="md"
-            title={`${t("competition_detail.actions.update")} · ${matchLabel}`}
+            // Chuẩn ERP: tiêu đề gọi tên đối tượng, nút chính gọi tên hành động
+            title={t("ui.matches.edit_match_title", "Sửa trận đấu – {{match}}", { match: matchLabel })}
             onClose={closeModal}
             closeOnBackdrop={false}
-            footer={<>{cancelBtn}<Btn variant="primary" type="submit" form={DATA_FORM_ID}>{t("competition_detail.confirm.update")}</Btn></>}
+            footer={<>{cancelBtn}<Btn variant="primary" type="submit" form={DATA_FORM_ID}>{t("ui.common.save_changes", "Lưu thay đổi")}</Btn></>}
           >
             <DataForm formId={DATA_FORM_ID} headers={headers} data={row.data} row={row} onSubmit={handleUpdate} showAlert={showAlert} />
           </ModalShell>
@@ -468,7 +469,7 @@ export default function CompetitionDataDetail() {
         return (
           <ModalShell
             size="sm"
-            title={t("competition_detail.confirm.delete_title")}
+            title={`${t("competition_detail.confirm.delete_title")} · ${matchLabel}`}
             onClose={closeModal}
             footer={<>{cancelBtn}<Btn variant="danger" icon={TrashIcon} onClick={handleDelete}>{t("competition_detail.actions.delete")}</Btn></>}
           >
@@ -608,9 +609,10 @@ export default function CompetitionDataDetail() {
   const renderSide = (name, unit, side) => (
     <div className="flex min-w-0 items-center gap-3">
       <span aria-hidden="true" className={cx("h-7 w-1 shrink-0 rounded-full", side === "red" ? "bg-side-red" : "bg-side-blue")} />
+      {/* Chuẩn ERP: tên VĐV luôn hiện đủ; chỉ dòng đơn vị (có thể rất dài) giới hạn bề rộng, rê chuột xem đủ */}
       <div className="min-w-0">
-        <div className={cx("truncate font-medium", ui.text)}>{formatMatchName(name, t) || "—"}</div>
-        <div className={cx("truncate text-xs", ui.muted)}>{unit || "—"}</div>
+        <div className={cx("whitespace-nowrap font-medium", ui.text)}>{formatMatchName(name, t) || "—"}</div>
+        <div className={cx("max-w-[180px] truncate text-xs 2xl:max-w-[260px]", ui.muted)} title={unit || undefined}>{unit || "—"}</div>
       </div>
     </div>
   );
@@ -766,8 +768,8 @@ export default function CompetitionDataDetail() {
                     {hasCourts ? <th scope="col" className={ui.th}>{t("ui.court.col", "Sân")}</th> : null}
                     <th scope="col" className={cx(ui.th, "w-48")}>{t("ui.matches.col_status", "Trạng thái")}</th>
                     <th scope="col" className={cx(ui.th, "w-36")}>{t("ui.matches.col_result", "Kết quả")}</th>
-                    <th scope="col" className={cx(ui.th, "w-[220px] text-right")}>
-                      <span className="sr-only">{t("ui.matches.col_actions", "Thao tác")}</span>
+                    <th scope="col" className={cx(ui.th, "w-[1%] text-right")}>
+                      {t("ui.matches.col_actions", "Thao tác")}
                     </th>
                   </tr>
                 </thead>
@@ -777,7 +779,7 @@ export default function CompetitionDataDetail() {
                     return (
                     <tr
                       key={row.key}
-                      className={cx(ui.tr, "h-[60px] cursor-default", live ? "bg-ws-subtle" : "hover:bg-ws-subtle")}
+                      className={cx(ui.tr, "cursor-default", live ? "bg-ws-subtle" : "hover:bg-ws-subtle")}
                       onDoubleClick={() => openAction(Constants.ACTION_UPDATE, row)}
                     >
                       <td className={cx(ui.td, live && "shadow-[inset_4px_0_0_var(--ws-primary)]")}>
@@ -791,14 +793,15 @@ export default function CompetitionDataDetail() {
                             onChange={() => toggleSelect(row)}
                             onDoubleClick={(e) => e.stopPropagation()}
                           />
-                          <span className={cx("font-mono", ui.text)}>{row.data[0]}</span>
+                          <span className={cx("tabular-nums", ui.text)} data-testid="match-no">{row.data[0]}</span>
                         </div>
                       </td>
-                      <td className={cx(ui.td, "max-w-[180px] truncate", ui.muted)}>
+                      {/* Chuẩn ERP: hiện đủ chữ khi còn chỗ; chỉ cắt "…" khi quá 320px (rê chuột xem đủ) */}
+                      <td className={cx(ui.td, "max-w-[140px] truncate whitespace-nowrap 2xl:max-w-[320px]", ui.muted)} title={[row.data[1], row.data[2]].filter(Boolean).join(" · ")}>
                         {[row.data[1], row.data[2]].filter(Boolean).join(" · ") || "—"}
                       </td>
-                      <td className={cx(ui.td, "max-w-[240px]")}>{renderSide(row.data[3], row.data[4], "red")}</td>
-                      <td className={cx(ui.td, "max-w-[240px]")}>{renderSide(row.data[6], row.data[7], "blue")}</td>
+                      <td className={ui.td}>{renderSide(row.data[3], row.data[4], "red")}</td>
+                      <td className={ui.td}>{renderSide(row.data[6], row.data[7], "blue")}</td>
                       {hasCourts ? <td className={cx(ui.td, "whitespace-nowrap", ui.text)}>{row.court || "—"}</td> : null}
                       <td className={ui.td}>
                         <StatusPill status={row.match_status} />
@@ -936,14 +939,13 @@ export default function CompetitionDataDetail() {
                     </td>
                     <td className={ui.td}>{renderWinner(row)}</td>
                     <td className={cx(ui.td, "whitespace-nowrap text-right")}>
-                      <div className="inline-flex gap-2">
-                        <Btn size="sm" icon={ListBulletIcon} onClick={() => openAction(Constants.ACTION_MATCH_LOGS, row)}>
-                          {t("competition_detail.actions.logs")}
-                        </Btn>
-                        <Btn size="sm" variant="soft" icon={DocumentTextIcon} onClick={() => openAction(Constants.ACTION_MATCH_REPORT, row)}>
-                          {t("competition_detail.actions.report")}
-                        </Btn>
-                      </div>
+                      {/* Chuẩn ERP: thao tác trên dòng dạng liên kết có nhãn + icon */}
+                      <KitRowActions
+                        actions={[
+                          { key: "logs", label: t("competition_detail.actions.logs"), icon: ListBulletIcon, onClick: () => openAction(Constants.ACTION_MATCH_LOGS, row) },
+                          { key: "report", label: t("competition_detail.actions.report"), icon: DocumentTextIcon, onClick: () => openAction(Constants.ACTION_MATCH_REPORT, row) },
+                        ]}
+                      />
                     </td>
                   </tr>
                 ))}

@@ -96,12 +96,14 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
   // ════════════════════════ 20 · Cấu hình hệ thống ════════════════════════
   const CFG_INPUT = {
     ten_giai_dau: `Giải UI E2E ${S.tag}`, mo_ta_giai_dau: 'Kiểm thử giao diện app thật',
-    thoi_gian_thi_dau: '90', thoi_gian_nghi: '45', thoi_gian_y_te: '120', thoi_gian_tinh_diem: '1000',
+    // Figma M7: thời gian nhập phút:giây, lưu bằng giây
+    thoi_gian_thi_dau: '1:30', thoi_gian_nghi: '0:45', thoi_gian_y_te: '2:00', thoi_gian_tinh_diem: '1000',
   };
+  const minSec = (sec) => `${Math.floor(Number(sec) / 60)}:${String(Number(sec) % 60).padStart(2, '0')}`;
 
   ui({
     id: 'SET-M-01', title: 'Cấu hình hệ thống trên giao diện và áp dụng cho bảng điểm', kind: 'happy', priority: 'P0',
-    steps: ['Cấu hình thi đấu: nhập tên giải, mô tả, hệ điểm 3, số giám định 3, thi đấu 90s, nghỉ 45s, y tế 120s, tính điểm 1000ms', 'Lưu cấu hình', 'Tắt app → mở lại (cùng máy) → mở lại màn cấu hình', 'Mở 1 trận Đối kháng → Vào trận (bảng điểm)'],
+    steps: ['Cấu hình thi đấu: nhập tên giải, mô tả, hệ điểm 3, số giám định 3, thi đấu 1:30, nghỉ 0:45, y tế 2:00 (phút:giây), tính điểm 1000ms', 'Lưu cấu hình', 'Tắt app → mở lại (cùng máy) → mở lại màn cấu hình', 'Mở 1 trận Đối kháng → Vào trận (bảng điểm)'],
     expected: 'Thông báo "Đã lưu cấu hình."; mở lại vẫn giữ giá trị; bảng điểm hiện đúng tên giải, đồng hồ 01:30, 3 giám định (GĐ1–GĐ3), 3 hàng nút điểm',
   }, async (c, a) => {
     let p = a.page;
@@ -128,7 +130,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     const sheet = 'DK-Bảng điểm ' + S.tag;
     const r = await importSheet(a2.api, sheet, [
       ['DK', 'Hạng Cân', 'Loại Trận', 'VĐV Giáp Đỏ', 'Tên CLB Đỏ', 'Quốc kỳ Đỏ', 'VĐV Giáp Xanh', 'Tên CLB Xanh', 'Quốc kỳ Xanh', 'CẤP BẬC'],
-      [1, '45kg -Nam', 'VL', 'Bảng Điểm Đỏ', 'CLB A', 'vietnam', 'Bảng Điểm Xanh', 'CLB B', 'vietnam', 'THCS'],
+      [1, '45kg -Nam', 'VL', 'Bảng Điểm Đỏ', 'CLB BTA A', 'vietnam', 'Bảng Điểm Xanh', 'CLB BTA B', 'vietnam', 'THCS'],
     ]);
     await go(p, '/management/competition-data/' + r.dkId);
     await p.locator('tbody').getByRole('button', { name: 'Vào trận', exact: true }).click();
@@ -197,7 +199,49 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
 
     // Huỷ thay đổi → form trở lại giá trị đã lưu
     await btn(p, 'Huỷ thay đổi').click();
-    c.eq(await field('thoi_gian_y_te').inputValue(), String(before.thoi_gian_y_te), 'Huỷ thay đổi không khôi phục');
+    c.eq(await field('thoi_gian_y_te').inputValue(), minSec(before.thoi_gian_y_te), 'Huỷ thay đổi không khôi phục');
+
+    // 4. Phút:giây sai (giây ≥ 60)
+    await field('thoi_gian_nghi').fill('1:75');
+    await trySave();
+    c.eq(await field('thoi_gian_nghi').getAttribute('aria-invalid'), 'true', 'Nghỉ = 1:75 không báo lỗi');
+    c.check(/phút:giây/.test(await errOf('thoi_gian_nghi').innerText()), 'Thiếu hướng dẫn nhập phút:giây');
+    await notSaved('Nghỉ = 1:75');
+    await btn(p, 'Huỷ thay đổi').click();
+  });
+
+  ui({
+    id: 'SET-M-02-LOGO', title: 'Logo bảng điểm lưu cùng nút "Lưu cấu hình"', kind: 'happy', priority: 'P2',
+    steps: ['Thêm logo bằng đường dẫn', 'Huỷ thay đổi', 'Thêm lại → Lưu cấu hình', 'Xoá logo vừa thêm → Lưu cấu hình'],
+    expected: 'Thêm logo chỉ là nháp (nhãn "Mới · chưa lưu", thanh lưu báo thay đổi, server chưa có); Huỷ bỏ nháp; Lưu mới ghi lên server; xoá + Lưu thì gỡ khỏi server (Figma M7)',
+  }, async (c, a) => {
+    const p = a.page;
+    const URL_ = `https://example.com/e2e-logo-${S.tag}.png`;
+    const logos = async () => ((await a.api.get('/config/logos')).body?.data || []).map((l) => l.url);
+    await openCfg(p);
+    const add = async () => {
+      await btn(p, 'Nhập URL').click().catch(() => {});
+      await p.locator('#cfg-logo-url').fill(URL_);
+      await p.locator('#cfg-logo-url').locator('xpath=..').getByRole('button').click();
+    };
+    await add();
+    c.check(await p.getByText('Mới · chưa lưu').first().isVisible(), 'Không có nhãn "Mới · chưa lưu"');
+    c.check(!(await logos()).includes(URL_), 'Logo đã ghi lên server trước khi Lưu');
+    await btn(p, 'Huỷ thay đổi').click();
+    await sleep(300);
+    c.eq(await p.getByText('Mới · chưa lưu').count(), 0, 'Huỷ thay đổi không bỏ logo nháp');
+    await add();
+    await saveCfg(p);
+    await toast(p, 'Đã lưu cấu hình');
+    await waitFor(async () => (await logos()).includes(URL_), { timeout: 8000, label: 'logo lên server' }).catch(() => {});
+    c.check((await logos()).includes(URL_), 'Lưu cấu hình không ghi logo');
+    const item = p.getByTestId('cfg-logo-item').filter({ hasText: URL_ });
+    await item.getByRole('button', { name: /Xoá|Xóa|Delete/ }).click();
+    await p.locator('.ant-modal, [role="dialog"]').getByRole('button', { name: /Xoá|Xóa/ }).last().click();
+    c.check((await logos()).includes(URL_), 'Xoá logo ghi lên server trước khi Lưu');
+    await saveCfg(p);
+    await waitFor(async () => !(await logos()).includes(URL_), { timeout: 8000, label: 'logo bị gỡ' }).catch(() => {});
+    c.check(!(await logos()).includes(URL_), 'Lưu cấu hình không gỡ logo đã xoá');
   });
 
   // ════════════════════════ 20 · Nhập Excel ════════════════════════
@@ -207,14 +251,14 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
   const dkRows = (rename = {}) => {
     const n = (s) => rename[s] || s;
     return [
-      [1, '45kg -Nam', 'VL', n('Đỏ Một'), 'CLB A', 'vietnam', n('Xanh Một'), 'CLB B', 'vietnam', 'THCS'],
-      [2, '45kg -Nam', 'VL', n('Đỏ Hai'), 'CLB C', 'vietnam', n('Xanh Hai'), 'CLB D', 'vietnam', 'THCS'],
-      [3, '45kg -Nam', 'VL', n('Đỏ Ba'), 'CLB A', 'vietnam', n('Xanh Ba'), 'CLB C', 'vietnam', 'THCS'],
-      [4, '45kg -Nam', 'VL', n('Đỏ Bốn'), 'CLB B', 'vietnam', n('Xanh Bốn'), 'CLB D', 'vietnam', 'THCS'],
+      [1, '45kg -Nam', 'VL', n('Đỏ Một'), 'CLB BTA A', 'vietnam', n('Xanh Một'), 'CLB BTA B', 'vietnam', 'THCS'],
+      [2, '45kg -Nam', 'VL', n('Đỏ Hai'), 'CLB BTA C', 'vietnam', n('Xanh Hai'), 'CLB BTA D', 'vietnam', 'THCS'],
+      [3, '45kg -Nam', 'VL', n('Đỏ Ba'), 'CLB BTA A', 'vietnam', n('Xanh Ba'), 'CLB BTA C', 'vietnam', 'THCS'],
+      [4, '45kg -Nam', 'VL', n('Đỏ Bốn'), 'CLB BTA B', 'vietnam', n('Xanh Bốn'), 'CLB BTA D', 'vietnam', 'THCS'],
       [5, '45kg -Nam', 'BK', 'win.1', null, 'vietnam', 'win.2', null, 'vietnam', 'THCS'],
       [6, '45kg -Nam', 'BK', 'win.3', null, 'vietnam', 'win.4', null, 'vietnam', 'THCS'],
       [7, '45kg -Nam', 'CK', 'win.5', null, 'vietnam', 'win.6', null, 'vietnam', 'THCS'],
-      [8, '42kg -Nữ', 'CK', n('Nữ Đỏ'), 'CLB A', 'vietnam', n('Nữ Xanh'), 'CLB B', 'vietnam', 'THCS'],
+      [8, '42kg -Nữ', 'CK', n('Nữ Đỏ'), 'CLB BTA A', 'vietnam', n('Nữ Xanh'), 'CLB BTA B', 'vietnam', 'THCS'],
     ];
   };
   const dolRows = (rename = {}) => [1, 2, 3].map((i) => [i, 'DOL', rename[`Quyền ${i}`] || `Quyền ${i}`, `P. Đơn vị ${i}`, 'Thập tự quyền Nam']);
@@ -323,7 +367,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     }
     const bad = writeTmp(S.A, `loi-${S.tag}.xlsx`, await workbookBuffer({
       'ABC-Lạ': [['ABC', 'Cột'], [1, 'x']],
-      'DK-Thiếu tên': [DK_HEAD, [1, '45kg', 'VL', 'Có Tên', 'CLB', 'vn', null, 'CLB B', 'vn', 'X'], [2, '45kg', 'VL', null, 'CLB', 'vn', 'Xanh', 'CLB B', 'vn', 'X'], [3, '45kg', 'VL', 'Đỏ', 'CLB', 'vn', 'Xanh', 'CLB B', 'vn', 'X']],
+      'DK-Thiếu tên': [DK_HEAD, [1, '45kg', 'VL', 'Có Tên', 'CLB', 'vn', null, 'CLB BTA B', 'vn', 'X'], [2, '45kg', 'VL', null, 'CLB', 'vn', 'Xanh', 'CLB BTA B', 'vn', 'X'], [3, '45kg', 'VL', 'Đỏ', 'CLB', 'vn', 'Xanh', 'CLB BTA B', 'vn', 'X']],
     }));
     await openCM(p);
     await btn(p, 'Nhập từ Excel').click();
@@ -360,7 +404,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     const panel = await p.locator('section[aria-labelledby="cm-sheets-h"]').innerText();
     c.eq((panel.match(/Ghi đè/g) || []).length, 2, 'Số sheet báo "Ghi đè"');
     await btn(p, 'Tiếp tục xác nhận').click();
-    c.eq(await p.getByText(/Thay nội dung .+ đã có \(kèm các trận của nó\)/).count(), 2, 'Bước xác nhận không báo thay thế');
+    c.eq(await p.getByText(/Thay nội dung .+ đã có – xoá \d+ trận \/ lượt chưa thi của nó/).count(), 2, 'Bước xác nhận không báo thay thế');
     await btn(p, 'Nhập 2 sheet').click();
     await p.getByText('Đã nhập 2/2 nội dung vào dữ liệu.').waitFor({ timeout: 60000 });
     const dks = await dkByName(a.api, S.names.dk);
@@ -408,8 +452,8 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
   }, async (c, a) => {
     const p = a.page;
     const HC_HEAD = ['STT', 'HẠNG CÂN', 'NHÓM THI', 'HỌ TÊN', 'ĐƠN VỊ', 'NĂM SINH', 'THỨ TỰ ƯU TIÊN'];
-    const hc45 = [HC_HEAD, ...['A Một', 'B Hai', 'C Ba', 'D Bốn', 'E Năm'].map((n, i) => [i + 1, '45KG - NAM', 1, n, `CLB ${i + 1}`, 2010, i === 0 ? 1 : i === 1 ? 2 : null])];
-    const hc50 = [HC_HEAD, ...Array.from({ length: 9 }, (_, i) => [i + 1, '50KG - NAM', 1, `VĐV 50kg ${i + 1}`, `CLB ${(i % 3) + 1}`, 2009, null])];
+    const hc45 = [HC_HEAD, ...['A Một', 'B Hai', 'C Ba', 'D Bốn', 'E Năm'].map((n, i) => [i + 1, '45KG - NAM', 1, n, `CLB BTA ${i + 1}`, 2010, i === 0 ? 1 : i === 1 ? 2 : null])];
+    const hc50 = [HC_HEAD, ...Array.from({ length: 9 }, (_, i) => [i + 1, '50KG - NAM', 1, `VĐV 50kg ${i + 1}`, `CLB BTA ${(i % 3) + 1}`, 2009, null])];
     const sheets = { 'HC-45kg': hc45, 'HC-50kg': hc50, 'DK-Khác': [DK_HEAD, ...dkRows().slice(0, 1)] };
     const file = writeTmp(S.A, `hc-${S.tag}.xlsx`, await workbookBuffer(sheets));
     // Sơ đồ mong đợi = đúng các bước của BracketMergeTab trên bộ tạo dùng chung
@@ -458,7 +502,8 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     // Danh sách trận trên giao diện: ≥10 trận vẫn đúng thứ tự
     await go(p, '/management/competition-data/' + saved.id);
     await p.getByText('Hiển thị 1–12 / 12').waitFor({ timeout: 15000 });
-    const nums = await p.locator('tbody tr td:first-child span.font-mono').allInnerTexts();
+    // Số trận: bản ERP bỏ font-mono (dùng tabular-nums) → bám data-testid thay vì class trình bày
+    const nums = await p.locator('tbody tr [data-testid="match-no"]').allInnerTexts();
     c.eq(nums.map((x) => x.trim()).join(','), Array.from({ length: 12 }, (_, i) => i + 1).join(','), 'Thứ tự trận trên danh sách');
   });
 
@@ -466,17 +511,17 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
   // ════════════════════════ 20 · Bốc thăm trong app (Figma D1–D6) ════════════════════════
   const drawList = async (api) => (await api.get('/draw')).body?.data || { contents: [], stats: {} };
   const drawGet = async (api, id) => (await api.get('/draw/' + id)).body?.data;
-  const DRW_UNITS = ['CLB Biên Hòa', 'CLB Thủ Đức', 'CLB Biên Hòa', 'CLB Long Khánh', 'CLB Long Thành', 'CLB Trảng Bom', 'CLB Biên Hòa', 'CLB Nhơn Trạch', 'CLB Định Quán', 'CLB Xuân Lộc', 'CLB Tân Phú'];
+  const DRW_UNITS = ['CLB BTA', 'CLB BTA Đông', 'CLB BTA', 'CLB BTA Tây', 'CLB BTA Nam', 'CLB BTA Bắc', 'CLB BTA', 'CLB BTA Trung', 'CLB BTA Hưng', 'CLB BTA Thịnh', 'CLB BTA Phát'];
   const DRW_HC = [['STT', 'HẠNG CÂN', 'NHÓM THI', 'HỌ TÊN', 'ĐƠN VỊ', 'NĂM SINH', 'THỨ TỰ ƯU TIÊN'],
     ...DRW_UNITS.map((u, i) => [i + 1, '54KG - NAM', 1, `Bốc ${S.tag} ${String(i + 1).padStart(2, '0')}`, u, 2005, null])];
   const DRW_DOL = [['DOL', 'Mã', 'Họ tên', 'Đơn vị', 'Nội dung thi'],
-    ...['A', 'A', 'B', 'C', 'A', 'D'].map((u, i) => [i + 1, 'DOL', `Quyền ${S.tag} ${i + 1}`, `CLB ${u}`, `Long hổ quyền ${S.tag}`])];
+    ...['A', 'A', 'B', 'C', 'A', 'D'].map((u, i) => [i + 1, 'DOL', `Quyền ${S.tag} ${i + 1}`, `CLB BTA ${u}`, `Long hổ quyền ${S.tag}`])];
   const DRW_NAME = `54kg ${S.tag}`;
 
   ui({
     id: 'DRW-UI-01', title: 'Bốc thăm Đối kháng trong app: nhập danh sách, hạt giống, sơ đồ nhánh, tạo trận và khoá (D1–D4)', kind: 'happy', priority: 'P0',
-    steps: ['Bốc thăm → Nhập từ Excel: tệp có sheet HC-54kg (11 VĐV, 3 VĐV cùng CLB Biên Hòa) và sheet DOL', 'Mở 54kg → hạt giống 1, 2 → Bốc thăm (Enter)', 'Enter → hộp Tạo 10 trận → Tạo trận và khoá sơ đồ'],
-    expected: 'D1 có 2 nội dung Chưa bốc thăm; D2 báo quy mô "11 VĐV → sơ đồ 16 · 5 miễn đấu"; D3 có mã lần bốc, sơ đồ đúng thuật toán server/shared/bracket.js trên thứ tự bốc, bốc lại cùng mã ra cùng kết quả, hạt giống 1–2 miễn đấu, 3 VĐV cùng đơn vị không gặp nhau ở vòng đầu; D4 tóm tắt Vòng loại 1 Trận 1–3 … Chung kết Trận 10; sau khi tạo: nội dung HC_AUTO_<tên> có 10 trận khớp sơ đồ, trạng thái Đã tạo 10 trận · đã khoá',
+    steps: ['Bốc thăm → Nhập từ Excel: tệp có sheet HC-54kg (11 VĐV, 3 VĐV cùng CLB BTA) và sheet DOL', 'Mở 54kg → hạt giống 1, 2 → Bốc thăm (Enter)', 'Enter → hộp Tạo 10 trận → Tạo trận và khoá sơ đồ'],
+    expected: 'D1 có 2 nội dung Chưa bốc thăm; D2 báo quy mô "11 VĐV → sơ đồ 16 · 5 miễn đấu"; D3 có mã lần bốc, sơ đồ đúng thuật toán server/shared/bracket.js trên thứ tự bốc, bốc lại cùng mã ra cùng kết quả, hạt giống 1–2 miễn đấu, 3 VĐV cùng đơn vị không gặp nhau ở vòng đầu; D4 tóm tắt Vòng 1/8 Trận 1–3 … Chung kết Trận 10; sau khi tạo: nội dung HC_AUTO_<tên> có 10 trận khớp sơ đồ, trạng thái Đã tạo 10 trận · đã khoá',
   }, async (c, a) => {
     const p = a.page;
     const file = writeTmp(S.A, `drw-${S.tag}.xlsx`, await workbookBuffer({ [`HC-54kg ${S.tag}`]: DRW_HC, 'DOL-Quyền': DRW_DOL }));
@@ -530,7 +575,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     await p.keyboard.press('Enter');
     await p.locator('[data-testid=draw-create-confirm]').waitFor({ timeout: 10000 });
     const dlg = (await p.getByRole('dialog').innerText()).replace(/\s+/g, ' ');
-    c.check(/Tạo 10 trận cho/.test(dlg) && /Vòng loại 1 Trận 1–3/.test(dlg) && /Chung kết Trận 10/.test(dlg) && /5 VĐV vào thẳng vòng 2/.test(dlg), 'Hộp Tạo trận sai: ' + dlg.slice(0, 300));
+    c.check(/Tạo 10 trận cho/.test(dlg) && /Vòng 1\/8 Trận 1–3/.test(dlg) && /Chung kết Trận 10/.test(dlg) && /5 VĐV vào thẳng vòng 2/.test(dlg), 'Hộp Tạo trận sai: ' + dlg.slice(0, 300));
     await p.locator('[data-testid=draw-create-confirm]').click();
     await p.locator('[data-testid=draw-open-matches]').waitFor({ timeout: 15000 });
     const d2 = await drawGet(a.api, S.drwDk.id);
@@ -706,7 +751,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     await btn(p, 'Trọng tài').click();
     await btn(p, 'Thêm trọng tài').click();
     await p.locator('#ref-full-name').fill(name);
-    await p.locator('#ref-unit').fill('CLB Kiểm thử');
+    await p.locator('#ref-unit').fill('CLB BTA Kiểm thử');
     await p.locator('#ref-country').fill('VIỆT NAM');
     for (const n of [1, 2, 3]) await p.locator(`#ref-seat-${n}`).check();
     await p.locator('#ref-machine').check();
@@ -812,8 +857,8 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
   const playedData = async (api) => {
     if (S.played) return S.played;
     const dk = await importSheet(api, `DK-Kết quả ${S.tag}`, [DK_HEAD,
-      [1, '48kg -Nam', 'VL', 'Nguyễn Văn Đỏ', 'CLB Hồng Bàng', 'vietnam', 'Trần Thị Xanh', 'CLB Bến Thành', 'vietnam', 'THCS'],
-      [2, '48kg -Nam', 'VL', 'Lê Đỏ Hai', 'CLB A', 'vietnam', 'Phạm Xanh Hai', 'CLB B', 'vietnam', 'THCS']]);
+      [1, '48kg -Nam', 'VL', 'Nguyễn Văn Đỏ', 'CLB BTA Đông', 'vietnam', 'Trần Thị Xanh', 'CLB BTA Tây', 'vietnam', 'THCS'],
+      [2, '48kg -Nam', 'VL', 'Lê Đỏ Hai', 'CLB BTA A', 'vietnam', 'Phạm Xanh Hai', 'CLB BTA B', 'vietnam', 'THCS']]);
     const m1 = (await matchesOf(api, dk.dkId)).find((m) => Number(m.match_no) === 1);
     await api.put(`/competition-match/${m1.id}/status`, { status: 'IN' });
     await api.put(`/competition-match/${m1.id}/winner`, { winner: 'red' });
@@ -866,7 +911,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     await waitFor(async () => !(await p.getByText('Đang chuẩn bị').count()), { timeout: 10000, label: 'biên bản tải xong' }).catch(() => {});
     await sleep(800);
     const rep = await p.locator('[role="dialog"]').last().innerText();
-    for (const s of ['Nguyễn Văn Đỏ', 'Trần Thị Xanh', 'CLB Hồng Bàng', 'CLB Bến Thành']) c.check(rep.includes(s) || rep.includes(s.toUpperCase()), `Biên bản thiếu "${s}"`);
+    for (const s of ['Nguyễn Văn Đỏ', 'Trần Thị Xanh', 'CLB BTA Đông', 'CLB BTA Tây']) c.check(rep.includes(s) || rep.includes(s.toUpperCase()), `Biên bản thiếu "${s}"`);
     c.check(/NGUYỄN VĂN ĐỎ|Nguyễn Văn Đỏ/.test(rep.split(/WINNER/i).pop() || ''), 'Biên bản không ghi người thắng là VĐV đỏ');
     await stubPrint(p);
     await btn(p, 'In biên bản').click();
@@ -887,7 +932,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     c.eq(names.join('|'), 'Tổng quan|Kết quả hiệp|Lịch sử chi tiết', 'Các sheet của file Excel');
     const sum = (await readXlsxFile(dl.file, { sheet: 'Tổng quan' })).map((r) => r.filter((x) => x != null).join(' '));
     const sumText = sum.join('\n');
-    c.check(sumText.includes('Nguyễn Văn Đỏ') && sumText.includes('Trần Thị Xanh') && sumText.includes('CLB Hồng Bàng'), 'Excel thiếu tên/đơn vị có dấu: ' + sumText.slice(0, 200));
+    c.check(sumText.includes('Nguyễn Văn Đỏ') && sumText.includes('Trần Thị Xanh') && sumText.includes('CLB BTA Đông'), 'Excel thiếu tên/đơn vị có dấu: ' + sumText.slice(0, 200));
     const winRow = sum.find((r) => /thắng/i.test(r)) || '';
     c.check(winRow.includes('Nguyễn Văn Đỏ'), `Excel ghi người thắng sai: "${winRow}"`);
     c.check(sum.some((r) => /\b3$/.test(r)) && sum.some((r) => /\b1$/.test(r)), 'Excel thiếu điểm 3/1');
@@ -988,7 +1033,7 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
       await toast(p, 'Xóa dữ liệu thành công!');
       await go(p, url);
       await p.getByText(/^Không tìm thấy dữ liệu( nào)?$/).first().waitFor({ timeout: 10000 });
-      c.eq(await p.getByText('Có lỗi xảy ra').count(), 0, 'Màn hình lỗi (ErrorBoundary) khi mở nội dung đã xoá');
+      c.eq(await p.locator('[data-testid="app-error"]').count(), 0, 'Màn hình lỗi (ErrorBoundary, Figma C3) khi mở nội dung đã xoá');
       c.check((await p.locator('body').innerText()).trim().length > 50, 'Trắng màn hình');
     }
     c.eq(a.errors.slice(errs0).length, 0, 'Lỗi JS: ' + a.errors.slice(errs0).join(' | '));
@@ -1131,8 +1176,8 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     if (S.bracket) return S.bracket;
     const name = `Nhánh ${S.tag}`;
     const dk = await importSheet(api, `DK-${name}`, [DK_HEAD,
-      [1, '50kg -Nam', 'BK', 'Vàng Đỏ Một', 'CLB Gò Vấp', 'vietnam', 'Đồng Xanh Một', 'CLB Thủ Đức', 'vietnam', 'THPT'],
-      [2, '50kg -Nam', 'BK', 'Đồng Đỏ Hai', 'CLB Bình Thạnh', 'vietnam', 'Bạc Xanh Hai', 'CLB Quận 7', 'vietnam', 'THPT'],
+      [1, '50kg -Nam', 'BK', 'Vàng Đỏ Một', 'CLB BTA Bắc', 'vietnam', 'Đồng Xanh Một', 'CLB BTA Đông', 'vietnam', 'THPT'],
+      [2, '50kg -Nam', 'BK', 'Đồng Đỏ Hai', 'CLB BTA Nam', 'vietnam', 'Bạc Xanh Hai', 'CLB BTA Tây', 'vietnam', 'THPT'],
       [3, '50kg -Nam', 'CK', 'win.1', null, 'vietnam', 'win.2', null, 'vietnam', 'THPT']]);
     const ms = (await matchesOf(api, dk.dkId)).sort((x, y) => Number(x.match_no) - Number(y.match_no));
     await finishDk(api, ms[0], 'red', 5, 2);
@@ -1345,8 +1390,8 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     const hadGroup = !!(await api.get('/court/sync/status')).body?.data?.in_group;
     const mk = async (name) => {
       const dk = await importSheet(api, `DK-${name}`, [DK_HEAD,
-        [1, '45kg -Nam', 'BK', `A ${name}`, 'CLB Một', 'vietnam', `B ${name}`, 'CLB Hai', 'vietnam', 'THPT'],
-        [2, '45kg -Nam', 'BK', `C ${name}`, 'CLB Ba', 'vietnam', `D ${name}`, 'CLB Bốn', 'vietnam', 'THPT'],
+        [1, '45kg -Nam', 'BK', `A ${name}`, 'CLB BTA Một', 'vietnam', `B ${name}`, 'CLB BTA Hai', 'vietnam', 'THPT'],
+        [2, '45kg -Nam', 'BK', `C ${name}`, 'CLB BTA Ba', 'vietnam', `D ${name}`, 'CLB BTA Bốn', 'vietnam', 'THPT'],
         [3, '45kg -Nam', 'CK', 'win.1', null, 'vietnam', 'win.2', null, 'vietnam', 'THPT']]);
       return { dkId: dk.dkId, ms: (await matchesOf(api, dk.dkId)).sort((x, y) => Number(x.match_no) - Number(y.match_no)) };
     };
@@ -1541,7 +1586,8 @@ export default defineSuite({ id: 'ui-setup-data', area: '20-setup', title: 'Giao
     await importSheet(S.B.api, fromB, [DK_HEAD, ...dkRows().slice(0, 4)]);
     const sid = await bSendToA([fromB]);
     const msg = await applyOnA(p);
-    c.check(/[1-9]\d* records/.test(msg), 'Thông báo áp dụng không nêu số bản ghi: ' + msg.replace(/\s+/g, ' '));
+    // Bản ERP: "Áp dụng thành công N mục từ <máy>: a thêm mới · b cập nhật · c bỏ qua." (bản cũ: "N records đã được cập nhật")
+    c.check(/[1-9]\d* (records|mục|bản ghi)/.test(msg), 'Thông báo áp dụng không nêu số bản ghi: ' + msg.replace(/\s+/g, ' '));
     const onA = await dkByName(a.api, fromB);
     c.eq(onA.length, 1, 'Giải từ B trên A');
     c.eq((await matchesOf(a.api, onA[0].id)).length, 4, 'Số trận trên A');

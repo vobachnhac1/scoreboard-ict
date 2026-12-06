@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { emitSocketEvent } from "../../../../config/hooks/useSocketEvents";
 import { Btn, cx, ui } from "../../../../components/ui";
 
-export default function DisconnectForm({ data, onAgree, onGoBack }) {
+export default function DisconnectForm({ data, onAgree, onGoBack, onBeforeSubmit }) {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
   const handleSubmit = () => {
@@ -11,6 +11,8 @@ export default function DisconnectForm({ data, onAgree, onGoBack }) {
     // Gửi socket event DISCONNECT_CLIENT
     if (data?.socket_id && data?.room_id) {
       setLoading(true);
+      // Ngắt chủ động → màn Kết nối không báo "mất kết nối" cho ghế này
+      onBeforeSubmit?.(data);
 
       emitSocketEvent("DISCONNECT_CLIENT", {
         socket_id: data.socket_id,
@@ -41,7 +43,8 @@ export default function DisconnectForm({ data, onAgree, onGoBack }) {
         {t("ui.connect.dis_note", "Muốn chấm tiếp, giám định mở lại ứng dụng, bấm Đăng ký và được duyệt lại vào vị trí.")}
       </p>
 
-      <div className="-mx-5 -mb-4 mt-2 flex justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3 dark:border-slate-700 dark:bg-slate-900/40">
+      {/* Chuẩn ERP: chân hộp thoại nền kem, vạch ngăn */}
+      <div className="-mx-5 -mb-4 mt-2 flex flex-wrap justify-end gap-2 border-t border-ws-line bg-[var(--erp-footer-bg)] px-5 py-3">
         <Btn disabled={loading} onClick={() => onGoBack()}>
           {t("common.cancel")}
         </Btn>

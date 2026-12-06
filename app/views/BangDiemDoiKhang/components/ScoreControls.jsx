@@ -111,13 +111,112 @@ export const SideButtons = ({ side, perms = {}, disabled = false, keymap = {}, a
 };
 
 /**
- * Cụm điều khiển giữa.
- * items: [{ key, label, hint, onClick, show?, disabled?, active?, variant? }]
- * primary: { label, hint, onClick, disabled, variant }
+ * Cụm điều khiển giữa (Figma B1 – cân bằng, bớt rối):
+ *   [ BẮT ĐẦU / TẠM DỪNG ]                       ← một nút chính
+ *   [Trận trước][Trận sau][Hiệp phụ][Kết thúc]    ← hàng 1: diễn tiến trận
+ *   [Hoàn tác][Lịch sử][Danh sách trận][Thêm ▾]   ← hàng 2: công cụ
+ * Mọi ô cùng cỡ, nhãn 1 dòng, phím tắt luôn ở dòng dưới (ô không có phím vẫn giữ chỗ → thẳng hàng).
+ * Mục ít dùng (more: true – Cấu hình, Màn hình phụ, Âm thanh, Reset, Thoát) gom vào menu "Thêm";
+ * phím tắt của chúng vẫn hoạt động như cũ. Khi quyền nút ẩn bớt ô, mục "more" được kéo lên lấp chỗ trống
+ * để lưới luôn đủ hàng.
+ * items: [{ key, label, hint, onClick, show?, disabled?, disabledHint?, active?, variant?, more? }]
+ * primary: { label, hint, onClick, disabled, variant, icon }
  */
+const COLS = 4;
+
+const CenterKey = ({ label, hint, variant = "default", active, disabled, title, onClick, ariaHaspopup, ariaExpanded, children }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    disabled={disabled}
+    title={title || (hint ? `${label} (${hint})` : label)}
+    aria-haspopup={ariaHaspopup}
+    aria-expanded={ariaExpanded}
+    className={cx(
+      "flex h-14 w-full min-w-0 select-none flex-col items-center justify-center gap-0.5 rounded-lg border px-2 font-bold transition-[filter,background-color]",
+      "focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-not-allowed disabled:opacity-35",
+      variant === "danger"
+        ? "border-red-900 bg-red-950/60 text-red-200 hover:bg-red-900/70"
+        : "border-white/10 bg-[#16213d] text-slate-100 hover:brightness-125",
+      active && "ring-2 ring-amber-300"
+    )}
+  >
+    <span className="flex w-full min-w-0 items-center justify-center gap-1 truncate whitespace-nowrap text-[15px] leading-5">
+      {label}
+      {children}
+    </span>
+    {/* Dòng phím: luôn chiếm chỗ để các ô thẳng hàng */}
+    <span className="h-4 text-[11px] font-semibold leading-4 text-slate-400">{hint || "\u00a0"}</span>
+  </button>
+);
+
+const MoreMenu = ({ items, label }) => {
+  const [open, setOpen] = React.useState(false);
+  const ref = React.useRef(null);
+  React.useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    // Esc chỉ đóng menu – không lan tới phím hệ thống "Thoát" (bắt ở pha capture của document, trước window)
+    const onKey = (e) => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setOpen(false); }
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, [open]);
+  const anyActive = items.some((it) => it.active);
+  return (
+    <div ref={ref} className="relative min-w-0">
+      <CenterKey label={label} hint={null} active={anyActive && !open} ariaHaspopup="menu" ariaExpanded={open} onClick={() => setOpen((v) => !v)}>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={cx("transition-transform", open ? "" : "rotate-180")}>
+          <path d="M6 15l6-6 6 6z" />
+        </svg>
+      </CenterKey>
+      {open && (
+        <div role="menu" className="absolute bottom-full right-0 z-50 mb-2 w-64 overflow-hidden rounded-lg border border-white/10 bg-[#0f1830] py-1 shadow-2xl">
+          {items.map((it) => (
+            <button
+              key={it.key}
+              type="button"
+              role="menuitem"
+              disabled={it.disabled}
+              title={it.disabled && it.disabledHint ? it.disabledHint : undefined}
+              onClick={() => { setOpen(false); it.onClick?.(); }}
+              className={cx(
+                "flex h-11 w-full items-center justify-between gap-3 px-4 text-left text-[15px] font-semibold",
+                "hover:bg-white/5 focus:outline-none focus-visible:bg-white/10 disabled:cursor-not-allowed disabled:opacity-35",
+                it.variant === "danger" ? "border-t border-white/10 text-red-300" : "text-slate-100"
+              )}
+            >
+              <span className="flex items-center gap-2">
+                {it.label}
+                {it.active && <span className="rounded bg-amber-300/15 px-1.5 text-[11px] font-bold text-amber-200">Đang mở</span>}
+              </span>
+              {it.hint && <kbd className="rounded bg-black/30 px-1.5 py-0.5 font-sans text-xs font-semibold text-slate-300">{it.hint}</kbd>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const CenterControls = ({ primary, items = [] }) => {
   const { t } = useTranslation();
   const visible = items.filter((it) => it.show !== false);
+  let main = visible.filter((it) => !it.more);
+  let more = visible.filter((it) => it.more);
+  // Lấp ô trống: (số ô chính + ô "Thêm") luôn chia hết cho số cột
+  const fill = more.length ? (COLS - ((main.length + 1) % COLS)) % COLS : (COLS - (main.length % COLS)) % COLS;
+  if (more.length) {
+    const pull = more.filter((it) => it.variant !== "danger").slice(0, fill);
+    main = [...main, ...pull];
+    more = more.filter((it) => !pull.includes(it));
+    if (more.length === 1) { main = [...main, more[0]]; more = []; }
+  }
   return (
     <div role="group" aria-label={t("ui.doikhang.match_controls", "Điều khiển trận")} className="flex min-w-0 flex-col gap-2">
       <ControlButton
@@ -132,21 +231,19 @@ export const CenterControls = ({ primary, items = [] }) => {
         {primary.icon}
       </ControlButton>
       <div className="grid grid-cols-4 gap-1.5">
-        {visible.map((it) => (
-          <PadButton
+        {main.map((it) => (
+          <CenterKey
             key={it.key}
-            size="sm"
             label={it.label}
             hint={it.hint}
-            stacked
-            variant={it.variant || "default"}
+            variant={it.variant}
             active={it.active}
             disabled={it.disabled}
             title={it.disabled && it.disabledHint ? it.disabledHint : undefined}
             onClick={it.onClick}
-            className="h-12"
           />
         ))}
+        {more.length > 0 && <MoreMenu items={more} label={t("ui.doikhang.more", "Thêm")} />}
       </div>
     </div>
   );

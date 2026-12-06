@@ -134,7 +134,7 @@ export default function ConnectDialog({
               {servers.map((s) => (
                 <li key={s.url || s.ip} className="flex items-center gap-3 border-t border-ws-line py-2.5">
                   <div className="min-w-0 flex-1">
-                    <div className={cx("truncate text-sm font-medium", ui.text)}>{s.name || s.ip}</div>
+                    <div className={cx("truncate text-sm font-medium", ui.text)} title={s.name || s.ip}>{s.name || s.ip}</div>
                     {s.name && <div className={cx("text-xs", ui.muted)}>{s.remoteIP && s.remoteIP !== s.ip ? s.remoteIP : t("ui.lan.online", "Đang mở DigiSports")}</div>}
                   </div>
                   <span className={cx("font-mono text-sm", ui.muted)}>{s.ip}</span>

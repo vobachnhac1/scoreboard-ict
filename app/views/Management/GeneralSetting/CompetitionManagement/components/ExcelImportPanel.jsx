@@ -50,6 +50,8 @@ export default function ExcelImportPanel({ savedData = [], importSheet, onImport
   const [showResult, setShowResult] = useState(false); // Figma S5b
 
   const existingNames = useMemo(() => new Set((savedData || []).map((d) => d.sheet_name)), [savedData]);
+  // Figma S5a: nội dung trùng tên → số trận / lượt sẽ bị xoá; đã có trận thi xong thì không cho thay
+  const existingByName = useMemo(() => new Map((savedData || []).map((d) => [d.sheet_name, d])), [savedData]);
 
   const reset = () => {
     setStep(1);
@@ -97,6 +99,9 @@ export default function ExcelImportPanel({ savedData = [], importSheet, onImport
         if (readError) status = "error";
         else if (rows.length === 0) status = "empty";
         else if (!code) status = "unsupported";
+        const ex = code && code !== "REF" ? existingByName.get(name) : null;
+        const exDone = Number(ex?.match_done) || 0;
+        if (status === "ok" && exDone > 0) status = "blocked";
         parsed.push({
           name,
           rows,
@@ -107,6 +112,8 @@ export default function ExcelImportPanel({ savedData = [], importSheet, onImport
           missing,
           status,
           overwrite: status === "ok" && code !== "REF" && existingNames.has(name),
+          replaceCount: Number(ex?.match_count) || 0,
+          doneCount: exDone,
         });
       }
 
@@ -210,7 +217,10 @@ export default function ExcelImportPanel({ savedData = [], importSheet, onImport
   // Figma S5a "Sẽ làm gì"
   const planText = (sh) => {
     if (sh.code === "REF") return t("ui.competition.plan_ref", "Thêm {{n}} trọng tài (bỏ qua người trùng)", { n: sh.dataCount });
-    if (sh.overwrite) return t("ui.competition.plan_overwrite", "Thay nội dung {{name}} đã có (kèm các trận của nó)", { name: sh.name });
+    if (sh.overwrite)
+      return sh.replaceCount
+        ? t("ui.competition.plan_overwrite_n", "Thay nội dung {{name}} đã có – xoá {{n}} trận / lượt chưa thi của nó", { name: sh.name, n: sh.replaceCount })
+        : t("ui.competition.plan_overwrite", "Thay nội dung {{name}} đã có (kèm các trận của nó)", { name: sh.name });
     return t("ui.competition.plan_new", "Tạo nội dung mới {{name}}", { name: sh.name });
   };
   const summaryText = () => {
@@ -264,6 +274,7 @@ export default function ExcelImportPanel({ savedData = [], importSheet, onImport
     if (s.status === "error") return <StatusChip tone="danger">{t("ui.competition.st_read_error", "Lỗi đọc")}</StatusChip>;
     if (s.status === "empty") return <StatusChip>{t("ui.competition.st_empty", "Trống")}</StatusChip>;
     if (s.status === "unsupported") return <StatusChip>{t("ui.competition.st_skip", "Bỏ qua")}</StatusChip>;
+    if (s.status === "blocked") return <StatusChip tone="danger">{t("ui.competition.st_blocked", "Đã có trận thi xong")}</StatusChip>;
     if (s.missing.length > 0)
       return <StatusChip tone="warning">{t("ui.competition.st_missing", "{{n}} dòng cần xem", { n: s.missing.length })}</StatusChip>;
     if (s.overwrite) return <StatusChip tone="info">{t("ui.competition.st_overwrite", "Ghi đè")}</StatusChip>;
@@ -274,6 +285,8 @@ export default function ExcelImportPanel({ savedData = [], importSheet, onImport
     if (s.status === "unsupported")
       return t("ui.competition.meta_unsupported", "Không nhận ra định dạng ({{code}})", { code: s.rawCode || "—" });
     if (s.status === "empty") return t("ui.competition.meta_empty", "Sheet không có dữ liệu");
+    if (s.status === "blocked")
+      return t("ui.competition.meta_blocked", "Nội dung cùng tên đã có {{n}} trận / lượt thi xong – không thay được. Đổi tên sheet, hoặc xoá nội dung cũ trước", { n: s.doneCount });
     if (s.status === "error") return t("competition_management.error_read_sheet");
     return `${getEventKindLabel(s.kind, t)} · ${s.dataCount} ${t("ui.competition.unit_rows", "dòng")}`;
   };
@@ -404,7 +417,7 @@ export default function ExcelImportPanel({ savedData = [], importSheet, onImport
               aria-current={current ? "step" : undefined}
               className={cx("flex items-center gap-2.5 pb-3 text-sm leading-5", current && "-mb-0.5 border-b-2 border-ws-primary")}
             >
-              <span className={cx("font-mono font-medium", current ? "text-ws-primary" : "text-ws-muted")}>{s.n}</span>
+              <span className={cx("tabular-nums font-medium", current ? "text-ws-primary" : "text-ws-muted")}>{s.n}</span>
               <span className={cx(current ? "font-medium text-ws-text" : done ? "text-ws-text" : "text-ws-muted")}>{s.label}</span>
               {done && (
                 <StatusChip tone="success">
@@ -429,7 +442,7 @@ export default function ExcelImportPanel({ savedData = [], importSheet, onImport
             onDragLeave={() => setDragOver(false)}
             onDrop={onDrop}
             className={cx(
-              "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-6 py-14 text-center transition-colors",
+              "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed px-6 py-14 text-center transition-colors",
               dragOver ? "border-ws-primary bg-ws-subtle" : "border-ws-line bg-ws-surface hover:border-ws-control"
             )}
           >

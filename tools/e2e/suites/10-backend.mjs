@@ -30,7 +30,7 @@ export default defineSuite({ id: 'backend', area: '10-license', title: 'Backend 
 
   t.test(L({ id: 'LIC-B-01', title: 'Tạo key có email → tự tạo khách hàng + tài khoản cổng', priority: 'P0',
     steps: ['ADMIN tạo license key có userEmail, tên đơn vị', 'Xem danh sách Khách hàng'], expected: 'Có khách hàng theo tên đơn vị, có tài khoản cổng (owner)' }), async (c) => {
-    S.key = await createKey(A.admin, { maxComputers: 2, maxPhones: 4, durationDays: 30, userFullName: 'Nguyễn Văn A', userOrganization: `CLB E2E ${tag}`, userEmail: `kh-${tag}@test.local` });
+    S.key = await createKey(A.admin, { maxComputers: 2, maxPhones: 4, durationDays: 30, userFullName: 'Nguyễn Văn A', userOrganization: `CLB BTA E2E ${tag}`, userEmail: `kh-${tag}@test.local` });
     const list = await be.get(`/customers?search=${encodeURIComponent('E2E ' + tag)}`, { token: A.admin });
     const cust = list.body?.items?.find((x) => x.email === `kh-${tag}@test.local`);
     c.check(cust, 'Không thấy khách hàng tự tạo');

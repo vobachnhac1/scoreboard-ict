@@ -115,7 +115,7 @@ const NotificationBell = () => {
         )}
       </button>
       {open && (
-        <div role="dialog" aria-label={label} className="absolute right-0 top-11 z-40 w-[360px] rounded-xl border border-ws-line bg-ws-surface p-2 shadow-lg">
+        <div role="dialog" aria-label={label} className="absolute right-0 top-11 z-40 w-[360px] rounded-lg border border-ws-line bg-ws-surface p-2 shadow-lg">
           {/* Figma S4a: bản cập nhật mới cũng vào chuông (khi đang thi chỉ hiện chấm, không bật toast) */}
           {newUpdate && (
             <button
@@ -247,7 +247,7 @@ const TopBar = ({ tournament }) => {
         {connected ? t('ui.topbar.server_online', 'Máy chủ trực tuyến') : t('ui.topbar.server_offline', 'Mất kết nối máy chủ')}
       </StatusChip>
 
-      <span className="hidden font-mono text-sm tabular-nums text-ws-muted sm:inline">{now.toLocaleTimeString('vi-VN', { hour12: false })}</span>
+      <span className="hidden text-sm tabular-nums text-ws-muted sm:inline">{now.toLocaleTimeString('vi-VN', { hour12: false })}</span>
 
       <div className="flex items-center gap-1">
         {activated && (

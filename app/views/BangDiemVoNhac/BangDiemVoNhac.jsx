@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { performanceRound } from "../../utils/matchRound"; // QUYEN_INFO.stage
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import ManualScoreForm from "../BangDiemQuyen/Forms/ManualScoreForm";
@@ -9,9 +10,13 @@ import {
   PerformanceInfoStrip,
   VoNhacGroups,
   PerformanceTotalColumn,
+  perfJudges,
   PerformanceControls,
   PerformanceJudgeFooter,
   computeVoNhac,
+  PerformanceActivity,
+  usePerformanceLog,
+  nextStepHint,
 } from "../BangDiemQuyen/shared/PerformanceBoard";
 import { ScoreboardFrame, getScoreboardBackground } from "../../components/scoreboard";
 import axios from "axios";
@@ -83,6 +88,11 @@ const stopAllAudios = () => {
   }
 };
 
+/** Dấu vân điểm của lượt (GĐ1–7 + tổng) để biết còn điểm chưa lưu (Figma bước 7) */
+const scoreSig = (sc = {}) =>
+  JSON.stringify([1, 2, 3, 4, 5, 6, 7].map((i) => Number(sc?.[`judge${i}`]) || 0).concat(Number(sc?.total) || 0));
+const sigHasScore = (sig) => JSON.parse(sig).some((v) => v > 0);
+
 export default function BangDiemVoNhac() {
   const { t } = useTranslation();
   const {
@@ -92,6 +102,7 @@ export default function BangDiemVoNhac() {
     showWarning,
     showError,
     showSuccess,
+    showDanger,
   } = useConfirmModal();
   const socket = useSelector((state) => state.socket);
   const dispatch = useDispatch();
@@ -128,6 +139,28 @@ export default function BangDiemVoNhac() {
   const location = useLocation();
   const navigate = useNavigate();
 
+  // Figma Quy trình – Một lượt (bước 1–7): khung Thao tác + hỏi trước khi bỏ điểm chưa lưu
+  const perfLog = usePerformanceLog();
+  const savedSigRef = useRef(scoreSig(location.state?.matchData?.scores));
+  const savedFinRef = useRef(location.state?.matchData?.match_status === "FIN");
+  const [calcSig, setCalcSig] = useState(null);
+  const scoreDirty = () => {
+    const sig = scoreSig(scoresRef.current);
+    return sig !== savedSigRef.current && sigHasScore(sig);
+  };
+  const confirmDiscard = (title, confirmText) => {
+    const code = matchDataRef.current?.match_no ?? "";
+    const total = scoresRef.current?.total;
+    return showDanger(
+      t("ui.perf.discard_msg", {
+        defaultValue: "Lượt {{code}} có điểm chưa lưu{{total}}. Chuyển đi sẽ bỏ các điểm này. Bấm Huỷ rồi 4 · Lưu kết quả để giữ lại.",
+        code,
+        total: Number(total) > 0 ? ` (tổng ${total})` : "",
+      }),
+      { title, confirmText: confirmText || t("ui.perf.discard_btn", "Bỏ điểm, chuyển lượt"), cancelText: t("common.cancel", "Huỷ") },
+    );
+  };
+
   // Chuyển matchData sang state để tự động cập nhật khi location thay đổi
   const [matchData, setMatchData] = useState(location.state?.matchData || {});
   const matchDataRef = useRef(location.state?.matchData || {});
@@ -144,6 +177,11 @@ export default function BangDiemVoNhac() {
   useEffect(() => {
     if (location.state?.matchData) {
       setMatchData(location.state.matchData);
+      // Figma bước 7: mốc "đã lưu" của lượt vừa mở; nhật ký thao tác làm mới theo lượt
+      savedSigRef.current = scoreSig(location.state.matchData.scores);
+      savedFinRef.current = location.state.matchData.match_status === "FIN";
+      setCalcSig(null);
+      perfLog.clear();
       matchDataRef.current = location.state?.matchData;
       setConfigSystem(location.state.matchData.config_system || {});
     }
@@ -209,6 +247,21 @@ export default function BangDiemVoNhac() {
   // Timer states
   const isTimerRunning = useRef(false);
   const [timerRunning, setTimerRunning] = useState(false); // để nhãn BẮT ĐẦU/DỪNG đổi theo trạng thái
+  // Figma M19: đồng hồ lượt đang chạy → hỏi lại khi đóng cửa sổ
+  useEffect(() => {
+    if (!window.electron?.setCloseGuard) return undefined;
+    window.electron.setCloseGuard(
+      timerRunning
+        ? {
+            key: "board",
+            active: true,
+            title: "Lượt Võ nhạc đang thi. Thoát phần mềm?",
+            detail: "Đồng hồ lượt đang chạy. Nếu thoát, lượt đang thi sẽ dừng giữa chừng.",
+          }
+        : null,
+    );
+    return () => window.electron.setCloseGuard(null);
+  }, [timerRunning]);
   const timerInterval = useRef(null);
   const [elapsedTime, setElapsedTime] = useState(0); // in seconds
 
@@ -400,6 +453,8 @@ export default function BangDiemVoNhac() {
       ten_mon_thi: matchDataRef.current.ten_mon_thi,
       match_name: matchDataRef.current.match_name,
       team_name: matchDataRef.current.team_name,
+      // mới, tuỳ chọn: vòng đọc từ nội dung thi (vd. "Chung kết"); không có thì null
+      stage: performanceRound(matchDataRef.current.match_name)?.name || null,
     });
 
     // lấy danh sách mới
@@ -428,8 +483,13 @@ export default function BangDiemVoNhac() {
         setShowWaiting((prev) => !prev);
       } else if (e.key === "F6" || e.key === "F7") {
         e.preventDefault();
-        h.fetchMatchesList();
-        setShowMatchListModal(true);
+        // Figma A5: F6 vừa mở vừa đóng Danh sách lượt (F7 giữ để tương thích)
+        if (e.key === "F6" && h.matchListOpen) {
+          setShowMatchListModal(false);
+        } else {
+          h.fetchMatchesList();
+          setShowMatchListModal(true);
+        }
       } else if (e.key === "F1") {
         e.preventDefault();
         setShowConnectionModal((prev) => !prev);
@@ -523,14 +583,8 @@ export default function BangDiemVoNhac() {
       }
     } catch (error) {
       console.error("Lỗi khi lấy danh sách logos:", error);
-      // Fallback về logos mặc định nếu API lỗi
-      setLsLogo([
-        {
-          id: 1,
-          url: "https://vovinambinhtan.com/upload/hinhanh/logovovi-1486.png",
-          position: 0,
-        },
-      ]);
+      // API lỗi: để trống, header tự dùng logo DigiSports mặc định
+      setLsLogo([]);
     }
   };
 
@@ -618,11 +672,26 @@ export default function BangDiemVoNhac() {
     if (confirmed) {
       resetTimer();
       clearScore();
+      setCalcSig(null);
+      perfLog.add(t("ui.perf.log_refresh", "Làm mới lượt (F5) · đặt lại đồng hồ, xoá điểm"));
     }
   };
 
   // Thực hiện quay lại
   const handleBack = async () => {
+    if (scoreDirty()) {
+      const total = scoresRef.current?.total;
+      const ok = await showDanger(
+        t("ui.perf.discard_back_msg", {
+          defaultValue: "Bạn có chắc chắn muốn thoát? Lượt {{code}} có điểm chưa lưu{{total}} – thoát sẽ bỏ các điểm này.",
+          code: matchDataRef.current?.match_no ?? "",
+          total: Number(total) > 0 ? ` (tổng ${total})` : "",
+        }),
+        { title: t("ui.perf.discard_back_title", "Thoát bảng điểm?"), confirmText: t("ui.perf.discard_back_btn", "Bỏ điểm, thoát"), cancelText: t("common.cancel", "Hủy") },
+      );
+      if (ok) navigate(returnUrl);
+      return;
+    }
     // Hỏi xác nhận như bảng Quyền – tránh Esc lỡ tay làm mất điểm chưa lưu
     const confirmed = await showConfirm(
       t("scoreboard.doikhang.confirm_exit"),
@@ -686,6 +755,7 @@ export default function BangDiemVoNhac() {
 
   // Thực hiện đến căp thi tiếp
   const nextMatch = async () => {
+    if (scoreDirty() && !(await confirmDiscard(t("ui.perf.discard_next_title", "Chuyển sang lượt sau?")))) return;
     try {
       const competitionId =
         matchDataRef.current.competition_dk_id ||
@@ -742,6 +812,7 @@ export default function BangDiemVoNhac() {
 
   // Thục hiện đến trận trước
   const previousMatch = async () => {
+    if (scoreDirty() && !(await confirmDiscard(t("ui.perf.discard_prev_title", "Về lượt trước?")))) return;
     try {
       const competitionId =
         matchDataRef.current.competition_dk_id ||
@@ -801,6 +872,14 @@ export default function BangDiemVoNhac() {
 
   // thực hiện lưu kết quả:
   const onSaveResult = async () => {
+    // Figma bước 7: lưu đè lượt đã Kết thúc với điểm khác → hỏi trước
+    if (savedFinRef.current && scoreDirty()) {
+      const ok = await showDanger(
+        t("ui.perf.overwrite_msg", "Lượt này đã Kết thúc và đã có điểm lưu. Lưu đè sẽ thay điểm cũ bằng điểm đang hiện trên bảng."),
+        { title: t("ui.perf.overwrite_title", "Lưu đè kết quả?"), confirmText: t("ui.perf.overwrite_btn", "Lưu đè"), cancelText: t("common.cancel", "Huỷ") },
+      );
+      if (!ok) return;
+    }
     try {
       if (!matchDataRef.current.match_id) {
         await showAlert(t("scoreboard.vonhac.match_not_found"));
@@ -818,6 +897,10 @@ export default function BangDiemVoNhac() {
       );
       if (result.status == 200 && result.data.success) {
         playVictory();
+        savedSigRef.current = scoreSig(scoresRef.current);
+        savedFinRef.current = true;
+        forceUpdate({});
+        perfLog.add(t("ui.perf.log_saved", { defaultValue: "Lưu kết quả · tổng {{total}}", total: scoresRef.current.total ?? 0 }));
         await showSuccess(t("scoreboard.vonhac.save_result_success"));
       } else {
         await showError(t("scoreboard.vonhac.save_result_error"));
@@ -871,6 +954,9 @@ export default function BangDiemVoNhac() {
 
   // Handler khi bắt đầu/xem trận từ modal
   const handleStartMatch = async (match) => {
+    if (match?.id !== matchDataRef.current.match_id && scoreDirty()) {
+      if (!(await confirmDiscard(t("ui.perf.discard_open_title", { defaultValue: "Mở lượt {{no}}?", no: match?.match_no ?? "" })))) return;
+    }
     try {
       console.log("Bắt đầu trận:", match);
 
@@ -960,9 +1046,13 @@ export default function BangDiemVoNhac() {
 
   // lắng nghe điểm võ nhạc — mỗi điểm gắn với vị trí giám định (referrer)
   useSocketEvent(MSG_TP_CLIENT.SCORE_VONHAC, (response) => {
-    if (!showWaiting) return;
     const referrer = Number(response?.data?.referrer);
     if (!referrer) return;
+    if (!showWaiting) {
+      perfLog.add(t("ui.perf.log_ignored", { defaultValue: "GĐ{{n}} gửi {{score}} khi chưa mở chấm điểm · bỏ qua", n: referrer, score: response?.data?.score }), "warn");
+      return;
+    }
+    perfLog.add(t("ui.perf.log_score", { defaultValue: "GĐ{{n}} gửi {{score}}", n: referrer, score: response?.data?.score }));
     // Dùng scoresRef.current (giá trị mới nhất) thay vì `scores` của lần render trước,
     // tránh trường hợp nhiều giám định gửi gần như cùng lúc làm mất điểm của nhau
     setScores({
@@ -1085,6 +1175,7 @@ export default function BangDiemVoNhac() {
 
   // Hàm mới nhất cho phím tắt (listener đăng ký 1 lần)
   handlersRef.current = {
+    matchListOpen: showMatchListModal,
     handleBack,
     fetchMatchesList,
     toggleSecondaryDisplay,
@@ -1094,6 +1185,43 @@ export default function BangDiemVoNhac() {
 
   // Tổng hiển thị: tính trực tiếp theo công thức 30/30/30/10 (như VoNhacScoreDisplay cũ)
   const { total: liveTotal } = computeVoNhac(scores);
+
+  // Nhật ký: đồng hồ và mở/đóng chấm điểm (theo đổi trạng thái, gồm cả phím tắt và tự đóng khi đủ điểm)
+  const prevTimerRef = useRef(timerRunning);
+  useEffect(() => {
+    if (prevTimerRef.current === timerRunning) return;
+    prevTimerRef.current = timerRunning;
+    perfLog.add(
+      timerRunning
+        ? t("ui.perf.log_start", "Bắt đầu (Space)")
+        : t("ui.perf.log_stop", { defaultValue: "Dừng (Space) · {{time}}", time: formatTime(elapsedTime) }),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timerRunning]);
+  const prevScoringRef = useRef(showWaiting);
+  useEffect(() => {
+    if (prevScoringRef.current === showWaiting) return;
+    prevScoringRef.current = showWaiting;
+    perfLog.add(
+      showWaiting
+        ? t("ui.perf.log_open", { defaultValue: "Mở chấm điểm (F10) · đồng hồ {{time}}", time: formatTime(elapsedTime) })
+        : t("ui.perf.log_close", "Đóng chấm điểm"),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showWaiting]);
+
+  const judgeTotal = 7;
+  const missingJudges = Array.from({ length: judgeTotal }, (_, i) => i + 1).filter((n) => !(Number(scoresRef.current?.[`judge${n}`]) > 0));
+  const curSig = scoreSig(scoresRef.current);
+  const perfHint = nextStepHint(t, {
+    timerRunning,
+    elapsed: elapsedTime,
+    scoringOpen: showWaiting,
+    missing: missingJudges,
+    calculated: calcSig === curSig && missingJudges.length < judgeTotal,
+    saved: savedFinRef.current,
+    dirty: curSig !== savedSigRef.current,
+  });
 
   return (
     <ScoreboardFrame style={backgroundStyle}>
@@ -1118,13 +1246,17 @@ export default function BangDiemVoNhac() {
 
       {/* 4 nhóm chấm + cột tổng điểm / đồng hồ / trạng thái chấm */}
       <main className="flex min-h-0 flex-1 gap-5">
-        <VoNhacGroups scores={scores} />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-5">
+          <VoNhacGroups scores={scores} />
+          {showActionButtons && <PerformanceActivity hint={perfHint} log={perfLog.log} />}
+        </div>
         <PerformanceTotalColumn
           width="w-[440px]"
           total={liveTotal.toFixed(2)}
           note={t("ui.vonhac.formula", "30% Chuyên môn + 30% Nghệ thuật + 30% Thực hiện + 10% Trọng tài trưởng")}
           time={formatTime(elapsedTime)}
           scoringOpen={showWaiting}
+          judges={perfJudges(so_giam_dinh, referrerDevices)}
         />
       </main>
 
@@ -1136,7 +1268,11 @@ export default function BangDiemVoNhac() {
           secondaryOpen={showSecondaryDisplay}
           onToggleTimer={() => startTimer()}
           onToggleScoring={toggleScoring}
-          onCalculate={() => handleCaculator()}
+          onCalculate={() => {
+            const r = handleCaculator();
+            setCalcSig(scoreSig(r || scoresRef.current));
+            perfLog.add(t("ui.perf.log_calc", { defaultValue: "Tính điểm: {{total}}", total: (r || scoresRef.current).total ?? 0 }));
+          }}
           onManualInput={() => handleManualInput()}
           onSave={() => onSaveResult()}
           onPrevious={() => previousMatch()}
@@ -1168,6 +1304,7 @@ export default function BangDiemVoNhac() {
             const { meta: _m, ...vals } = data || {};
             setScores({ ...vals, meta: stampMeta(scoresRef.current, vals, "manual") });
             setOpenModal(false);
+            perfLog.add(t("ui.perf.log_manual", "Nhập điểm tay"));
           }}
           onGoBack={() => setOpenModal(false)}
         />

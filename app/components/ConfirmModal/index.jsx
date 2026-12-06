@@ -14,6 +14,11 @@ import {
  * Props giữ nguyên như cũ: isOpen, title, message, type (confirm|warning|error|success|info),
  * confirmText, cancelText, onConfirm, onCancel, showCancel.
  * type="danger": hộp Nguy hiểm chuẩn (Figma D18) – nút xác nhận đỏ, nút an toàn (Huỷ) được focus sẵn; `note` là dòng phụ.
+ * Figma B5/B6 (tuỳ chọn, mặc định tắt):
+ *  - safePrimary: nút an toàn (cancelText) là nút chính (nền xanh, focus sẵn → nhận Enter, Esc cũng huỷ);
+ *    nút làm mất dữ liệu (confirmText) chỉ viền đỏ, không nhận phím (tabIndex -1) – phải bấm chuột.
+ *  - detail: ô tóm tắt (vd. "Trận 12 · Hiệp 2/3 · Đỏ 7 – 5 Xanh").
+ *  - cancelKey / confirmKey: nhãn phím hiện trong nút (vd. "Esc", "Enter").
  */
 const ICONS = {
   confirm: { Icon: QuestionMarkCircleIcon, cls: "text-blue-600 bg-blue-50 dark:bg-blue-950 dark:text-blue-300" },
@@ -44,8 +49,27 @@ const ConfirmModal = ({
   onCancel,
   showCancel = type === "confirm" || type === "danger",
   note,
+  detail,
+  safePrimary = false,
+  cancelKey,
+  confirmKey,
 }) => {
   const danger = type === "danger";
+  // Figma B5: nút an toàn được focus khi là hộp nguy hiểm hoặc safePrimary
+  const focusCancel = danger || safePrimary;
+  // Figma A6: nội dung dạng khối (không phải chuỗi, vd. tóm tắt kết quả) hoặc có ô tóm tắt → hộp rộng hơn
+  const wide = !!detail || (message != null && typeof message !== "string");
+  const keycap = (k, light) =>
+    k ? (
+      <kbd
+        aria-hidden="true"
+        className={`ml-2 rounded border px-1.5 py-px font-mono text-[11px] font-medium ${
+          light ? "border-white/70 text-white" : "border-slate-300 text-slate-500 dark:border-slate-500 dark:text-slate-400"
+        }`}
+      >
+        {k}
+      </kbd>
+    ) : null;
   const { Icon, cls } = ICONS[type] || ICONS.info;
   const confirmCls = CONFIRM_BTN[type] || CONFIRM_BTN.confirm;
 
@@ -74,7 +98,7 @@ const ConfirmModal = ({
             leaveFrom="opacity-100 scale-100"
             leaveTo="opacity-0 scale-95"
           >
-            <DialogPanel className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white font-sans shadow-2xl dark:border-slate-700 dark:bg-slate-800">
+            <DialogPanel className={`w-full ${wide ? "max-w-xl" : "max-w-md"} overflow-hidden rounded-2xl border border-slate-200 bg-white font-sans shadow-2xl dark:border-slate-700 dark:bg-slate-800`}>
               <div className="flex items-start gap-4 p-5">
                 <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${cls}`}>
                   <Icon className="h-6 w-6" aria-hidden="true" />
@@ -86,6 +110,11 @@ const ConfirmModal = ({
                   <div className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-slate-600 dark:text-slate-300">
                     {message}
                   </div>
+                  {detail ? (
+                    <div className="mt-3 rounded-lg bg-slate-100 px-3 py-2 text-sm font-medium text-slate-800 dark:bg-slate-700 dark:text-slate-100">
+                      {detail}
+                    </div>
+                  ) : null}
                   {note ? <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{note}</p> : null}
                 </div>
                 <button
@@ -103,19 +132,30 @@ const ConfirmModal = ({
                   <button
                     type="button"
                     onClick={onCancel}
-                    {...(danger ? { "data-autofocus": true } : {})}
-                    className="h-9 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                    {...(focusCancel ? { "data-autofocus": true } : {})}
+                    className={
+                      safePrimary
+                        ? "inline-flex h-9 items-center rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700"
+                        : "inline-flex h-9 items-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                    }
                   >
                     {cancelText}
+                    {keycap(cancelKey, safePrimary)}
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={onConfirm}
-                  {...(danger ? {} : { "data-autofocus": true })}
-                  className={`h-9 rounded-lg px-4 text-sm font-semibold ${confirmCls}`}
+                  {...(focusCancel ? {} : { "data-autofocus": true })}
+                  {...(safePrimary ? { tabIndex: -1 } : {})}
+                  className={
+                    safePrimary
+                      ? "inline-flex h-9 items-center rounded-lg border-[1.5px] border-red-600 bg-transparent px-4 text-sm font-semibold text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950/40"
+                      : `inline-flex h-9 items-center rounded-lg px-4 text-sm font-semibold ${confirmCls}`
+                  }
                 >
                   {confirmText}
+                  {keycap(confirmKey, !safePrimary && type !== "warning")}
                 </button>
               </div>
             </DialogPanel>

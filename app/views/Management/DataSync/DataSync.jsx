@@ -10,7 +10,8 @@ import { useDataSync } from "./hooks/useDataSync";
 import RecordsView from "./components/RecordsView";
 import DatabaseCleanupModal from "./components/DatabaseCleanupModal";
 import RecordDetailModal from "./components/RecordDetailModal";
-import CloudBackupSection from "./components/CloudBackupSection";
+import CloudBackupSection, { cloudBlockReason } from "./components/CloudBackupSection";
+import SyncStatusLines from "./components/SyncStatusLines";
 import { useCloudBackup } from "./hooks/useCloudBackup";
 import { cloudApi, fmtBytes, fmtDateTime } from "../../../common/cloudApi";
 import RestoreFileDialog from "./components/RestoreFileDialog";
@@ -27,18 +28,18 @@ import PanelModal from "./components/PanelModal";
 import ConfirmModal from "../../../components/ConfirmModal";
 import { WebUploadDialog, LinkWebDialog } from "../CourtGroup/CourtResults";
 import { getTableLabel } from "./constants";
-import { Btn, Card, EmptyState, PageHeader, Pill, Tabs, cx, ui } from "../../../components/ui";
+import { Btn, Card, EmptyState, PageHeader, Pill, Tabs, WithReason, cx, ui } from "../../../components/ui";
 
 const API_BASE = "http://localhost:6789/api/sync";
 
 /** Thẻ trạng thái nhỏ ở đầu trang */
 const StatusCard = ({ id, title, status, detail, actions }) => (
   <section aria-labelledby={id} className={cx(ui.card, "flex flex-col px-5 pb-4 pt-5")}>
-    <h2 id={id} className={cx("text-lg font-semibold", ui.text)}>
+    <h2 id={id} className={cx("text-base font-semibold", ui.text)}>
       {title}
     </h2>
-    <div className={cx("mt-1.5 text-sm", ui.text)}>{status}</div>
-    {detail && <div className={cx("mt-1.5 text-sm", ui.muted)}>{detail}</div>}
+    <div className={cx("mt-1.5 break-words text-sm", ui.text)}>{status}</div>
+    {detail && <div className={cx("mt-1.5 break-words text-sm", ui.muted)}>{detail}</div>}
     <div className="mt-2.5 flex flex-wrap gap-2">{actions}</div>
   </section>
 );
@@ -116,12 +117,22 @@ const DataSync = () => {
 
   const handleCloudBackupNow = async () => {
     try {
-      await cloud.backupNow();
-      showSuccess(t("ui.cloud.backup_done", { defaultValue: "Đã sao lưu dữ liệu lên đám mây." }));
+      const res = await cloud.backupNow();
+      const b = res?.backup || res?.item || res;
+      const detail = [b?.createdAt && fmtDateTime(b.createdAt), b?.sizeBytes && fmtBytes(b.sizeBytes)].filter(Boolean).join(" · ");
+      showSuccess(
+        t("ui.cloud.backup_done", { defaultValue: "Đã sao lưu dữ liệu lên đám mây." }) +
+          (detail ? " " + t("ui.cloud.backup_done_detail", { detail, defaultValue: "Bản {{detail}}." }) : "")
+      );
     } catch (err) {
-      showError(t("ui.cloud.backup_failed", { defaultValue: "Sao lưu thất bại" }) + ": " + err.message);
+      showError(
+        t("ui.cloud.backup_failed", { defaultValue: "Sao lưu thất bại" }) + ": " + err.message + " " +
+          t("ui.cloud.backup_fail_hint", { defaultValue: "Kiểm tra mạng rồi bấm Sao lưu ngay lần nữa; dữ liệu trên máy không đổi." })
+      );
     }
   };
+  // Figma S2e: lý do sao lưu đám mây không dùng được (null = dùng được)
+  const cloudBlocked = cloudBlockReason(t, cloud.status);
 
   // ----- Sao lưu trên máy -----
   const handleLocalBackup = () => {
@@ -248,6 +259,8 @@ const DataSync = () => {
   const cloudQuota = cloud.quota || cloud.status?.quota;
   const cloudLastAt = cloud.latest?.createdAt || cloud.status?.lastBackupAt;
 
+  const pickReason = t("ui.sync.pick_reason", { defaultValue: "Chọn ít nhất 1 bảng dữ liệu ở danh sách bên dưới" });
+
   const openReceive = () => {
     setActiveTab("receive");
     if (stagingView !== "review" && waitingSessions.length === 1) handleOpenSession(waitingSessions[0]);
@@ -294,20 +307,32 @@ const DataSync = () => {
       {webDialog === "web" ? <WebUploadDialog onClose={() => setWebDialog(null)} onLink={() => setWebDialog("link")} /> : null}
       {webDialog === "link" ? <LinkWebDialog onClose={() => setWebDialog(null)} onLinked={() => setWebDialog("web")} /> : null}
 
-      {/* Figma S1e: gói dữ liệu nhận đang chờ duyệt */}
-      {waitingSessions.length > 0 && (
-        <div role="status" className="flex flex-wrap items-center gap-3 border-l-4 border-status-warning bg-amber-50 px-4 py-3 dark:bg-amber-950/30">
-          <span className={cx("min-w-[240px] flex-1 text-sm font-medium", ui.text)}>
-            {t("ui.lan.pending_banner", {
+      {/* Chuẩn ERP · Figma S1e / S2e: mỗi việc cần xử lý một dòng (nguyên nhân · cần làm gì + nút) */}
+      <SyncStatusLines
+        lines={[
+          waitingSessions.length > 0 && {
+            key: "pending",
+            tone: "warning",
+            title: t("ui.lan.pending_banner", {
               count: waitingSessions.length,
               defaultValue: "Có {{count}} gói dữ liệu nhận đang chờ duyệt. Dữ liệu trên máy này chưa thay đổi.",
-            })}
-          </span>
-          <Btn size="sm" onClick={openReceive}>
-            {t("ui.lan.review", "Xem và duyệt")}
-          </Btn>
-        </div>
-      )}
+            }),
+            hint: t("ui.lan.pending_hint", { defaultValue: "Mở gói, kiểm tra từng mục rồi bấm Áp dụng" }),
+            // Một nút chính: khi đang ở tab Dữ liệu nhận, nút chính là "Xem và duyệt" của từng gói
+            actions: [{ key: "review", label: t("ui.lan.review", "Xem và duyệt"), variant: activeTab === "receive" ? "secondary" : "primary", onClick: openReceive }],
+          },
+          cloudEnabled && cloudBlocked && {
+            key: "cloud",
+            tone: cloudBlocked.key === "reactivate" ? "danger" : "warning",
+            testId: "sync-cloud-problem",
+            title: cloudBlocked.title,
+            hint: cloudBlocked.hint,
+            actions: cloudBlocked.license
+              ? [{ key: "lic", label: t("ui.cloud.go_license2", { defaultValue: "Tới License & gói" }), onClick: () => navigate("/license-activation") }]
+              : [{ key: "retry", label: t("ui.cloud.check_again", { defaultValue: "Kiểm tra lại" }), onClick: cloud.refresh, loading: cloud.loading }],
+          },
+        ]}
+      />
 
       {/* 3 thẻ trạng thái */}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-3">
@@ -413,14 +438,17 @@ const DataSync = () => {
             }
             actions={
               <>
-                <Btn
-                  size="sm"
-                  onClick={handleCloudBackupNow}
-                  loading={cloud.busy === "backup"}
-                  disabled={!cloud.status?.connected || !!cloud.busy}
-                >
-                  {t("ui.cloud.backup_now", { defaultValue: "Sao lưu ngay" })}
-                </Btn>
+                {/* Chuẩn ERP: nút khoá có lý do */}
+                <WithReason reason={!cloud.status?.connected && cloudBlocked ? cloudBlocked.short : null}>
+                  <Btn
+                    size="sm"
+                    onClick={handleCloudBackupNow}
+                    loading={cloud.busy === "backup"}
+                    disabled={!cloud.status?.connected || !!cloud.busy}
+                  >
+                    {t("ui.cloud.backup_now", { defaultValue: "Sao lưu ngay" })}
+                  </Btn>
+                </WithReason>
                 <Btn size="sm" variant="ghost" onClick={() => setActiveTab("cloud")}>
                   {t("ui.cloud.view_backups", { defaultValue: "Xem bản sao lưu" })}
                 </Btn>
@@ -456,21 +484,25 @@ const DataSync = () => {
               )}
             </h2>
             {isManualConnected && (
-              <Btn
-                variant="primary"
-                icon={PaperAirplaneIcon}
-                onClick={handleSendToManualServer}
-                loading={syncing}
-                disabled={selectedTables.length === 0}
-              >
-                {syncing
-                  ? t("data_sync.processing")
-                  : t("ui.sync.send_to", { name: targetName, defaultValue: "Gửi sang {{name}}" })}
-              </Btn>
+              <WithReason reason={selectedTables.length === 0 ? pickReason : null}>
+                <Btn
+                  variant="primary"
+                  icon={PaperAirplaneIcon}
+                  onClick={handleSendToManualServer}
+                  loading={syncing}
+                  disabled={selectedTables.length === 0}
+                >
+                  {syncing
+                    ? t("data_sync.processing")
+                    : t("ui.sync.send_to", { name: targetName, defaultValue: "Gửi sang {{name}}" })}
+                </Btn>
+              </WithReason>
             )}
-            <Btn icon={ArrowDownTrayIcon} onClick={handleExportFile} loading={isExporting} disabled={selectedTables.length === 0}>
-              {t("ui.sync.export_file", { defaultValue: "Xuất file" })}
-            </Btn>
+            <WithReason reason={selectedTables.length === 0 ? pickReason : null}>
+              <Btn icon={ArrowDownTrayIcon} onClick={handleExportFile} loading={isExporting} disabled={selectedTables.length === 0}>
+                {t("ui.sync.export_file", { defaultValue: "Xuất file" })}
+              </Btn>
+            </WithReason>
             <Btn variant="danger-outline" icon={TrashIcon} onClick={handleOpenCleanupModal}>
               {t("ui.sync.cleanup", { defaultValue: "Dọn dẹp…" })}
             </Btn>
@@ -686,7 +718,7 @@ const DataSync = () => {
         }
         footer={
           <>
-            <Btn variant="danger-outline" onClick={handleRejectRequest}>
+            <Btn variant="danger-outline" className="mr-auto" onClick={handleRejectRequest}>
               {t("data_sync.reject")}
             </Btn>
             <Btn variant="primary" onClick={handleAcceptRequest}>

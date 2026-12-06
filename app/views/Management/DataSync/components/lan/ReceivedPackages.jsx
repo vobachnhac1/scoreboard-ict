@@ -48,7 +48,7 @@ export default function ReceivedPackages({ t, sessions, onOpen, onDelete }) {
           <Card key={s.session_id} className="flex flex-wrap items-center gap-4">
             <div className="min-w-[240px] flex-1">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <h3 className={cx("text-lg font-semibold", ui.text)}>
+                <h3 className={cx("break-words text-base font-semibold", ui.text)}>
                   {t("ui.lan.from", { name: sessionSource(t, s), defaultValue: "Từ {{name}}" })}
                 </h3>
                 {s.meta_sample?.source_name && <span className={cx("font-mono text-sm", ui.muted)}>{s.source_ip}</span>}
@@ -66,16 +66,17 @@ export default function ReceivedPackages({ t, sessions, onOpen, onDelete }) {
               <p className={cx("mt-1 text-sm", ui.muted)}>{partial && sheet ? sheet : what}</p>
             </div>
             <div className="text-right">
-              <div className={cx("font-mono text-base font-medium tabular-nums", ui.text)}>
+              <div className={cx(" text-base font-medium tabular-nums", ui.text)}>
                 {t("ui.lan.n_records", { count: Number(s.total_records || 0).toLocaleString("vi-VN"), defaultValue: "{{count}} bản ghi" })}
               </div>
               <div className={cx("text-xs", ui.muted)}>
                 {t("ui.lan.received", { at: receivedAt(t, s.received_at), defaultValue: "Nhận {{at}}" })}
               </div>
             </div>
-            <div className="flex items-center gap-2">
-              <Btn variant="ghost" onClick={() => onDelete(s.session_id)}>
-                {t("ui.lan.delete_pkg", "Xoá gói")}
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Chuẩn ERP: Từ chối gói = nguy hiểm, có hộp xác nhận (useDataSync.handleDeleteSession) */}
+              <Btn variant="danger-outline" onClick={() => onDelete(s.session_id)}>
+                {t("ui.lan.reject_pkg", "Từ chối gói")}
               </Btn>
               <Btn variant="primary" onClick={() => onOpen(s)}>
                 {t("ui.lan.review", "Xem và duyệt")}

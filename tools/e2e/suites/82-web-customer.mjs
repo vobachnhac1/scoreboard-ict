@@ -29,7 +29,7 @@ export default defineSuite({ id: 'web-customer', area: '85-portal', title: 'Tran
   if (!why) {
     const tag = runTag();
     S.A = await createAdminWithPool(`wc${tag}`);
-    S.org = `CLB Web KH ${tag}`;
+    S.org = `CLB BTA Web KH ${tag}`;
     S.key = await createKey(S.A.admin, { maxComputers: 1, maxPhones: 3, userOrganization: S.org, userEmail: `webkh-${tag}@test.local` });
     const a = await activateDevice(S.key.licenseKey, `WEBKH-PC-${tag}`, { info: { hostname: `MAY-KH-${tag}` } });
     S.dev = a.body.deviceToken;

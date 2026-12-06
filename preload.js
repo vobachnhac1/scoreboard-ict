@@ -83,6 +83,7 @@ contextBridge.exposeInMainWorld('electron', {
   openSecondaryDisplay: (data) => ipcRenderer.invoke('secondary-display:open', data),
   closeSecondaryDisplay: () => ipcRenderer.invoke('secondary-display:close'),
   updateSecondaryDisplay: (data) => ipcRenderer.invoke('secondary-display:update', data),
+  getSecondaryDisplayData: () => ipcRenderer.invoke('secondary-display:last'),
 
   // Secondary Display event listeners
   onUpdateScoreData: (callback) => {

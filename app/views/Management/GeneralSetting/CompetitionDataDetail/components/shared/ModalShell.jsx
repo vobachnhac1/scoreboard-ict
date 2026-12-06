@@ -49,23 +49,25 @@ export default function ModalShell({
         aria-modal="true"
         aria-labelledby="matches-modal-title"
         className={cx(
-          "relative flex max-h-[92vh] w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-800",
+          // Chuẩn ERP: bo 8px, nền / viền theo token ws
+          "relative flex max-h-[92vh] w-full flex-col overflow-hidden rounded-lg border border-ws-line bg-ws-surface shadow-2xl",
           SIZES[size] || SIZES.md
         )}
       >
-        <div className="flex shrink-0 items-center gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-700">
+        <div className="flex shrink-0 items-center gap-3 border-b border-ws-line px-5 py-3.5">
           <div className="min-w-0 flex-1">
-            <h2 id="matches-modal-title" className={cx("truncate text-lg font-bold", ui.text)}>
+            {/* Chuẩn ERP: tiêu đề hộp thoại 16/600 */}
+            <h2 id="matches-modal-title" className={cx("truncate text-base font-semibold leading-6", ui.text)}>
               {title}
             </h2>
-            {subtitle && <p className={cx("mt-0.5 truncate text-sm", ui.muted)}>{subtitle}</p>}
+            {subtitle && <p className={cx("mt-0.5 truncate text-[13px]", ui.muted)}>{subtitle}</p>}
           </div>
           {headerActions && <div className="flex items-center gap-2">{headerActions}</div>}
-          <IconBtn icon={XMarkIcon} label={t("ui.matches.close", "Đóng")} onClick={onClose} />
+          <IconBtn icon={XMarkIcon} label={t("ui.matches.close", "Đóng")} variant="ghost" size="sm" onClick={onClose} />
         </div>
-        <div className={cx("min-h-0 flex-1 overflow-y-auto p-5", bodyClassName)}>{children}</div>
+        <div className={cx("min-h-0 flex-1 overflow-y-auto px-5 py-4", bodyClassName)}>{children}</div>
         {footer && (
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3 dark:border-slate-700 dark:bg-slate-900/40">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-ws-line bg-[var(--erp-footer-bg)] px-5 py-3">
             {footer}
           </div>
         )}

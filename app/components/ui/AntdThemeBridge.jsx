@@ -1,6 +1,9 @@
 import React from 'react';
-import { ConfigProvider, theme as antdTheme } from 'antd';
+import { ConfigProvider, message, theme as antdTheme } from 'antd';
 import { useTheme } from '../../contexts/ThemeContext';
+
+// Figma C4: tối đa 3 thông báo cùng lúc, ở giữa phía trên (không che điểm)
+message.config({ maxCount: 3, top: 72 });
 
 /**
  * Cho các component antd (Modal, DatePicker, message…) dùng chung

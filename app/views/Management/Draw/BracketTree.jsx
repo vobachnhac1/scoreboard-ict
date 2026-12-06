@@ -14,6 +14,9 @@ const COL_GAP = 42;
 const HEAD_H = 40;
 
 const colX = (r) => r * (CARD_W + COL_GAP);
+// Chuẩn ERP: màn Bốc thăm vẽ hàng tên vòng riêng (dính đầu khung cuộn) → cần vị trí cột và chiều cao hàng đầu
+export const bracketColX = colX;
+export const BRACKET_HEAD_H = HEAD_H;
 const centerY = (r, j) => HEAD_H + (j + 0.5) * SLOT_H * 2 ** r;
 
 /** Kích thước thật của sơ đồ (để thu nhỏ vừa khung / trang in mà không cần đo DOM) */
@@ -29,7 +32,7 @@ export const bracketGeometry = (tree, legendCount = 0) => {
   return { width: colX(R) + CARD_W + 2, height, champY, legendTop };
 };
 
-export default function BracketTree({ t, tree, lots = {}, legend = [], className = "" }) {
+export default function BracketTree({ t, tree, lots = {}, legend = [], className = "", hideHeads = false }) {
   const R = tree.rounds.length;
   if (!R) return null;
   const { width, height, champY, legendTop } = bracketGeometry(tree, legend.length);
@@ -63,12 +66,12 @@ export default function BracketTree({ t, tree, lots = {}, legend = [], className
         <span aria-hidden="true" className={cx("ml-2 h-5 w-[3px] shrink-0 rounded-full", color === "red" ? "bg-red-600" : "bg-blue-600")} />
         {a ? (
           <>
-            <span className="min-w-0 flex-1 truncate font-medium text-ws-text">{a.name}</span>
-            <span className="max-w-[80px] shrink-0 truncate text-[11px] text-ws-muted">{shortUnit(a.unit)}</span>
+            <span className="min-w-0 flex-1 truncate font-medium text-ws-text" title={a.name}>{a.name}</span>
+            <span className="max-w-[80px] shrink-0 truncate text-[11px] text-ws-muted" title={a.unit || undefined}>{shortUnit(a.unit)}</span>
             {hg ? (
               <span className="shrink-0 rounded bg-slate-900 px-1.5 py-px font-mono text-[10px] font-semibold text-white">{tag}</span>
             ) : (
-              <span className="w-4 shrink-0 text-right font-mono text-[11px] text-ws-muted">{tag}</span>
+              <span className="w-4 shrink-0 text-right tabular-nums text-[11px] text-ws-muted">{tag}</span>
             )}
           </>
         ) : (
@@ -87,15 +90,17 @@ export default function BracketTree({ t, tree, lots = {}, legend = [], className
       </svg>
       {tree.rounds.map((round, r) => (
         <div key={round.index}>
-          <div className="absolute text-xs font-medium text-ws-text" style={{ left: colX(r), top: 8 }}>
-            {round.name}
-          </div>
+          {!hideHeads && (
+            <div className="absolute text-xs font-medium text-ws-text" style={{ left: colX(r), top: 8 }}>
+              {round.name}
+            </div>
+          )}
           {round.slots.map((s, j) => {
             const cy = centerY(r, j);
             if (s.kind === "match")
               return (
                 <div key={j} className="absolute" style={{ left: colX(r), top: cy - ROW_H - 16, width: CARD_W }}>
-                  <div className="h-4 font-mono text-[10px] leading-4 text-ws-muted">{t("ui.draw.match_n", { n: s.no, defaultValue: "Trận {{n}}" })}</div>
+                  <div className="h-4 tabular-nums text-[10px] leading-4 text-ws-muted">{t("ui.draw.match_n", { n: s.no, defaultValue: "Trận {{n}}" })}</div>
                   <div className="overflow-hidden rounded-md border border-ws-line bg-ws-surface">
                     <Side side={s.red} color="red" />
                     <div className="border-t border-ws-line" />
@@ -116,9 +121,11 @@ export default function BracketTree({ t, tree, lots = {}, legend = [], className
           })}
         </div>
       ))}
-      <div className="absolute text-xs font-medium text-ws-text" style={{ left: colX(R), top: 8 }}>
-        {t("ui.draw.champion", "Vô địch")}
-      </div>
+      {!hideHeads && (
+        <div className="absolute text-xs font-medium text-ws-text" style={{ left: colX(R), top: 8 }}>
+          {t("ui.draw.champion", "Vô địch")}
+        </div>
+      )}
       <div
         className="absolute flex items-center rounded-md border border-dashed border-amber-500 px-3 text-[13px] text-ws-muted"
         style={{ left: colX(R), top: champY - ROW_H / 2, width: CARD_W, height: ROW_H }}

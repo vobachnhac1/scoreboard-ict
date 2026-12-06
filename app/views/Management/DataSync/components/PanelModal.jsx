@@ -37,16 +37,18 @@ const PanelModal = ({
       <DialogPanel
         className={cx(
           "flex w-full flex-col overflow-hidden border-ws-line bg-ws-surface shadow-xl",
-          drawer ? "h-full border-l" : "max-h-[90vh] rounded-xl border",
+          // Chuẩn ERP: hộp thoại bo 8px; ngăn kéo có viền trái nên KHÔNG bo góc
+          drawer ? "h-full border-l" : "max-h-[90vh] rounded-lg border",
           SIZES[size] || SIZES.md
         )}
       >
-        <div className={cx("flex items-start gap-3", drawer ? "px-6 pb-2 pt-6" : "border-b border-ws-line px-5 py-4")}>
+        <div className={cx("flex items-start gap-3 border-b border-ws-line", drawer ? "px-5 py-4" : "px-5 py-3.5")}>
           <div className="min-w-0 flex-1">
-            <DialogTitle as="h2" className={cx(drawer ? "text-[22px] font-semibold leading-7" : "text-base font-semibold", ui.text)}>
+            {/* Chuẩn ERP: tiêu đề hộp thoại / ngăn kéo 16/600, mô tả 13 */}
+            <DialogTitle as="h2" className={cx(drawer ? "text-lg font-semibold leading-7" : "text-base font-semibold leading-6", ui.text)}>
               {title}
             </DialogTitle>
-            {description && <p className={cx("mt-0.5 text-sm", ui.muted)}>{description}</p>}
+            {description && <p className={cx("mt-0.5 text-[13px]", ui.muted)}>{description}</p>}
           </div>
           {!hideClose && onClose && drawer && (
             <Btn size="sm" variant="ghost" onClick={onClose}>
@@ -62,7 +64,7 @@ const PanelModal = ({
               onClick={onClose}
               aria-label={closeLabel}
               title={closeLabel}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ws-muted hover:bg-ws-subtle hover:text-ws-text"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ws-muted hover:bg-ws-subtle hover:text-ws-text"
             >
               <XMarkIcon className="h-5 w-5" />
             </button>
@@ -70,7 +72,7 @@ const PanelModal = ({
         </div>
         <div className={cx("flex-1 overflow-y-auto px-5 py-4", bodyClassName)}>{children}</div>
         {footer && (
-          <div className={cx("flex flex-wrap items-center justify-end gap-2 border-t border-ws-line", drawer ? "mx-6 py-4" : "bg-ws-subtle px-5 py-3")}>
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-ws-line bg-[var(--erp-footer-bg)] px-5 py-3">
             {footer}
           </div>
         )}

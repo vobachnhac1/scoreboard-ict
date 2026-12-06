@@ -18,7 +18,7 @@ import { useAppDispatch, useAppSelector } from "../../../../config/redux/store";
 import { fetchConfigSystem } from "../../../../config/redux/controller/configSystemSlice";
 import useConfirmModal from "../../../../hooks/useConfirmModal";
 import ConfirmModal from "../../../../components/ConfirmModal";
-import { Btn, Card, cx, EmptyState, Kbd, PageHeader, Pagination, Pill, Tabs, ui } from "../../../../components/ui";
+import { Btn, Card, cx, EmptyState, Kbd, PageHeader, Pagination, Pill, RowActions as KitRowActions, Tabs, ui } from "../../../../components/ui";
 
 import TeamCard, { TYPE_LABEL_KEYS } from "./components/TeamCard";
 import DeleteConfirm from "./components/DeleteConfirm";
@@ -421,12 +421,13 @@ export default function CompetitionDataOther() {
         return (
           <ModalShell
             size="xl"
-            title={`${t("competition_data_other.modal_update_info")} · ${label}`}
+            // Chuẩn ERP: tiêu đề gọi tên đối tượng, chân = Huỷ + MỘT nút chính gọi tên hành động
+            title={t("ui.matches.edit_turn_title", "Sửa lượt thi – {{label}}", { label: [label, (row?.athletes || []).map((a) => a.athlete_name).filter(Boolean).join(", ") || row?.team_name].filter(Boolean).join(" · ") })}
             onClose={closeModal}
             closeOnBackdrop={false}
             footer={<>
-              <Btn onClick={closeModal}>{t("competition_data_other.form_cancel_changes")}</Btn>
-              <Btn variant="primary" type="submit" form={DATA_FORM_ID}>{t("competition_data_other.form_update_profile")}</Btn>
+              <Btn onClick={closeModal}>{t("ui.common.cancel", "Huỷ")}</Btn>
+              <Btn variant="primary" type="submit" form={DATA_FORM_ID}>{t("ui.common.save_changes", "Lưu thay đổi")}</Btn>
             </>}
           >
             <DataFormOther
@@ -540,7 +541,7 @@ export default function CompetitionDataOther() {
   const pad2 = (v) => (v == null || v === "" ? "—" : /^\d$/.test(String(v)) ? `0${v}` : String(v));
   const showScore = (row) =>
     row.scores?.total != null && row.scores?.total !== "" ? (
-      <span className={cx("font-mono font-semibold", ui.text)}>{row.scores.total}</span>
+      <span className={cx("tabular-nums font-semibold", ui.text)}>{row.scores.total}</span>
     ) : (
       <span className={ui.muted}>—</span>
     );
@@ -724,8 +725,8 @@ export default function CompetitionDataOther() {
                         <th scope="col" className={ui.th}>{t("ui.matches.col_form", "Bài")}</th>
                         <th scope="col" className={cx(ui.th, "w-48")}>{t("ui.matches.col_status", "Trạng thái")}</th>
                         <th scope="col" className={cx(ui.th, "w-28 text-right")}>{t("ui.matches.col_total", "Tổng")}</th>
-                        <th scope="col" className={cx(ui.th, "w-[220px]")}>
-                          <span className="sr-only">{t("ui.matches.col_actions", "Thao tác")}</span>
+                        <th scope="col" className={cx(ui.th, "w-[1%] text-right")}>
+                          {t("ui.matches.col_actions", "Thao tác")}
                         </th>
                       </tr>
                     </thead>
@@ -735,10 +736,10 @@ export default function CompetitionDataOther() {
                         return (
                         <tr
                           key={row.match_id ? `match-id-${row.match_id}` : `row-index-${index}`}
-                          className={cx(ui.tr, "h-[60px]", live ? "bg-ws-subtle" : "hover:bg-ws-subtle")}
+                          className={cx(ui.tr, live ? "bg-ws-subtle" : "hover:bg-ws-subtle")}
                           onDoubleClick={() => openAction(Constants.ACTION_UPDATE, row)}
                         >
-                          <td className={cx(ui.td, "font-mono", ui.text, live && "shadow-[inset_4px_0_0_var(--ws-primary)]")}>{pad2(row.match_no)}</td>
+                          <td className={cx(ui.td, "tabular-nums", ui.text, live && "shadow-[inset_4px_0_0_var(--ws-primary)]")}>{pad2(row.match_no)}</td>
                           <td className={cx(ui.td, "max-w-[340px]")}>{unitAndAthletes(row)}</td>
                           <td className={cx(ui.td, "max-w-[260px]")}>
                             <div className={cx("truncate", ui.text)}>{row.match_name || "—"}</div>
@@ -812,9 +813,8 @@ export default function CompetitionDataOther() {
                     <td className={cx(ui.td, "max-w-[300px]")}>{unitAndAthletes(row)}</td>
                     <td className={cx(ui.td, "text-right")}>{showScore(row)}</td>
                     <td className={cx(ui.td, "whitespace-nowrap text-right")}>
-                      <Btn size="sm" variant="soft" icon={DocumentTextIcon} onClick={() => openAction(Constants.ACTION_MATCH_REPORT, row)}>
-                        {t("competition_data_other.action_report")}
-                      </Btn>
+                      {/* Chuẩn ERP: thao tác trên dòng dạng liên kết có nhãn + icon */}
+                      <KitRowActions actions={[{ key: "report", label: t("competition_data_other.action_report"), icon: DocumentTextIcon, onClick: () => openAction(Constants.ACTION_MATCH_REPORT, row) }]} />
                     </td>
                   </tr>
                 ))}

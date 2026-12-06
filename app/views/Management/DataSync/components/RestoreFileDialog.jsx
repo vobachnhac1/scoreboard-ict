@@ -36,7 +36,7 @@ export default function RestoreFileDialog({ t, state, onCancel, onConfirm }) {
       )}
       footer={
         <>
-          <Btn variant="danger-outline" disabled={!info || loading} onClick={() => onConfirm(backupFirst)} data-testid="restore-file-confirm">
+          <Btn variant="danger-outline" className="mr-auto" disabled={!info || loading} onClick={() => onConfirm(backupFirst)} data-testid="restore-file-confirm">
             {t("ui.restore.file_ok", "Khôi phục và khởi động lại")}
           </Btn>
           <Btn variant="primary" onClick={onCancel} autoFocus>

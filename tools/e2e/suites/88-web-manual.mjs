@@ -57,7 +57,7 @@ export default defineSuite({ id: 'web-manual', area: '80-admin', title: 'Trang q
     S.A = await createAdminWithPool(`wm${S.tag}`, { computers: 20, phones: 50 });
     S.errors = [];
     // Khách "cổng": 1 máy desktop (giả lập qua API), 2 điện thoại, 1 bản sao lưu, có mật khẩu đăng nhập web
-    S.P = { org: `CLB Cổng Tay ${S.tag}`, host: `MAY-TAY-${S.tag}`, email: `cong-tay-${S.tag}@test.local` };
+    S.P = { org: `CLB BTA Cổng Tay ${S.tag}`, host: `MAY-TAY-${S.tag}`, email: `cong-tay-${S.tag}@test.local` };
     S.P.key = await createKey(S.A.admin, { maxComputers: 2, maxPhones: 5, userOrganization: S.P.org, userEmail: S.P.email });
     const act = await activateDevice(S.P.key.licenseKey, `TAY-PC-${S.tag}`, { info: { hostname: S.P.host } });
     if (!act.body?.deviceToken) throw new Error('Kích hoạt máy (giả lập) lỗi: ' + JSON.stringify(act.body).slice(0, 150));
@@ -215,7 +215,8 @@ export default defineSuite({ id: 'web-manual', area: '80-admin', title: 'Trang q
     const row = p.locator('.ant-table-row').filter({ hasText: S.K5 });
     await row.waitFor({ timeout: 15000 });
     await row.locator('button:has-text("Xem chi tiết")').click();
-    const dm = visibleModal(p, 'Chi tiết License Key');
+    // Figma B3: chi tiết mã là ngăn kéo bên phải (không còn hộp giữa màn)
+    const dm = p.locator('.ant-drawer-content:visible').filter({ has: p.locator('button:has-text("Sửa thông tin người dùng")') });
     await dm.waitFor({ timeout: 10000 });
     await dm.locator('button:has-text("Sửa thông tin người dùng")').click();
     const em = visibleModal(p, 'Sửa thông tin License Key');
@@ -238,7 +239,7 @@ export default defineSuite({ id: 'web-manual', area: '80-admin', title: 'Trang q
   T({ id: 'ADM-M-06', title: 'Đơn đăng ký online → Tạo khách hàng', priority: 'P1',
     steps: ['Trang chủ web khách hàng: điền form đăng ký → Gửi', 'Trang quản trị → Yêu cầu đăng ký → tìm đơn → "Tạo khách hàng" → Có', 'Đóng modal, bấm nút mở khách hàng'],
     expected: 'Form gửi thành công; modal hiện tài khoản + mật khẩu tạm; đơn chuyển "Đã xử lý"; nút đổi thành "Mở khách hàng đã tạo" và mở đúng khách' }, async (c) => {
-    S.R = { fullName: `Người ĐK ${S.tag}`, phone: '0912345678', email: `dk-online-${S.tag}@test.local`, unit: `CLB Đăng Ký ${S.tag}` };
+    S.R = { fullName: `Người ĐK ${S.tag}`, phone: '0912345678', email: `dk-online-${S.tag}@test.local`, unit: `CLB BTA Đăng Ký ${S.tag}` };
     const w = await newPage();
     await w.goto(W_URL + '/');
     const sec = w.locator('#registration-section');
@@ -259,7 +260,8 @@ export default defineSuite({ id: 'web-manual', area: '80-admin', title: 'Trang q
     await row.waitFor({ timeout: 15000 });
     c.check(/Chưa xử lý/.test(await row.innerText()), 'đơn mới không ở trạng thái "Chưa xử lý"');
     await row.locator('button:has(.anticon-user-add)').click();
-    await p.locator('.ant-popover:visible .ant-popconfirm-buttons button.ant-btn-primary').click();
+    // Figma B13: nút Tạo khách hàng mở hộp điền sẵn từ yêu cầu (trước là Popconfirm)
+    await p.locator('[data-testid=reg-create-customer-submit]').click();
     const inv = visibleModal(p, 'Tài khoản cổng khách hàng');
     await inv.waitFor({ timeout: 15000 });
     const username = (await inv.locator('tr.ant-descriptions-row').filter({ hasText: 'Tên đăng nhập' }).locator('.ant-descriptions-item-content').innerText()).trim();
@@ -293,7 +295,7 @@ export default defineSuite({ id: 'web-manual', area: '80-admin', title: 'Trang q
     steps: ['App desktop thật (server Node): kích hoạt key, tạo 2 giải, "Sao lưu ngay"', 'Trang quản trị → chi tiết khách → tab Sao lưu → Tải về', 'Giải nén .sqlite.gz, mở bằng SQLite'],
     expected: 'File tải về đúng sha256; giải nén ra SQLite hợp lệ (integrity_check ok), có 2 giải; không mang token máy (client_session rỗng / không có)' }, async (c) => {
     const email = `bk-tay-${S.tag}@test.local`;
-    S.K7 = await createKey(S.A.admin, { maxComputers: 1, maxPhones: 2, userEmail: email, userOrganization: `CLB Sao Lưu Tay ${S.tag}` });
+    S.K7 = await createKey(S.A.admin, { maxComputers: 1, maxPhones: 2, userEmail: email, userOrganization: `CLB BTA Sao Lưu Tay ${S.tag}` });
     const d = await startMachine({ name: 'wm-bk', port: DESKTOP_PORT });
     S.desktop = d;
     const a = await activate(d, S.K7.licenseKey);

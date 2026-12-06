@@ -27,7 +27,7 @@ export default defineSuite({ id: 'web', area: '80-admin', title: 'Giao diện tr
   if (!why) {
     const tag = runTag();
     S.A = await createAdminWithPool(`w${tag}`);
-    S.org = `CLB Web ${tag}`;
+    S.org = `CLB BTA Web ${tag}`;
     S.key = await createKey(S.A.admin, { maxComputers: 1, maxPhones: 3, userOrganization: S.org, userEmail: `web-${tag}@test.local` });
     const a = await activateDevice(S.key.licenseKey, `WEB-PC-${tag}`, { info: { hostname: `MAY-WEB-${tag}` } });
     S.dev = a.body.deviceToken;

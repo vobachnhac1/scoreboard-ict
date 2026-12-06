@@ -21,7 +21,7 @@ try {
 }
 
 // Khách demo + key desktop (dùng chung cho điện thoại giám định)
-const org = 'CLB Võ Thuật Demo';
+const org = 'CLB BTA Võ Thuật Demo';
 let customer = (await be.get(`/customers?search=${encodeURIComponent(org)}`, { token: admin })).body.items?.[0];
 const key = (await be.post('/license-keys', {
   maxComputers: 2, maxPhones: 5, durationDays: 365, userFullName: 'Nguyễn Văn Demo', userOrganization: org,

@@ -2,9 +2,10 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import * as XLSX from "xlsx";
 import { ArrowUpTrayIcon } from "@heroicons/react/24/outline";
-import { Btn, Card, EmptyState, Kbd, PageHeader, StatCard, StatusChip, WsDialog, cx, ui } from "../../../components/ui";
+import { Btn, Card, EmptyState, Kbd, PageHeader, StatCard, StatusChip, WithReason, WsDialog, cx, ui } from "../../../components/ui";
 import { DRAW_PATH, api, disciplineLabel, entryCountLabel, errMsg, hotkeyAllowed, printContext, statusOf } from "./drawUtils";
 import PrintSheets from "./PrintSheets";
+import DrawIssues from "./components/DrawIssues";
 
 const COMPETITION_PATH = "/management/general-setting/competition-management";
 
@@ -32,6 +33,7 @@ export default function DrawList({ t }) {
   const contents = data?.contents || [];
   const stats = data?.stats || {};
   const printable = contents.filter((c) => c.status !== "new");
+  const nextId = contents.find((c) => c.status === "new" && !statusOf(t, c).single)?.id;
 
   const printAll = useCallback(async () => {
     if (!printable.length || printing) return;
@@ -76,21 +78,37 @@ export default function DrawList({ t }) {
         actions={
           <>
             <Btn onClick={() => setImportOpen(true)}>{t("ui.draw.import_excel", "Nhập từ Excel")}</Btn>
-            <Btn onClick={printAll} disabled={!printable.length} loading={printing} data-testid="draw-print-all">
-              {t("ui.draw.print_all", "In sơ đồ / thứ tự")}
-              <span aria-hidden="true">
-                <Kbd className="ml-2">Ctrl P</Kbd>
-              </span>
-            </Btn>
+            {/* Chuẩn ERP: nút khoá có lý do */}
+            <WithReason reason={!printable.length ? t("ui.draw.print_disabled", "Chưa có nội dung đã bốc thăm để in") : null}>
+              <Btn onClick={printAll} disabled={!printable.length} loading={printing} data-testid="draw-print-all">
+                {t("ui.draw.print_all", "In sơ đồ / thứ tự")}
+                <span aria-hidden="true">
+                  <Kbd className="ml-2">Ctrl P</Kbd>
+                </span>
+              </Btn>
+            </WithReason>
           </>
         }
       />
 
-      {error && (
-        <p role="alert" className="mb-4 text-sm text-status-danger">
-          {error}
-        </p>
-      )}
+      {/* Chuẩn ERP: lỗi nói rõ cần làm gì + nút xử lý */}
+      <DrawIssues
+        items={[
+          error && {
+            key: "err",
+            tone: "danger",
+            title: t("ui.draw.err_list", "Không tải được danh sách bốc thăm"),
+            hint: error,
+            actions: [{ key: "retry", label: t("ui.draw.retry", "Thử lại"), onClick: load }],
+          },
+          stats.drawn > 0 && {
+            key: "drawn",
+            tone: "warning",
+            title: t("ui.draw.warn_drawn", { n: stats.drawn, defaultValue: "{{n}} nội dung đã bốc thăm nhưng chưa tạo trận" }),
+            hint: t("ui.draw.warn_drawn_hint", "Mở từng nội dung, kiểm tra sơ đồ rồi bấm Tạo trận để đưa vào danh sách thi đấu"),
+          },
+        ]}
+      />
 
       <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-3">
         <StatCard label={t("ui.draw.stat_created", "Đã tạo trận")} value={stats.created || 0} tone="success" />
@@ -135,7 +153,7 @@ export default function DrawList({ t }) {
                 const dim = st.single;
                 return (
                   <tr key={c.id} className={cx(ui.tr, "cursor-pointer hover:bg-ws-subtle/50", dim && "text-ws-muted")} onClick={() => open(c)} data-testid="draw-row">
-                    <td className={cx(ui.td, "font-medium", dim && "text-ws-muted")}>
+                    <td className={cx(ui.td, "min-w-[200px] font-medium", dim && "text-ws-muted")}>
                       {c.name}
                       {c.weight && c.kind === "DK" && <span className={cx("ml-2 text-xs font-normal", ui.muted)}>{c.weight}</span>}
                     </td>
@@ -153,7 +171,8 @@ export default function DrawList({ t }) {
                       <Btn
                         size="sm"
                         className="w-32"
-                        variant={c.status === "new" && !dim ? "primary" : "secondary"}
+                        // Chuẩn ERP: một nút chính – chỉ nội dung cần bốc kế tiếp
+                        variant={c.id === nextId ? "primary" : "secondary"}
                         onClick={(e) => {
                           e.stopPropagation();
                           open(c);

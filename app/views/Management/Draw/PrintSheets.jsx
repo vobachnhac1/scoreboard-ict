@@ -15,16 +15,19 @@ import {
   rulesText,
   shortUnit,
 } from "./drawUtils";
+import { A5Footer, A5Header, A5Page, A5Signers, A5_W, a5Body, a5HeaderH, a5Info, a5SignersH, flow, headH, lines, td5, th5 } from "../Results/PrintA5";
 
 /**
  * Bản in (Figma D6 · Sơ đồ thi đấu A4 ngang): một nội dung một trang – đầu trang ban tổ chức, tên giải,
  * dòng thông tin lần bốc, sơ đồ thu nhỏ vừa trang, chú giải, mã xác thực + QR, chỗ ký Thư ký / Tổng trọng tài.
  * Quyền / Võ nhạc in danh sách thứ tự lượt (A4 dọc).
  *
- * Biên bản bốc thăm (Figma D7, A4 dọc): thông tin lần bốc, bảng số thăm – vị trí trên sơ đồ – chỗ đại diện ký,
+ * Biên bản bốc thăm (Figma D7): thông tin lần bốc, bảng số thăm – vị trí trên sơ đồ – chỗ đại diện ký,
  * ghi chú hạt giống, chữ ký Thư ký / Tổng trọng tài / Giám sát kèm họ tên.
+ *   job.paper = 'A5' (mặc định khi in biên bản): trang dựng đúng khổ A5 dọc, danh sách dài sang trang A5 tiếp theo
+ *   (lặp đầu trang, đầu bảng); chữ ký ở trang cuối. job.paper = 'A4': mẫu A4 dọc như cũ.
  *
- * Dùng: <PrintSheets job={{ contents, tournament, logos, mode: 'sheets' | 'record' }} onDone={…} /> – gắn vào body, in xong tự gỡ.
+ * Dùng: <PrintSheets job={{ contents, tournament, logos, mode: 'sheets' | 'record', paper }} onDone={…} /> – gắn vào body, in xong tự gỡ.
  */
 
 const A4_LANDSCAPE = { w: 1123, h: 794 };
@@ -177,10 +180,10 @@ function OrderPage({ t, c, tournament, logos }) {
             const e = c.entries[idx];
             return (
               <tr key={idx} className="border-b border-slate-200">
-                <td className="py-1.5 pr-2 font-mono">{String(turn + 1).padStart(2, "0")}</td>
+                <td className="py-1.5 pr-2 tabular-nums">{String(turn + 1).padStart(2, "0")}</td>
                 <td className="py-1.5 pr-2">{e.name}</td>
                 <td className="py-1.5 pr-2">{shortUnit(e.unit)}</td>
-                <td className="py-1.5 pr-2 text-right font-mono">{c.draw.lots?.[idx] ?? ""}</td>
+                <td className="py-1.5 pr-2 text-right tabular-nums">{c.draw.lots?.[idx] ?? ""}</td>
               </tr>
             );
           })}
@@ -193,11 +196,10 @@ function OrderPage({ t, c, tournament, logos }) {
 }
 
 
-/** Figma D7 · Biên bản bốc thăm */
-function RecordPage({ t, c, tournament, logos }) {
+/** Dữ liệu chung của biên bản bốc thăm (A4 và A5) */
+function recordData(t, c, tournament) {
   const isDk = c.kind === "DK";
   const m = c.settings?.meta || {};
-  const qr = useQr(`DigiSports|${verifyCode(c, "BT")}|${c.name}|${c.draw.code}|${c.draw.at}`);
   const tree = isDk ? bracketTree(knockoutAthletes(c.entries, c.draw), c.draw.byePosition || "bottom") : null;
   const pos = isDk ? positionsOf(tree) : {};
   const seeds = c.draw.seeds || [];
@@ -223,6 +225,14 @@ function RecordPage({ t, c, tournament, logos }) {
     `${disciplineLabel(t, c)} ${c.name}`,
     isDk ? t("ui.draw.n_athletes", { n: c.entries.length, defaultValue: "{{n}} VĐV" }) : t("ui.draw.n_turns", { n: c.entries.length, defaultValue: "{{n}} lượt" }),
   ].join(" · ");
+  const note = [m.seedNote, t("ui.draw.rec_verify_note", "Kết quả có thể kiểm tra lại bằng mã lần bốc trên máy chấm điểm.")].filter(Boolean).join(" ");
+  return { isDk, m, rows, where, kindLine, note, qrText: `DigiSports|${verifyCode(c, "BT")}|${c.name}|${c.draw.code}|${c.draw.at}` };
+}
+
+/** Figma D7 · Biên bản bốc thăm (A4 dọc) */
+function RecordPage({ t, c, tournament, logos }) {
+  const { m, rows, where, kindLine, note, qrText } = recordData(t, c, tournament);
+  const qr = useQr(qrText);
   const left = [
     [t("ui.draw.rec_content", "Nội dung"), kindLine],
     [t("ui.draw.k_time", "Thời điểm"), fmtDateTime(c.draw.at).replace(" · ", " ngày ")],
@@ -273,7 +283,7 @@ function RecordPage({ t, c, tournament, logos }) {
             const e = c.entries[idx];
             return (
               <tr key={idx} className="h-[34px] border-t border-slate-300">
-                <td className={cx(td, "text-center font-mono font-medium")}>{lot}</td>
+                <td className={cx(td, "text-center tabular-nums font-medium")}>{lot}</td>
                 <td className={td}>{e.name}</td>
                 <td className={td}>{e.unit}</td>
                 <td className={td}>{where(idx)}</td>
@@ -284,11 +294,125 @@ function RecordPage({ t, c, tournament, logos }) {
         </tbody>
       </table>
       <p className="text-[10px] leading-[15px] text-slate-900">
-        {[m.seedNote, t("ui.draw.rec_verify_note", "Kết quả có thể kiểm tra lại bằng mã lần bốc trên máy chấm điểm.")].filter(Boolean).join(" ")}
+        {note}
       </p>
       <Footer t={t} c={c} qr={qr} prefix="BT" signers={signersOf(t, c, true)} />
     </section>
   );
+}
+
+/**
+ * Figma D7 · Biên bản bốc thăm khổ A5 dọc: đầu trang gọn (logo, tên giải, tiêu đề, mã lần bốc), thông tin 2 cột,
+ * bảng số thăm chia sang trang sau khi dài (lặp đầu trang + đầu bảng), ghi chú + chữ ký luôn cùng trang cuối.
+ * Trả về các trang (để PrintSheets đánh dấu ngắt trang).
+ */
+function recordPagesA5({ t, c, tournament, logos }) {
+  const { m, rows, where, kindLine, note, qrText } = recordData(t, c, tournament);
+  const info = a5Info([
+    [t("ui.draw.k_time", "Thời điểm"), fmtDateTime(c.draw.at).replace(" · ", " ngày ")],
+    [t("ui.draw.k_method", "Cách bốc"), methodLabel(t, c.draw.method)],
+    [t("ui.draw.rec_place", "Địa điểm"), m.place || tournament?.venue || ""],
+    [t("ui.draw.k_code", "Mã lần bốc"), c.draw.code],
+    byText(t, c.draw) && [t("ui.draw.k_by", "Người bốc"), byText(t, c.draw), true],
+    [t("ui.draw.k_rule", "Quy tắc"), rulesText(t, c), true],
+  ].filter(Boolean));
+  const W = { lot: 40, unit: 134, where: 118, sign: 72 };
+  const nameW = A5_W - W.lot - W.unit - W.where - W.sign;
+  const heads = [
+    [t("ui.draw.col_lot", "Số thăm"), W.lot, "text-center"],
+    [t("ui.draw.rec_name", "Họ và tên"), nameW, ""],
+    [t("ui.draw.col_unit", "Đơn vị"), W.unit, ""],
+    [t("ui.draw.rec_where", "Vị trí trên sơ đồ"), W.where, ""],
+    [t("ui.draw.rec_sign", "Đại diện ký"), W.sign, ""],
+  ];
+  // Dòng cao tối thiểu 30 px (≈ 8 mm) để đại diện ký tay
+  const items = [
+    info,
+    {
+      headH: headH(Math.max(...heads.map(([l, w]) => lines(l, w - 12, 11.5, 600)))),
+      gap: 10,
+      minFirst: 3,
+      keepTail: 3,
+      rows: rows.map(({ idx, lot }) => {
+        const e = c.entries[idx];
+        const n = Math.max(lines(e.name, nameW - 12, 11.5), lines(e.unit, W.unit - 12, 11.5), lines(where(idx), W.where - 12, 11.5));
+        return {
+          h: Math.max(31, n * 16 + 9),
+          node: (
+            <tr key={`${idx}-${lot}`} style={{ height: Math.max(31, n * 16 + 9) }}>
+              <td className={cx(td5, "align-middle text-center font-semibold tabular-nums")}>{lot}</td>
+              <td className={cx(td5, "align-middle break-words")}>{e.name}</td>
+              <td className={cx(td5, "align-middle break-words")}>{e.unit}</td>
+              <td className={cx(td5, "align-middle")}>{where(idx)}</td>
+              <td className={td5} />
+            </tr>
+          ),
+        };
+      }),
+      render: (part, i) => (
+        <table key={`lots-${i}`} className="mt-2.5 w-full table-fixed border-collapse">
+          <colgroup>
+            {heads.map(([, w], k) => (
+              <col key={k} style={k === 1 ? undefined : { width: w }} />
+            ))}
+          </colgroup>
+          <thead>
+            <tr>
+              {heads.map(([l, , cls], k) => (
+                <th key={k} className={cx(th5, cls)}>
+                  {l}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>{part.map((r) => r.node)}</tbody>
+        </table>
+      ),
+    },
+    (() => {
+      const signers = signersOf(t, c, true);
+      return {
+        h: 8 + lines(note, A5_W, 11.5) * 16 + 12 + a5SignersH(signers),
+        node: (
+          <div key="closing" className="mt-2">
+            <p className="text-[11.5px] leading-4">{note}</p>
+            <div className="mt-3">
+              <A5Signers t={t} list={signers} hint={t("ui.draw.print_sign", "(Ký, ghi rõ họ tên)")} testid="draw-record-signers" />
+            </div>
+          </div>
+        ),
+      };
+    })(),
+  ];
+  const head = {
+    tournament,
+    logos,
+    no: c.draw.code ? t("ui.draw.a5_no", { code: c.draw.code, defaultValue: "{{code}}/BB-BT" }) : null,
+    date: c.draw.at,
+    title: t("ui.draw.rec_title", "Biên bản bốc thăm"),
+    sub: kindLine,
+  };
+  const h0 = a5HeaderH(head);
+  const h1 = a5HeaderH({ ...head, cont: true });
+  const pages = flow(items, (i) => a5Body(i ? h1 : h0));
+  return pages.map((nodes, i) => ({
+    key: `${c.id}-a5-${i}`,
+    node: (last) => (
+      <A5Page key={`${c.id}-a5-${i}`} style={{ breakAfter: last ? "auto" : "page", pageBreakAfter: last ? "auto" : "always" }}>
+        <A5Header t={t} {...head} cont={i > 0} logoTestid="draw-print-logo" />
+        <div className="flex min-h-0 flex-col">{nodes}</div>
+        <A5Footer
+          t={t}
+          opts={{ qr: true }}
+          qrText={qrText}
+          codeText={t("ui.draw.print_verify", { code: verifyCode(c, "BT"), defaultValue: "Mã xác thực {{code}}" })}
+          from={t("ui.draw.print_from", "In từ DigiSports · quét mã để đối chiếu")}
+          page={i + 1}
+          pages={pages.length}
+        />
+      </A5Page>
+    ),
+  }));
 }
 
 export default function PrintSheets({ t, job, onDone }) {
@@ -306,6 +430,23 @@ export default function PrintSheets({ t, job, onDone }) {
     return () => window.removeEventListener("afterprint", done);
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!job) return null;
+  // Biên bản bốc thăm khổ A5: trang đúng khổ A5 dọc, không thu nhỏ
+  if (job.mode === "record" && job.paper === "A5") {
+    return createPortal(
+      <div className="ds-print-root" data-testid="draw-print" data-paper="A5">
+        <style>{`@media print { @page { size: A5 portrait; margin: 0; } body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }`}</style>
+        {job.contents.map((c, ci) => {
+          const pages = recordPagesA5({ t, c, tournament: job.tournament, logos: job.logos || [] });
+          return (
+            <div key={c.id} data-testid="draw-record">
+              {pages.map((p, i) => p.node(ci === job.contents.length - 1 && i === pages.length - 1))}
+            </div>
+          );
+        })}
+      </div>,
+      document.body
+    );
+  }
   return createPortal(
     <div className="ds-print-root" data-testid="draw-print">
       <style>{`@media print { @page { size: A4 portrait; margin: 0; } @page ds-landscape { size: A4 landscape; margin: 0; } .ds-print-landscape { page: ds-landscape; } body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }`}</style>

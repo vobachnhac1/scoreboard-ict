@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useSelector, useDispatch } from "react-redux";
 import { formatMatchName } from "../../utils/nameFormatter";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import NoMatchScreen from "../../components/scoreboard/NoMatchScreen";
 import axios from "axios";
 import ConfirmModal from "../../components/ConfirmModal";
 import useConfirmModal from "../../hooks/useConfirmModal";
@@ -31,16 +32,22 @@ import { socketClient } from "../../config/routes";
 
 // Import Match Config Modal
 import MatchConfigModal from "./MatchConfigModal";
-import HistoryModal from "./HistoryModal";
+import HistoryModal, { UNDOABLE_TYPES, findUndoTarget, findRedoTarget } from "./HistoryModal";
 import WinnerSelectionModal from "./WinnerSelectionModal";
 import WinnerAnnouncementModal from "./WinnerAnnouncementModal";
 import MatchListModal from "../../components/MatchListModal";
+import NextMatchSummary, { formatClock } from "./components/NextMatchSummary"; // Figma A6
+import { useCourtLabel, useDkRounds, roundInfoOf } from "../../utils/matchRound"; // Figma 11:2 – vòng đấu
 
 // Giao diện bảng điểm dùng chung
 import {
   ScoreboardFrame,
   ScoreboardHeader,
   HeaderChip,
+  courtShort,
+  formatDivisionPart,
+  joinStrap,
+  JudgeAlert,
   TimerDisplay,
   ControlButton,
   JudgeStatusBar,
@@ -366,6 +373,13 @@ const BangDiemDoiKhang = () => {
 
   // State cho modal
   const [showHistoryModal, setShowHistoryModal] = useState(false);
+  // Figma B1b: thông báo sau Hoàn tác / Làm lại; chống bấm trùng (Ctrl Z giữ phím/bấm nhanh trước khi render)
+  const [historyNotice, setHistoryNotice] = useState(null);
+  const undoGuardRef = useRef(null);
+  const undoSeqRef = useRef(0);
+  // Figma B1: gom các GĐ đã bấm trong cửa sổ tính điểm để ghi vào dòng điểm hợp lệ
+  const pendingRefsRef = useRef({ red: [], blue: [] });
+  const prevMedicalRef = useRef({ active: false, team: null });
   const [showConfigModal, setShowConfigModal] = useState(false);
   const [showWinnerModal, setShowWinnerModal] = useState(false); // 'KẾT THÚC' -> HIỂN THỊ MODAL CHỌN ĐỎ/XANH
   const [selectedWinner, setSelectedWinner] = useState(null); //
@@ -375,9 +389,15 @@ const BangDiemDoiKhang = () => {
     useState(false); // HIỂN THỊ HIỆU ỨNG CHIẾN THẮNG
   const [showMatchListModal, setShowMatchListModal] = useState(false); // HIỂN THỊ DANH SÁCH TRẬN ĐẤU
   const [matchesList, setMatchesList] = useState([]); // DANH SÁCH TRẬN ĐẤU
+  // Figma A6 (BUG-21): thời điểm đã lưu kết quả trận hiện tại (null = chưa lưu trong phiên này)
+  const [resultSavedAt, setResultSavedAt] = useState(null);
+  // Figma B5: số trận của nội dung – trận cuối thì nút "Trận sau" đổi thành "Về danh sách trận"
+  const [totalMatches, setTotalMatches] = useState(null);
 
   // Secondary display popup state (F2 hotkey)
   const [showSecondaryDisplay, setShowSecondaryDisplay] = useState(false);
+  // Figma A7g/A7j: ⇧F2 xoay màn hình phụ Trực tiếp → Lịch sử trận → Sơ đồ nhánh → Trực tiếp
+  const [secondaryView, setSecondaryView] = useState("live");
 
   // State vô hiệu hóa button
   const [disableRedButtons, setDisableRedButtons] = useState(false);
@@ -525,6 +545,50 @@ const BangDiemDoiKhang = () => {
     config_system: matchData.config_system || {},
   });
 
+  // Figma 11:2 / 19:409: vòng đấu của trận (từ sheet nội dung – cây win.N hoặc cột vòng) + tên sân của máy.
+  // Không có dữ liệu vòng (trận nhập tay / dữ liệu cũ) thì không hiện gì thêm.
+  const courtLabel = useCourtLabel();
+  const dkRounds = useDkRounds(matchInfo.competition_dk_id, matchInfo.match_no);
+  const roundInfo = useMemo(
+    () => roundInfoOf(dkRounds.roundMap, matchInfo.match_no, dkRounds.dkBronze),
+    [dkRounds.roundMap, dkRounds.dkBronze, matchInfo.match_no],
+  );
+  // Danh sách F6: gắn vòng vào từng trận
+  const roundOfMatch = useCallback(
+    (no) => roundInfoOf(dkRounds.roundMap, no, dkRounds.dkBronze),
+    [dkRounds.roundMap, dkRounds.dkBronze],
+  );
+  // DK_INFO.stage (mới, tuỳ chọn): vòng đấu cho app giám định – nhãn huy chương nếu có, không thì tên vòng; chưa biết = null.
+  // Không đụng trường `round` (= "Hiệp N").
+  const dkStage = roundInfo?.medal || roundInfo?.name || null;
+  const dkStageRef = useRef(dkStage);
+  dkStageRef.current = dkStage;
+  // Vòng đọc từ sheet về sau khi đã gửi DK_INFO lúc mở trận → gửi lại để điện thoại có `stage`
+  useEffect(() => {
+    if (!dkStage || !matchData?.match_id) return;
+    emitSocketEvent("DK_INFO", {
+      discipline: "DOIKHANG",
+      match_id: matchData.match_id,
+      match_no: "Trận " + matchData.match_no,
+      ten_giai_dau: matchData.ten_giai_dau,
+      ten_mon_thi: matchData.ten_mon_thi,
+      match_name: matchData.match_name,
+      red: matchInfo?.red ?? { name: "", unit: "" },
+      blue: matchInfo?.blue ?? { name: "", unit: "" },
+      round:
+        currentRound > (matchInfo.so_hiep || 3)
+          ? `Hiệp phụ ${currentRound - (matchInfo.so_hiep || 3)}`
+          : `Hiệp ${currentRound}`,
+      stage: dkStage,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dkStage]);
+  // Màn hình phụ nhận thêm vòng đấu + tên sân (round_info, court_label) để ghi ở đầu trang
+  const displayMatchInfo = useMemo(
+    () => ({ ...matchInfo, round_info: roundInfo, court_label: courtLabel }),
+    [matchInfo, roundInfo, courtLabel],
+  );
+
   // Sync config_system when location state changes
   useEffect(() => {
     if (location.state?.matchData?.config_system) {
@@ -598,6 +662,21 @@ const BangDiemDoiKhang = () => {
   useEffect(() => {
     globalSoundEnabled = isSoundEnabled;
   }, [isSoundEnabled]);
+
+  // Figma B1: "Điểm do giám định bấm ghi rõ các GĐ đã bấm" – server không gửi danh sách GĐ trong SCORE_RESULT,
+  // nên lấy các tín hiệu SCORE_RED/BLUE của bên đó trong cửa sổ tính điểm vừa qua.
+  const takePendingRefs = (team) => {
+    const windowMs = (Number(matchInfo.thoi_gian_tinh_diem) || 1000) + 2000;
+    const now = Date.now();
+    const seats = pendingRefsRef.current[team]
+      .filter((r) => now - r.at <= windowMs)
+      .map((r) => Number(r.referrer))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    pendingRefsRef.current[team] = [];
+    return Array.from(new Set(seats)).sort((a, b) => a - b);
+  };
+  const refsSuffix = (seats) => (seats.length ? ` · ${seats.map((n) => `GĐ${n}`).join(", ")}` : "");
+
   // thực listen
   useSocketEvent(MSG_TP_CLIENT.SCORE_RED, (response) => {
     if (!isRunning || isBreakTime) {
@@ -622,6 +701,8 @@ const BangDiemDoiKhang = () => {
           response.data.score,
           `[REF] Điểm đỏ +${response.data.score} (Giám định: ${response.data.referrer})`,
         );
+        // Figma B1: nhớ GĐ đã bấm để ghi vào dòng điểm hợp lệ (SCORE_RESULT)
+        pendingRefsRef.current.red.push({ referrer: response.data.referrer, at: Date.now() });
       }
     }
     // Trigger hiệu ứng nháy cho RF tương ứng
@@ -670,6 +751,8 @@ const BangDiemDoiKhang = () => {
           response.data.score,
           `[REF] Điểm xanh +${response.data.score} (Giám định: ${response.data.referrer})`,
         );
+        // Figma B1: nhớ GĐ đã bấm để ghi vào dòng điểm hợp lệ (SCORE_RESULT)
+        pendingRefsRef.current.blue.push({ referrer: response.data.referrer, at: Date.now() });
       }
     }
     // Trigger hiệu ứng nháy cho RF tương ứng
@@ -723,11 +806,13 @@ const BangDiemDoiKhang = () => {
       // Phát âm thanh điểm số
       playScoreSound("red", response.data.point);
 
+      const redRefs = takePendingRefs("red");
       addActionToHistory(
         "score",
         "red",
         response.data.point,
-        `[SYS] Điểm đỏ +${response.data.point}) hợp lệ`,
+        `[SYS] Điểm đỏ +${response.data.point}) hợp lệ${refsSuffix(redRefs)}`,
+        { referrers: redRefs },
       );
 
       // Kiểm tra điểm tuyệt đối sau khi cập nhật điểm
@@ -739,11 +824,13 @@ const BangDiemDoiKhang = () => {
       // Phát âm thanh điểm số
       playScoreSound("blue", response.data.point);
 
+      const blueRefs = takePendingRefs("blue");
       addActionToHistory(
         "score",
         "blue",
         response.data.point,
-        `[SYS] Điểm xanh +${response.data.point}) hợp lệ`,
+        `[SYS] Điểm xanh +${response.data.point}) hợp lệ${refsSuffix(blueRefs)}`,
+        { referrers: blueRefs },
       );
 
       // Kiểm tra điểm tuyệt đối sau khi cập nhật điểm
@@ -1151,6 +1238,7 @@ const BangDiemDoiKhang = () => {
         currentRound > (matchInfo.so_hiep || 3)
           ? `Hiệp phụ ${currentRound - (matchInfo.so_hiep || 3)}`
           : `Hiệp ${currentRound}`,
+      stage: dkStageRef.current,
     });
 
     // Load current room with try/catch for safety
@@ -1184,9 +1272,14 @@ const BangDiemDoiKhang = () => {
     const handleKeyPress = async (event) => {
       if (event.key === "F2") {
         event.preventDefault();
+        // Figma A7g/A7j: ⇧F2 chỉ đổi màn của cửa sổ phụ, không mở/đóng cửa sổ
+        if (event.shiftKey) {
+          setSecondaryView((v) => (v === "live" ? "history" : v === "history" ? "bracket" : "live"));
+          return;
+        }
 
         const openPayload = () => ({
-          matchInfo: matchInfo,
+          matchInfo: displayMatchInfo,
           redScore: redScore,
           blueScore: blueScore,
           timeLeft: timeLeft,
@@ -1236,7 +1329,7 @@ const BangDiemDoiKhang = () => {
     return () => window.removeEventListener("keydown", handleKeyPress);
   }, [
     showSecondaryDisplay,
-    matchInfo,
+    displayMatchInfo,
     redScore,
     blueScore,
     timeLeft,
@@ -1265,7 +1358,7 @@ const BangDiemDoiKhang = () => {
       window.electron.updateSecondaryDisplay
     ) {
       const dataToUpdate = {
-        matchInfo: matchInfo,
+        matchInfo: displayMatchInfo,
         redScore: redScore,
         blueScore: blueScore,
         timeLeft: timeLeft,
@@ -1290,6 +1383,12 @@ const BangDiemDoiKhang = () => {
         medicalBlue: medicalBlue,
         buttonPermissions: buttonPermissions,
         announcedWinner: announcedWinner,
+        // Figma A7g/A7j: màn đang hiện + dữ liệu Lịch sử trận (bỏ tín hiệu GĐ lẻ để gói nhỏ)
+        secondaryView: secondaryView,
+        actionHistory: secondaryView === "history"
+          ? actionHistory.filter((a) => a.actionType !== "score-ref" && a.actionType !== "score-miss")
+          : [],
+        roundHistory: secondaryView === "history" ? roundHistory : [],
         screenType: "doikhang",
       };
       console.log("🔄 [DoiKhang] Updating secondary display:", dataToUpdate);
@@ -1297,7 +1396,7 @@ const BangDiemDoiKhang = () => {
     }
   }, [
     showSecondaryDisplay,
-    matchInfo,
+    displayMatchInfo,
     redScore,
     blueScore,
     timeLeft,
@@ -1322,6 +1421,9 @@ const BangDiemDoiKhang = () => {
     medicalBlue,
     buttonPermissions,
     announcedWinner,
+    secondaryView,
+    actionHistory,
+    roundHistory,
   ]);
 
   // Ref để lưu các handlers (tránh stale closure)
@@ -1332,6 +1434,7 @@ const BangDiemDoiKhang = () => {
     handlersRef.current = {
       toggleTimer,
       undoLastAction,
+      redoLastAction, // Figma B1b: Ctrl Y
       handleScoreChange,
       handleRemind,
       handleWarn,
@@ -1362,9 +1465,21 @@ const BangDiemDoiKhang = () => {
       clearInterval(timerRef.current);
       setIsRunning(false);
       console.log("⏸️ Timer tạm dừng do mở modal hoặc đã chọn winner");
+      // Figma B1: nhật ký có cả thao tác đồng hồ (kể cả tự tạm dừng khi mở hộp thoại)
+      addActionToHistory("timer", null, 0, `Tạm dừng đồng hồ (tự động) · ${formatTime(timeLeft).main}`);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showConnectionModal, showConfigModal, showHistoryModal, showWinnerModal, announcedWinner]); // F1 (kết nối giám định) cũng dừng đồng hồ
+
+  // Figma B1: ghi "Kết thúc thời gian y tế" (bấm dừng hoặc hết giờ) – loại "timer" để không bị đếm thành lần y tế
+  useEffect(() => {
+    const prev = prevMedicalRef.current;
+    if (prev.active && !isMedicalTime) {
+      addActionToHistory("timer", prev.team, 0, `Kết thúc thời gian y tế · ${formatTime(timeLeft).main}`);
+    }
+    prevMedicalRef.current = { active: isMedicalTime, team: medicalTeam || prev.team };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMedicalTime, medicalTeam]);
 
   // State cho chế độ bàn phím — đọc từ configSystem đã lưu
   const [keyboardMode, setKeyboardMode] = useState(
@@ -1536,7 +1651,11 @@ const BangDiemDoiKhang = () => {
             match.match_status || match.status || "PENDING", // PENDING, ONGOING, FINISHED
           match_name: match.match_name || "",
           team_name: match.team_name || "",
-          winner: match.winner || null, // "RED" | "BLUE" | null
+          // DB lưu 'red'/'blue' (B6 huỷ kết quả ghi 'none') → chuẩn hoá thành "RED" | "BLUE" | null
+          winner: ["red", "blue"].includes(String(match.winner || "").toLowerCase()) ? String(match.winner).toUpperCase() : null,
+          // Figma A4: điểm cuối để ghi "Đỏ thắng 7–5"
+          final_red_score: match.final_red_score ?? null,
+          final_blue_score: match.final_blue_score ?? null,
         }));
         setMatchesList(matches);
       }
@@ -1551,6 +1670,29 @@ const BangDiemDoiKhang = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showMatchListModal]);
 
+  // Figma A6: đổi trận thì quên mốc "Đã lưu lúc …" của trận cũ
+  useEffect(() => {
+    setResultSavedAt(null);
+  }, [matchInfo.match_id]);
+
+  // Figma B5: biết số trận để ở trận cuối nút "Trận sau" ghi "Về danh sách trận"
+  useEffect(() => {
+    const dkId = matchInfo.competition_dk_id || extractCompetitionIdFromUrl(returnUrl);
+    if (!dkId) return undefined;
+    let alive = true;
+    axios
+      .get(`http://localhost:6789/api/competition-dk/${dkId}`)
+      .then((res) => {
+        const rows = res?.data?.data?.data;
+        if (alive && Array.isArray(rows)) setTotalMatches(Math.max(0, rows.length - 1)); // row 0 là header
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [matchInfo.competition_dk_id, returnUrl]);
+
   // Handler khi chọn trận từ modal
   const handleSelectMatch = (match) => {
     console.log("Đã chọn trận:", match);
@@ -1560,6 +1702,11 @@ const BangDiemDoiKhang = () => {
   const handleStartMatch = async (match) => {
     try {
       console.log("Bắt đầu trận:", match);
+      // Figma A4 → B5: bắt đầu trận khác khi trận hiện tại đang đấu (chưa lưu) thì hỏi lại
+      if (matchInfo.match_status === "IN" && String(match.id) !== String(matchInfo.match_id)) {
+        const leave = await confirmLeaveUnsaved(match.match_no);
+        if (!leave) return;
+      }
 
       // Cập nhật trạng thái trong modal ngay lập tức
       setMatchesList((prevMatches) =>
@@ -1678,14 +1825,8 @@ const BangDiemDoiKhang = () => {
       }
     } catch (error) {
       console.error("Lỗi khi lấy danh sách logos:", error);
-      // Fallback về logos mặc định nếu API lỗi
-      setLsLogo([
-        {
-          id: 1,
-          url: "https://vovinambinhtan.com/upload/hinhanh/logovovi-1486.png",
-          position: 0,
-        },
-      ]);
+      // API lỗi: để trống, header tự dùng logo DigiSports mặc định
+      setLsLogo([]);
     }
   };
 
@@ -1862,6 +2003,7 @@ const BangDiemDoiKhang = () => {
         currentRound > (matchInfo.so_hiep || 3)
           ? `Hiệp phụ ${currentRound - (matchInfo.so_hiep || 3)}`
           : `Hiệp ${currentRound}`,
+      stage: dkStageRef.current,
     });
   };
 
@@ -1887,15 +2029,26 @@ const BangDiemDoiKhang = () => {
           t("scoreboard.doikhang.continue_match_body", "Kết quả đã lưu sẽ bị huỷ, trận quay lại trạng thái đang đấu từ thời điểm dừng. Điểm và nhật ký được giữ nguyên."),
           {
             title: t("scoreboard.doikhang.continue_match_title", { no: matchInfo?.match_no ?? "", defaultValue: "Huỷ kết quả trận {{no}} và thi đấu tiếp?" }),
-            note: announcedWinner?.name
-              ? t("scoreboard.doikhang.continue_match_note", { name: announcedWinner.name, defaultValue: "Kết quả hiện tại: {{name}} thắng" })
+            // Figma B6: ô tóm tắt "Đỏ thắng 7 – 5 · Thắng điểm · lưu lúc 10:52:14"; nút an toàn là nút chính (Esc),
+            // nút huỷ kết quả chỉ viền đỏ, không nhận phím
+            detail: announcedWinner?.team
+              ? [
+                  `${announcedWinner.team === "red" ? t("ui.matchlist.red_won", "Đỏ thắng") : t("ui.matchlist.blue_won", "Xanh thắng")} ${redScore} – ${blueScore}`,
+                  announcedWinner.reason ? t(`scoreboard.doikhang.${announcedWinner.reason}`) : null,
+                  resultSavedAt ? t("ui.doikhang.saved_at_lower", { time: formatClock(resultSavedAt), defaultValue: "lưu lúc {{time}}" }) : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
               : undefined,
+            safePrimary: true,
+            cancelKey: "Esc",
             confirmText: t("scoreboard.doikhang.continue_match_ok", "Huỷ kết quả, thi đấu tiếp"),
             cancelText: t("scoreboard.doikhang.continue_match_keep", "Giữ kết quả"),
           },
         );
         if (confirmed === false) return;
         setAnnouncedWinner(null);
+        setResultSavedAt(null); // Figma B6: kết quả đã huỷ
         // cập nhật lại thông trạng thái
         const currentStatus = matchInfo.match_status;
         if (currentStatus === "FIN") {
@@ -1995,6 +2148,8 @@ const BangDiemDoiKhang = () => {
         if (isRunning) {
           clearInterval(timerRef.current);
           setIsRunning(false);
+          // Figma B1: ghi thao tác đồng hồ để tra lại khi có khiếu nại (không hoàn tác)
+          addActionToHistory("timer", null, 0, `Tạm dừng đồng hồ · ${formatTime(timeLeft).main}`);
         } else {
           // Bắt đầu hiệp - Chỉ phát chuông khi mới bắt đầu hiệp đấu
           const rMaxTime =
@@ -2004,6 +2159,13 @@ const BangDiemDoiKhang = () => {
           if (timeLeft === rMaxTime) {
             playBell();
           }
+          // Figma B1: ghi thao tác đồng hồ (bắt đầu hiệp / tiếp tục)
+          addActionToHistory(
+            "timer",
+            null,
+            0,
+            `${timeLeft === rMaxTime ? "Bắt đầu hiệp" : "Tiếp tục đồng hồ"} · ${formatTime(timeLeft).main}`,
+          );
 
           setIsRunning(true);
           timerRef.current = setInterval(() => {
@@ -2038,8 +2200,16 @@ const BangDiemDoiKhang = () => {
   };
 
   // Hàm tracking action
-  const addActionToHistory = (actionType, team, value, description) => {
+  // extra (tuỳ chọn): applied = phần thay đổi thực sự (sau giới hạn -99 / 0), scoreTeam = bên được đổi điểm
+  // (Biên cộng điểm đối thủ), referrers = các GĐ đã bấm. redScore/blueScore giữ nguyên nghĩa "tỉ số lúc ghi".
+  const addActionToHistory = (actionType, team, value, description, extra = {}) => {
+    // Figma B1: cột "Tỉ số sau"
+    const scoreDelta = actionType === "score" ? Number(extra.applied ?? value) || 0 : 0;
+    const scoreSide = extra.scoreTeam || team;
     const action = {
+      ...extra,
+      redScoreAfter: redScore + (scoreSide === "red" ? scoreDelta : 0),
+      blueScoreAfter: blueScore + (scoreSide === "blue" ? scoreDelta : 0),
       id: Date.now(),
       timestamp: new Date().toISOString(),
       time: formatTime(timeLeft).main + formatTime(timeLeft).decimal,
@@ -2057,57 +2227,73 @@ const BangDiemDoiKhang = () => {
       kickRed,
       kickBlue,
     };
-    setActionHistory((prev) => [action, ...prev]);
+    setActionHistory((prev) => {
+      // Figma B1b: có thao tác điểm/lỗi mới thì các thao tác đã gỡ không "Làm lại" được nữa
+      if (!UNDOABLE_TYPES.includes(actionType)) return [action, ...prev];
+      return [action, ...prev.map((a) => (a.undone && a.redoable ? { ...a, redoable: false } : a))];
+    });
   };
 
-  // Hàm undo action cuối
-  const undoLastAction = () => {
-    // Bỏ qua các dòng chỉ ghi nhận tín hiệu giám định (score-ref: GĐ bấm, score-miss: bấm ngoài giờ)
-    // – chúng không làm đổi điểm nên Ctrl+Z phải hoàn tác thao tác thật gần nhất.
-    const undoIndex = actionHistory.findIndex(
-      (a) => a.actionType !== "score-ref" && a.actionType !== "score-miss",
-    );
-    if (undoIndex < 0) return;
-
-    const lastAction = actionHistory[undoIndex];
-
-    // Restore state từ action trước đó
-    if (lastAction.actionType === "score") {
-      if (lastAction.team === "red") {
+  // Figma B1b: gỡ (sign = -1) hoặc áp lại (sign = +1) đúng phần thay đổi đã ghi của một thao tác điểm/lỗi
+  const applyActionDelta = (a, sign) => {
+    const d = sign * (Number(a.applied ?? a.value) || 0);
+    if (!d) return;
+    const side = a.scoreTeam || a.team;
+    if (a.actionType === "score") {
+      if (side === "red") {
         setRedScore((prev) => {
-          const newScore = prev - lastAction.value;
+          const newScore = prev + d;
           redScoreRef.current = newScore;
           return newScore;
         });
-      } else {
+      } else if (side === "blue") {
         setBlueScore((prev) => {
-          const newScore = prev - lastAction.value;
+          const newScore = prev + d;
           blueScoreRef.current = newScore;
           return newScore;
         });
       }
-    } else if (lastAction.actionType === "remind") {
-      if (lastAction.team === "red") {
-        setRemindRed((prev) => Math.max(0, prev - lastAction.value));
-      } else {
-        setRemindBlue((prev) => Math.max(0, prev - lastAction.value));
-      }
-    } else if (lastAction.actionType === "warn") {
-      if (lastAction.team === "red") {
-        setWarnRed((prev) => Math.max(0, prev - lastAction.value));
-      } else {
-        setWarnBlue((prev) => Math.max(0, prev - lastAction.value));
-      }
-    } else if (lastAction.actionType === "kick") {
-      if (lastAction.team === "red") {
-        setKickRed((prev) => Math.max(0, prev - lastAction.value));
-      } else {
-        setKickBlue((prev) => Math.max(0, prev - lastAction.value));
-      }
+    } else if (a.actionType === "remind") {
+      (side === "red" ? setRemindRed : setRemindBlue)((prev) => Math.max(0, prev + d));
+    } else if (a.actionType === "warn") {
+      (side === "red" ? setWarnRed : setWarnBlue)((prev) => Math.max(0, prev + d));
+    } else if (a.actionType === "kick") {
+      (side === "red" ? setKickRed : setKickBlue)((prev) => Math.max(0, prev + d));
     }
+  };
 
-    // Xóa action khỏi history
-    setActionHistory((prev) => prev.filter((a) => a !== lastAction));
+  // Hàm undo action cuối
+  // Figma B1b: vào sau ra trước – chỉ gỡ thao tác điểm/lỗi (score/remind/warn/kick) mới nhất chưa gỡ.
+  // Đồng hồ, y tế, tín hiệu GĐ (score-ref/score-miss), thắng… chỉ ghi để tra. Dòng đã gỡ vẫn ở nhật ký (gạch ngang).
+  const undoLastAction = () => {
+    const target = findUndoTarget(actionHistory);
+    if (!target || target === undoGuardRef.current) return;
+    undoGuardRef.current = target;
+    applyActionDelta(target, -1);
+    undoSeqRef.current += 1;
+    const seq = undoSeqRef.current;
+    const undoneAt = new Date().toISOString();
+    setActionHistory((prev) =>
+      prev.map((a) => (a === target ? { ...a, undone: true, redoable: true, undoneAt, undoSeq: seq } : a)),
+    );
+    setHistoryNotice({ kind: "undo", action: target, at: Date.now() });
+  };
+
+  // Figma B1b: Làm lại (Ctrl Y) khôi phục thao tác vừa gỡ
+  const redoLastAction = () => {
+    const target = findRedoTarget(actionHistory);
+    if (!target || target === undoGuardRef.current) return;
+    undoGuardRef.current = target;
+    applyActionDelta(target, +1);
+    setActionHistory((prev) =>
+      prev.map((a) => {
+        if (a !== target) return a;
+        const { undone, redoable, undoneAt, undoSeq, ...rest } = a; // eslint-disable-line no-unused-vars
+        return rest;
+      }),
+    );
+    setHistoryNotice({ kind: "redo", action: target, at: Date.now() });
+    if (target.actionType === "score") setTimeout(() => checkAbsoluteScore(), 100);
   };
 
   // Hàm kiểm tra điểm tuyệt đối
@@ -2189,7 +2375,11 @@ const BangDiemDoiKhang = () => {
       });
     }
 
-    addActionToHistory("score", team, value, `[BTN] ${teamName} ${action}`);
+    // Figma B1b: ghi phần đổi thực sự (giới hạn -99) để Hoàn tác/Làm lại trả đúng điểm
+    const scoreBefore = team === "red" ? redScore : blueScore;
+    addActionToHistory("score", team, value, `[BTN] ${teamName} ${action}`, {
+      applied: Math.max(-99, scoreBefore + value) - scoreBefore,
+    });
 
     // Kiểm tra điểm tuyệt đối sau khi cập nhật điểm
     setTimeout(() => checkAbsoluteScore(), 100);
@@ -2216,6 +2406,8 @@ const BangDiemDoiKhang = () => {
       team,
       value,
       `[BTN] ${teamName} Nhắc nhở ${action}1`,
+      // Figma B1b: -1 khi đang 0 không đổi gì → Hoàn tác cũng không được cộng lại
+      { applied: Math.max(0, (team === "red" ? remindRed : remindBlue) + value) - (team === "red" ? remindRed : remindBlue) },
     );
   };
 
@@ -2240,6 +2432,8 @@ const BangDiemDoiKhang = () => {
       team,
       value,
       `[BTN] ${teamName} Cảnh cáo ${action}1`,
+      // Figma B1b: ghi phần đổi thực sự (không âm)
+      { applied: Math.max(0, (team === "red" ? warnRed : warnBlue) + value) - (team === "red" ? warnRed : warnBlue) },
     );
   };
 
@@ -2259,6 +2453,8 @@ const BangDiemDoiKhang = () => {
       team,
       value,
       `[BTN] ${teamName} Đòn chân ${action}1`,
+      // Figma B1b: ghi phần đổi thực sự (không âm)
+      { applied: Math.max(0, (team === "red" ? kickRed : kickBlue) + value) - (team === "red" ? kickRed : kickBlue) },
     );
   };
 
@@ -2278,9 +2474,13 @@ const BangDiemDoiKhang = () => {
     const diemBienCong = parseInt(matchInfo.config_system?.diem_bien_cong || 1);
 
     let historyMessage = "";
+    // Figma B1b: trước đây ghi value 0 nên Hoàn tác Biên không trả điểm – ghi rõ bên bị đổi + phần đổi
+    let bienExtra = {};
 
     // TH1: Ưu tiên điểm trừ nếu cả 2 cùng bật
     if (apDungDiemBienTru) {
+      const before = team === "red" ? redScore : blueScore;
+      bienExtra = { scoreTeam: team, applied: Math.max(-99, before - diemBienTru) - before };
       // Trừ điểm VĐV ra biên
       if (team === "red") {
         setRedScore((prev) => {
@@ -2299,6 +2499,7 @@ const BangDiemDoiKhang = () => {
     }
     // TH2: Chỉ cộng điểm cho đối thủ (khi trừ điểm tắt)
     else if (apDungDiemBienCong) {
+      bienExtra = { scoreTeam: opponentTeam, applied: diemBienCong };
       // Cộng điểm cho đối thủ
       if (opponentTeam === "red") {
         setRedScore((prev) => {
@@ -2320,7 +2521,7 @@ const BangDiemDoiKhang = () => {
       historyMessage = `[BTN] ${teamName} Biên: Không áp dụng điểm`;
     }
 
-    addActionToHistory("score", team, 0, historyMessage);
+    addActionToHistory("score", team, 0, historyMessage, bienExtra);
 
     // Kiểm tra điểm tuyệt đối sau khi cập nhật điểm
     setTimeout(() => checkAbsoluteScore(), 100);
@@ -2442,7 +2643,7 @@ const BangDiemDoiKhang = () => {
         winner: winner, // 'red', 'blue', null (hòa)
         total_rounds: currentRound,
         final_time: formatTime(timeLeft).main + formatTime(timeLeft).decimal,
-        action_history: actionHistory, // Lưu toàn bộ lịch sử thao tác
+        action_history: actionHistory.filter((a) => !a.undone), // Lưu lịch sử thao tác (Figma B1b: bỏ dòng đã hoàn tác như trước)
         round_history: roundHistory, // Lưu lịch sử từng hiệp
         finished_at: new Date().toISOString(),
         // Thông tin bổ sung
@@ -2642,7 +2843,73 @@ const BangDiemDoiKhang = () => {
     setShowWinnerAnnouncementModal(false);
   };
 
-  const btnConfirmWinner = (reason) => {
+  // Figma A6 (BUG-21): lưu kết quả trận (winner + FIN, bản ghi lịch sử cuối, đẩy VĐV thắng vào trận win.N).
+  // Trước đây chỉ chạy khi bấm "Trận sau"; nay gọi ngay khi "Xác nhận & Kết thúc", và "Trận sau" gọi lại nếu chưa lưu được.
+  const saveFinishedMatch = async (winner) => {
+    const currentStatus = matchInfo.match_status;
+    console.log(`🔄 Lưu kết quả trận đấu (status: ${currentStatus} -> FIN)`);
+
+    // Lưu winner và cập nhật status = FIN
+    await axios.put(
+      `http://localhost:6789/api/competition-match/${matchInfo.match_id}/winner`,
+      {
+        winner: winner,
+      },
+    );
+
+    // Lưu history cuối cùng
+    await axios.post(
+      `http://localhost:6789/api/competition-match/${matchInfo.match_id}/history`,
+      {
+        match_id: matchInfo.match_id,
+        red_score: redScore,
+        blue_score: blueScore,
+        red_remind: remindRed,
+        blue_remind: remindBlue,
+        red_warn: warnRed,
+        blue_warn: warnBlue,
+        red_mins: 0,
+        blue_mins: 0,
+        red_incr: 0,
+        blue_incr: 0,
+        round: currentRound,
+        round_type:
+          currentRound > (matchInfo.so_hiep || 3) ? "EXTRA" : "NORMAL",
+        confirm_attack: 0,
+        status: "FIN",
+        action_type: "finish",
+        action_by: winner,
+        notes: "Kết thúc trận đấu",
+        logs: actionHistory.filter((a) => !a.undone), // Figma B1b: thao tác đã hoàn tác không lưu (như trước)
+        roundHistory: roundHistory,
+      },
+    );
+    console.log(" Đã lưu kết quả trận đấu vào database");
+
+    // Tự động cập nhật VĐV thắng vào các trận tiếp theo
+    const winnerName =
+      winner === "red" ? matchInfo.red?.name : matchInfo.blue?.name;
+    const winnerUnit =
+      winner === "red" ? matchInfo.red?.unit : matchInfo.blue?.unit;
+    const updateCount = await updateWinnerToNextMatches(
+      matchInfo.match_no,
+      winner,
+      winnerName,
+      winnerUnit,
+    );
+    if (updateCount > 0) {
+      console.log(
+        ` Đã tự động cập nhật ${updateCount} trận tiếp theo với VĐV thắng: ${winnerName}`,
+      );
+    }
+
+    const savedAt = new Date();
+    setMatchInfo((prev) => ({ ...prev, match_status: "FIN", winner }));
+    setResultSavedAt(savedAt);
+    return savedAt;
+  };
+
+  const btnConfirmWinner = async (reason) => {
     console.log("🏆 Xác nhận VĐV thắng với lý do:", reason);
     if (announcedWinner) {
       setAnnouncedWinner({
@@ -2651,6 +2918,15 @@ const BangDiemDoiKhang = () => {
       });
     }
     setShowWinnerAnnouncementModal(false);
+    // Figma A6 (BUG-21): lưu ngay khi Xác nhận & Kết thúc. Lỗi mạng thì để "Trận sau" lưu lại ("Lưu và mở trận …")
+    if (announcedWinner?.team && matchInfo.match_id) {
+      try {
+        await saveFinishedMatch(announcedWinner.team);
+      } catch (error) {
+        console.error(" Lỗi khi lưu kết quả trận:", error);
+        showError(t("ui.doikhang.save_result_later", "Chưa lưu được kết quả trận. Bấm Trận sau để lưu lại."));
+      }
+    }
   };
 
   // Hàm tự động cập nhật VĐV thắng vào các trận tiếp theo
@@ -2771,6 +3047,30 @@ const BangDiemDoiKhang = () => {
     }
   };
 
+  // Figma B5: rời trận đang đấu (chưa lưu) sang trận khác – nói rõ dữ liệu nào mất; "Ở lại" là nút chính (Esc/Enter),
+  // nút bỏ trận chỉ viền đỏ, không nhận phím – phải bấm chuột. Dùng cho ◀ Trận trước và "Bắt đầu" trận khác ở F6 (A4).
+  const confirmLeaveUnsaved = (targetNo) => {
+    const curNo = matchInfo.match_no;
+    const totalMain = matchInfo.so_hiep || 3;
+    return showDanger(
+      t("ui.doikhang.b5_body", {
+        no: curNo,
+        prev: targetNo,
+        defaultValue: "Điểm, lỗi và nhật ký của trận {{no}} chưa được lưu và sẽ mất. Trận {{prev}} sẽ mở với kết quả đã lưu.",
+      }),
+      {
+        title: t("ui.doikhang.b5_title", { no: curNo, defaultValue: "Rời trận {{no}} khi chưa kết thúc?" }),
+        detail: `${t("scoreboard.doikhang.match_no", "Trận")} ${curNo} · ${
+          currentRound > totalMain ? `Hiệp phụ ${currentRound - totalMain}` : `Hiệp ${currentRound}/${totalMain}`
+        } · Đỏ ${redScore} – ${blueScore} Xanh · còn ${formatTime(timeLeft).main}`,
+        safePrimary: true,
+        cancelText: t("ui.doikhang.stay_match", { no: curNo, defaultValue: "Ở lại trận {{no}}" }),
+        cancelKey: "Esc",
+        confirmText: t("ui.doikhang.b5_leave", { no: curNo, prev: targetNo, defaultValue: "Bỏ trận {{no}}, mở trận {{prev}}" }),
+      },
+    );
+  };
+
   // ---------- Thao tác nút "T.TRƯỚC"  ----------- //
   // Hàm quay lại trận trước
   const btnPreviousMatch = async () => {
@@ -2780,11 +3080,8 @@ const BangDiemDoiKhang = () => {
       // IN: đăng trong trận thì hỏi bỏ qua
 
       if (["IN"].includes(currentStatus)) {
-        // showWarning chỉ là thông báo nổi (tự trả về true) → dùng hộp xác nhận thật
-        const confirmed = await showConfirm(
-          t("scoreboard.doikhang.match_in_progress_warning") + "\n\n" + t("scoreboard.doikhang.data_will_not_be_saved"),
-          { title: t("scoreboard.doikhang.warning_title"), confirmText: t("common.yes"), cancelText: t("common.cancel") },
-        );
+        // Figma B5: hộp "Rời trận … khi chưa kết thúc?"
+        const confirmed = await confirmLeaveUnsaved(Number(matchInfo.match_no) - 1);
         if (!confirmed) {
           return; // User hủy
         }
@@ -2937,92 +3234,90 @@ const BangDiemDoiKhang = () => {
       // 1. Kiểm tra trạng thái trận hiện tại
       const currentStatus = matchInfo.match_status || "WAI";
 
-      // Nếu trạng thái là FIN (đã kết thúc) -> Chuyển trận luôn, không cần lưu lại
-      if (currentStatus === "FIN" || currentStatus === "WAI") {
-        console.log(" Trận đã kết thúc, chuyển sang trận tiếp theo");
-      } else {
-        // Trạng thái WAI hoặc IN -> Cần lưu kết quả trước khi chuyển trận
-
-        // Hỏi xác nhận
-        // showWarning chỉ là thông báo nổi (tự trả về true, không hỏi) → dùng hộp xác nhận thật
-        const confirmed = await showConfirm(
-          t("scoreboard.doikhang.confirm_finish_match"),
-          { title: t("scoreboard.doikhang.confirm_end_match"), confirmText: t("scoreboard.doikhang.end_match"), cancelText: t("common.cancel") },
-        );
-        if (!confirmed) {
-          return; // User hủy
+      // Figma A6: đã có người thắng → hộp tóm tắt kết quả và trận kế tiếp (Enter mở trận sau, Esc ở lại).
+      // Bản cũ hỏi chung chung "kết thúc trận…?" rồi mới lưu; nay kết quả đã lưu từ "Xác nhận & Kết thúc" (BUG-21),
+      // chưa lưu được (lỗi mạng / tự kết thúc khi hết giờ) thì nút chính là "Lưu và mở trận N".
+      if (announcedWinner?.team) {
+        const winner = announcedWinner.team; // 'red' hoặc 'blue'
+        const saved = currentStatus === "FIN";
+        const curNo = matchInfo.match_no;
+        const dkIdA6 = matchInfo.competition_dk_id || extractCompetitionIdFromUrl(returnUrl);
+        let nextRowA6;
+        if (dkIdA6) {
+          try {
+            const res = await axios.get(`http://localhost:6789/api/competition-dk/${dkIdA6}`);
+            const rows = res?.data?.data?.data;
+            if (Array.isArray(rows)) nextRowA6 = rows[Number(curNo) + 1] || null; // +1 vì row 0 là header
+          } catch (e) {
+            console.warn("Không tải được trận kế tiếp cho hộp A6:", e?.message);
+          }
         }
-
-        // Kiểm tra đã chọn winner chưa
-        if (!announcedWinner) {
-          // Mở modal chọn winner
-          btnFinishMatch();
+        const isLast = nextRowA6 === null;
+        const nextNo = nextRowA6?.[0] ?? Number(curNo) + 1;
+        const reasonLabel = announcedWinner.reason ? t(`scoreboard.doikhang.${announcedWinner.reason}`) : "";
+        const okA6 = await showConfirm(
+          <NextMatchSummary
+            matchNo={curNo}
+            winner={winner}
+            reasonLabel={reasonLabel}
+            red={matchInfo.red}
+            blue={matchInfo.blue}
+            redScore={redScore}
+            blueScore={blueScore}
+            saved={saved}
+            savedAt={resultSavedAt}
+            next={
+              nextRowA6
+                ? { no: nextNo, red: nextRowA6[3], redUnit: nextRowA6[4], blue: nextRowA6[6], blueUnit: nextRowA6[7] }
+                : null
+            }
+          />,
+          {
+            title: isLast
+              ? t("ui.doikhang.a6_title_last", "Về danh sách trận?")
+              : t("ui.doikhang.a6_title", { no: nextNo, defaultValue: "Mở trận {{no}}?" }),
+            confirmText: isLast
+              ? saved
+                ? t("ui.doikhang.back_to_list", "Về danh sách trận")
+                : t("ui.doikhang.save_back_to_list", "Lưu và về danh sách trận")
+              : saved
+                ? t("ui.doikhang.open_match", { no: nextNo, defaultValue: "Mở trận {{no}}" })
+                : t("ui.doikhang.save_open_match", { no: nextNo, defaultValue: "Lưu và mở trận {{no}}" }),
+            cancelText: t("ui.doikhang.stay_match", { no: curNo, defaultValue: "Ở lại trận {{no}}" }),
+            cancelKey: "Esc",
+            confirmKey: "Enter",
+          },
+        );
+        if (!okA6) return;
+        if (!saved) {
+          try {
+            await saveFinishedMatch(winner);
+          } catch (error) {
+            console.error(" Lỗi khi lưu kết quả trận:", error);
+            await showError(
+              t("ui.doikhang.save_failed_stay", {
+                no: curNo,
+                defaultValue: "Chưa lưu được kết quả trận {{no}}. Kiểm tra kết nối rồi bấm Trận sau để thử lại.",
+              }),
+            );
+            return;
+          }
+        }
+        if (isLast) {
+          navigate(returnUrl);
           return;
         }
-
-        const winner = announcedWinner.team; // 'red' hoặc 'blue'
-
-        console.log(
-          `🔄 Lưu kết quả trận đấu (status: ${currentStatus} -> FIN)`,
-        );
-
-        // Lưu winner và cập nhật status = FIN
-        await axios.put(
-          `http://localhost:6789/api/competition-match/${matchInfo.match_id}/winner`,
-          {
-            winner: winner,
-          },
-        );
-
-        // Lưu history cuối cùng
-        await axios.post(
-          `http://localhost:6789/api/competition-match/${matchInfo.match_id}/history`,
-          {
-            match_id: matchInfo.match_id,
-            red_score: redScore,
-            blue_score: blueScore,
-            red_remind: remindRed,
-            blue_remind: remindBlue,
-            red_warn: warnRed,
-            blue_warn: warnBlue,
-            red_mins: 0,
-            blue_mins: 0,
-            red_incr: 0,
-            blue_incr: 0,
-            round: currentRound,
-            round_type:
-              currentRound > (matchInfo.so_hiep || 3) ? "EXTRA" : "NORMAL",
-            confirm_attack: 0,
-            status: "FIN",
-            action_type: "finish",
-            action_by: winner,
-            notes: "Kết thúc trận đấu",
-            logs: actionHistory,
-            roundHistory: roundHistory,
-          },
-        );
-        console.log(" Đã lưu kết quả trận đấu vào database");
-
-        // Tự động cập nhật VĐV thắng vào các trận tiếp theo
-        const winnerName =
-          winner === "red" ? matchInfo.red?.name : matchInfo.blue?.name;
-        const winnerUnit =
-          winner === "red" ? matchInfo.red?.unit : matchInfo.blue?.unit;
-        const currentMatchNo = matchInfo.match_no;
-
-        console.log("🔄 Bắt đầu cập nhật VĐV thắng vào các trận tiếp theo...");
-        const updateCount = await updateWinnerToNextMatches(
-          currentMatchNo,
-          winner,
-          winnerName,
-          winnerUnit,
-        );
-
-        if (updateCount > 0) {
-          console.log(
-            ` Đã tự động cập nhật ${updateCount} trận tiếp theo với VĐV thắng: ${winnerName}`,
-          );
+      } else if (currentStatus === "IN") {
+        // Figma A6: chưa có người thắng → mở hộp chọn người thắng trước (hoà: chọn Đỏ/Xanh; không hoà: công bố bên dẫn điểm)
+        if (redScore === blueScore) {
+          setIsFinishingMatch(true);
+          setShowWinnerModal(true);
+        } else {
+          handleWinner(redScore > blueScore ? "red" : "blue");
         }
+        return;
+      } else {
+        console.log(" Trận đã kết thúc / chưa bắt đầu, chuyển sang trận tiếp theo");
       }
 
       // 2. Lấy competition_dk_id từ returnUrl hoặc matchInfo
@@ -3212,6 +3507,9 @@ const BangDiemDoiKhang = () => {
     setMedicalTeam(null);
     setRoundHistory([]);
     setActionHistory([]);
+    // Figma B1: reset không ghi "Kết thúc y tế" vào nhật ký mới; xoá tín hiệu GĐ đang chờ
+    prevMedicalRef.current = { active: false, team: null };
+    pendingRefsRef.current = { red: [], blue: [] };
     setAnnouncedWinner(null);
     setReady(true);
     setIsFinishingMatch(false);
@@ -3367,19 +3665,31 @@ const BangDiemDoiKhang = () => {
       <ScoreboardHeader
         logos={lsLogo}
         title={matchInfo.ten_giai_dau}
-        subtitle={[matchInfo.ten_mon_thi, matchInfo.match_type, matchInfo.match_weight]
-          .filter(Boolean)
-          .join(" · ")}
+        subtitle={
+          // Figma 11:2: "Sân · môn · hạng cân · vòng" (vòng chuyển sang chip khi là trận tranh huy chương)
+          dkRounds.rows
+            ? joinStrap(
+                courtLabel,
+                matchInfo.ten_mon_thi,
+                roundInfo ? roundInfo.division : matchInfo.match_weight,
+                roundInfo && !roundInfo.medal ? roundInfo.name : null,
+              )
+            : joinStrap(matchInfo.ten_mon_thi, matchInfo.match_type, matchInfo.match_weight)
+        }
         titleColor={boardConfig.header_title_color_doikhang || "#FBBF24"}
         subtitleColor={boardConfig.header_desc_color_doikhang || undefined}
-        right={
-          <>
-            <HeaderChip>
-              {t("scoreboard.doikhang.match_no").toUpperCase()} {matchInfo.match_no || "---"}
-            </HeaderChip>
-            <HeaderChip accent>{getRoundChipLabel(t, currentRound, soHiep)}</HeaderChip>
-          </>
-        }
+        // Header đầy đủ: [Môn | Hình thức | Hạng cân | Vòng] dưới tên giải; góc phải HIỆP (thư ký cần) + ô SÂN, TRẬN
+        info={[
+          { key: "mon", value: matchInfo.ten_mon_thi },
+          { key: "hinhthuc", value: t("ui.secondary.format_dk", "Đối kháng") },
+          { key: "hang", value: formatDivisionPart(roundInfo ? roundInfo.division : matchInfo.match_weight) },
+          { key: "vong", value: roundInfo?.medal || roundInfo?.name, accent: !!roundInfo?.medal },
+        ]}
+        stats={[
+          { label: t("ui.secondary.court", "Sân"), value: courtShort(courtLabel) },
+          { label: t("ui.secondary.match", "Trận"), value: matchInfo.match_no || "---" },
+        ]}
+        right={<HeaderChip accent>{getRoundChipLabel(t, currentRound, soHiep)}</HeaderChip>}
       />
 
       {/* KHU VỰC ĐIỂM: ĐỎ | giữa | XANH */}
@@ -3408,6 +3718,11 @@ const BangDiemDoiKhang = () => {
             decimal={shownTime.decimal}
             statusText={getStatusText()}
             statusTone={isBreakTime ? "amber" : isRunning ? "green" : "slate"}
+          />
+          {/* Figma 19:409 + yêu cầu "lỗi phải rõ": một dòng cảnh báo giám định ngay dưới đồng hồ; đủ kết nối thì ẩn */}
+          <JudgeAlert
+            judges={judges}
+            hint={`${sysHint("TOGGLE_CONNECTION_MODAL")} ${t("ui.doikhang.connect_judges", "Kết nối giám định")}`}
           />
           <PenaltyPanel
             buttonPermissions={buttonPermissions}
@@ -3474,32 +3789,8 @@ const BangDiemDoiKhang = () => {
                     ),
                   }
               }
+              // Figma B1: hàng 1 diễn tiến trận, hàng 2 công cụ; mục ít dùng vào menu "Thêm"
               items={[
-                {
-                  key: "undo",
-                  label: t("scoreboard.doikhang.history_undo"),
-                  hint: hint("UNDO"),
-                  disabled: isBreakTime || actionHistory.length === 0,
-                  onClick: undoLastAction,
-                },
-                {
-                  key: "extra",
-                  show: !!buttonPermissions.hien_thi_button_hiep_phu,
-                  label: t("scoreboard.doikhang.control_extra_round"),
-                  onClick: btnExtraRound,
-                },
-                {
-                  key: "history",
-                  label: t("scoreboard.doikhang.control_history"),
-                  hint: sysHint("TOGGLE_HISTORY_MODAL"),
-                  onClick: () => setShowHistoryModal(true),
-                },
-                {
-                  key: "finish",
-                  show: !!buttonPermissions.hien_thi_button_ket_thuc,
-                  label: t("scoreboard.doikhang.control_finish"),
-                  onClick: () => btnFinishMatch(),
-                },
                 {
                   key: "prev",
                   show: !!buttonPermissions.hien_thi_button_tran_truoc,
@@ -3513,22 +3804,38 @@ const BangDiemDoiKhang = () => {
                 {
                   key: "next",
                   show: !!buttonPermissions.hien_thi_button_tran_tiep_theo,
-                  label: `${t("scoreboard.doikhang.control_next_match")} ▶`,
+                  // Figma B5: hết trận thì nút đổi thành "Về danh sách trận"
+                  label:
+                    totalMatches && Number(matchInfo?.match_no) >= totalMatches
+                      ? t("ui.doikhang.back_to_list", "Về danh sách trận")
+                      : `${t("scoreboard.doikhang.control_next_match")} ▶`,
                   hint: hint("NEXT_MATCH"),
                   onClick: btnNextMatch,
                 },
                 {
-                  key: "config",
-                  label: t("scoreboard.doikhang.control_config"),
-                  hint: sysHint("TOGGLE_CONFIG_MODAL"),
-                  onClick: () => setShowConfigModal(true),
+                  key: "extra",
+                  show: !!buttonPermissions.hien_thi_button_hiep_phu,
+                  label: t("scoreboard.doikhang.control_extra_round"),
+                  onClick: btnExtraRound,
                 },
                 {
-                  key: "secondary",
-                  label: t("ui.doikhang.secondary_display", "Màn hình phụ"),
-                  hint: sysHint("TOGGLE_SECONDARY_DISPLAY"),
-                  active: showSecondaryDisplay,
-                  onClick: () => pressSystemKey(systemKeys.TOGGLE_SECONDARY_DISPLAY),
+                  key: "finish",
+                  show: !!buttonPermissions.hien_thi_button_ket_thuc,
+                  label: t("scoreboard.doikhang.control_finish"),
+                  onClick: () => btnFinishMatch(),
+                },
+                {
+                  key: "undo",
+                  label: t("scoreboard.doikhang.history_undo"),
+                  hint: hint("UNDO"),
+                  disabled: isBreakTime || !findUndoTarget(actionHistory), // Figma B1b: chỉ khi còn thao tác điểm/lỗi để gỡ
+                  onClick: undoLastAction,
+                },
+                {
+                  key: "history",
+                  label: t("scoreboard.doikhang.control_history"),
+                  hint: sysHint("TOGGLE_HISTORY_MODAL"),
+                  onClick: () => setShowHistoryModal(true),
                 },
                 {
                   key: "matches",
@@ -3537,10 +3844,27 @@ const BangDiemDoiKhang = () => {
                   onClick: () => setShowMatchListModal(true),
                 },
                 {
+                  key: "config",
+                  more: true, // ít dùng → menu "Thêm" (phím tắt vẫn chạy)
+                  label: t("scoreboard.doikhang.control_config"),
+                  hint: sysHint("TOGGLE_CONFIG_MODAL"),
+                  onClick: () => setShowConfigModal(true),
+                },
+                {
+                  key: "secondary",
+                  more: true, // ít dùng → menu "Thêm" (phím tắt vẫn chạy)
+                  label: t("ui.doikhang.secondary_display", "Màn hình phụ"),
+                  hint: sysHint("TOGGLE_SECONDARY_DISPLAY"),
+                  active: showSecondaryDisplay,
+                  onClick: () => pressSystemKey(systemKeys.TOGGLE_SECONDARY_DISPLAY),
+                },
+                {
                   key: "sound",
+                  more: true, // ít dùng → menu "Thêm" (phím tắt vẫn chạy)
+                  // Trong menu: nhãn là việc sẽ làm (trạng thái hiện tại đã có ở dải dưới "Âm thanh: Bật/Tắt")
                   label: isSoundEnabled
-                    ? t("scoreboard.doikhang.sound_on")
-                    : t("scoreboard.doikhang.sound_off"),
+                    ? t("ui.doikhang.sound_turn_off", "Tắt âm thanh")
+                    : t("ui.doikhang.sound_turn_on", "Bật âm thanh"),
                   hint: sysHint("TOGGLE_SOUND"),
                   onClick: () => {
                     stopAllAudios();
@@ -3549,12 +3873,14 @@ const BangDiemDoiKhang = () => {
                 },
                 {
                   key: "reset",
+                  more: true, // ít dùng → menu "Thêm" (phím tắt vẫn chạy)
                   label: t("scoreboard.doikhang.control_reset"),
                   hint: hint("RESET"),
                   onClick: resetTimer,
                 },
                 {
                   key: "exit",
+                  more: true, // ít dùng → menu "Thêm" (phím tắt vẫn chạy)
                   label: t("scoreboard.doikhang.control_exit"),
                   hint: sysHint("GO_BACK"),
                   variant: "danger",
@@ -3585,14 +3911,15 @@ const BangDiemDoiKhang = () => {
         }}
         right={
           <>
-            <span className="whitespace-nowrap text-arena-muted">
+            {/* Gợi ý phụ: chữ nhỏ, độ tương phản thấp – không lấn cảnh báo giám định */}
+            <span className="whitespace-nowrap text-[13px] text-slate-500">
               {t("ui.doikhang.keyboard", "Bàn phím")}:{" "}
-              <b className="text-slate-200">{KEYBOARD_MODES[keyboardMode]?.label || keyboardMode}</b> (
+              <b className="font-semibold text-slate-400">{KEYBOARD_MODES[keyboardMode]?.label || keyboardMode}</b> (
               {sysHint("SWITCH_KEYBOARD_MODE")})
             </span>
-            <span className="whitespace-nowrap text-arena-muted">
+            <span className="whitespace-nowrap text-[13px] text-slate-500">
               {t("ui.doikhang.sound", "Âm thanh")}:{" "}
-              <b className="text-slate-200">
+              <b className="font-semibold text-slate-400">
                 {isSoundEnabled ? t("ui.doikhang.on", "Bật") : t("ui.doikhang.off", "Tắt")}
               </b>{" "}
               ({sysHint("TOGGLE_SOUND")})
@@ -3641,12 +3968,14 @@ const BangDiemDoiKhang = () => {
         setShowHistoryModal={setShowHistoryModal}
         actionHistory={actionHistory}
         undoLastAction={undoLastAction}
-        matchInfo={matchInfo}
+        redoLastAction={redoLastAction}
+        historyNotice={historyNotice}
+        matchInfo={displayMatchInfo}
         redScore={redScore}
         blueScore={blueScore}
         currentRound={currentRound}
         roundHistory={roundHistory}
-        current={{ remindRed, remindBlue, warnRed, warnBlue, kickRed, kickBlue }}
+        current={{ remindRed, remindBlue, warnRed, warnBlue, kickRed, kickBlue, medicalRed, medicalBlue }}
       />
 
       {/* Modal Cấu hình */}
@@ -3654,6 +3983,7 @@ const BangDiemDoiKhang = () => {
         showConfigModal={showConfigModal}
         setShowConfigModal={setShowConfigModal}
         matchInfo={matchInfo}
+        roundInfo={roundInfo}
         setMatchInfo={setMatchInfo}
         buttonPermissions={buttonPermissions}
         setButtonPermissions={setButtonPermissions}
@@ -3669,6 +3999,8 @@ const BangDiemDoiKhang = () => {
         totalRounds={(matchInfo.so_hiep || 3) + (matchInfo.so_hiep_phu || 0)}
         roundDuration={matchInfo.thoi_gian_thi_dau || 180}
         keyboardMode={keyboardMode}
+        // Figma B3: đổi hiệp / thời gian qua hộp Cấu hình được ghi vào nhật ký (F4)
+        onLog={addActionToHistory}
       />
 
       {/* Chọn người thắng khi hoà điểm (bước 1) */}
@@ -3698,6 +4030,7 @@ const BangDiemDoiKhang = () => {
         isOpen={showMatchListModal}
         onClose={() => setShowMatchListModal(false)}
         matches={matchesList}
+        roundOf={roundOfMatch}
         onSelectMatch={handleSelectMatch}
         onStartMatch={handleStartMatch}
         currentMatchId={matchInfo?.match_id}
@@ -3723,36 +4056,6 @@ const BangDiemDoiKhang = () => {
     </ScoreboardFrame>
   );
 };
-
-/** Figma C1 – Chưa chọn trận đấu */
-function NoMatchScreen({ t, onOpenList, onBack }) {
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.key === "F6") {
-        e.preventDefault();
-        onOpenList();
-      } else if (e.key === "Escape") onBack();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onOpenList, onBack]);
-  return (
-    <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-gray-900 text-white p-6 text-center">
-      <p className="text-lg font-semibold" data-testid="scoreboard-no-match">{t("scoreboard.doikhang.no_match_selected")}</p>
-      <p className="max-w-md text-sm text-white/70">
-        {t("scoreboard.no_match_hint", "Bảng điểm cần mở từ Danh sách trận để biết trận, vận động viên và cấu hình. Chọn trận rồi bảng điểm sẽ mở lại.")}
-      </p>
-      <div className="flex flex-wrap justify-center gap-2">
-        <button type="button" className="px-4 py-2 rounded bg-blue-600 hover:bg-blue-700" onClick={onOpenList}>
-          {t("scoreboard.open_match_list", "Mở danh sách trận")} <kbd className="ml-1 rounded bg-white/15 px-1.5 text-xs">F6</kbd>
-        </button>
-        <button type="button" className="px-4 py-2 rounded border border-white/30 hover:bg-white/10" onClick={onBack}>
-          {t("scoreboard.back_to_management", "Về màn quản lý")} <kbd className="ml-1 rounded bg-white/15 px-1.5 text-xs">Esc</kbd>
-        </button>
-      </div>
-    </div>
-  );
-}
 
 /**
  * Bảng điểm chỉ mở được khi đi từ một trận (location.state.matchData). Mở thẳng URL / tải lại trang

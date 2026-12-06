@@ -207,7 +207,7 @@ export default function UpdateManager() {
         {/* Figma S4b: một thẻ đổi theo trạng thái */}
         <Card className="!p-6" aria-labelledby="upd-status" data-testid="update-status" data-status={s}>
           <StatusChip tone={tone}>{chip}</StatusChip>
-          <h2 id="upd-status" className={cx("mt-2 text-xl font-semibold", ui.text)} aria-live="polite">
+          <h2 id="upd-status" className={cx("mt-2 text-base font-semibold", ui.text)} aria-live="polite">
             {title}
           </h2>
           {desc && <p className={cx("mt-2 text-sm", s === "error" ? ui.text : ui.muted)}>{desc}</p>}
@@ -217,7 +217,7 @@ export default function UpdateManager() {
 
         {showNotes && (
           <Card className="!p-5">
-            <h2 className={cx("text-lg font-semibold", ui.text)}>{t("ui.update.whats_new2", "Có gì mới trong {{version}}", { version: v })}</h2>
+            <h2 className={cx("text-base font-semibold", ui.text)}>{t("ui.update.whats_new2", "Có gì mới trong {{version}}", { version: v })}</h2>
             {notes.length > 0 ? (
               <ul className={cx("mt-2 flex flex-col gap-1 text-sm", ui.text)}>
                 {notes.map((n, i) => (

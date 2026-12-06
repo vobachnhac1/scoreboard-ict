@@ -76,19 +76,28 @@ export default function MachineInfoCard({ className = "" }) {
     }
   };
 
+  // Chuẩn ERP: mã máy / phiên bản / hệ điều hành là chi tiết kỹ thuật → thu gọn, mở khi cần gửi bộ phận hỗ trợ
   return (
-    <Card className={cx("flex flex-wrap items-center justify-between gap-4 !px-5 !py-4", className)} aria-label={t("ui.license.machine_info", "Thông tin máy này")} data-testid="machine-info">
-      <dl className="flex flex-wrap gap-x-7 gap-y-2">
-        {rows.map((r) => (
-          <div key={r.key} className="min-w-0">
-            <dt className={cx("text-xs", ui.muted)}>{r.label}</dt>
-            <dd className={cx("mt-0.5 font-mono text-sm", ui.text)}>{r.value}</dd>
-          </div>
-        ))}
-      </dl>
-      <Btn size="sm" onClick={handleCopy}>
-        {copied ? t("ui.about.copied", "Đã sao chép") : t("ui.license.copy_info", "Sao chép thông tin")}
-      </Btn>
+    <Card className={cx("!px-5 !py-3", className)} aria-label={t("ui.license.machine_info", "Thông tin máy này")} data-testid="machine-info">
+      <details>
+        <summary className={cx("cursor-pointer select-none py-1 text-sm font-medium", ui.text)}>
+          {t("ui.license.machine_info_support", "Thông tin máy cho bộ phận hỗ trợ")}
+          <span className={cx("ml-2 font-normal", ui.muted)}>{t("ui.license.machine_info_sub", "mã máy · phiên bản · hệ điều hành")}</span>
+        </summary>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-4 border-t border-ws-line pt-3">
+          <dl className="flex min-w-0 flex-wrap gap-x-7 gap-y-2">
+            {rows.map((r) => (
+              <div key={r.key} className="min-w-0">
+                <dt className={cx("text-xs", ui.muted)}>{r.label}</dt>
+                <dd className={cx("mt-0.5 break-all font-mono text-sm", ui.text)}>{r.value}</dd>
+              </div>
+            ))}
+          </dl>
+          <Btn size="sm" onClick={handleCopy}>
+            {copied ? t("ui.about.copied", "Đã sao chép") : t("ui.license.copy_info", "Sao chép thông tin")}
+          </Btn>
+        </div>
+      </details>
       <span className="sr-only" aria-live="polite">
         {copied ? t("ui.about.copied", "Đã sao chép") : ""}
       </span>

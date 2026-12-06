@@ -614,7 +614,7 @@ export default function CompetitionManagement() {
       )}
 
       {view === "online" && (
-        <OnlineEventsPanel onImported={fetchSavedData} showError={showError} showSuccess={showSuccess} headerSlot={headerSlot} />
+        <OnlineEventsPanel onImported={fetchSavedData} showError={showError} showSuccess={showSuccess} headerSlot={headerSlot} onOpenList={() => setView("list")} />
       )}
 
       {view === "bracket" && (

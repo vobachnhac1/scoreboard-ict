@@ -90,7 +90,7 @@ export default function ResultForm({ row, soGiamDinh = 5, referrers = [] }) {
           {currentTotalJudges === 5 && <p className={cx("text-xs", ui.muted)}>* {t("competition_data_other.auto_exclude_note")}</p>}
         </div>
 
-        <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 dark:border-blue-900 dark:bg-blue-950/40 md:col-span-5">
+        <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 dark:border-blue-900 dark:bg-blue-950/40 md:col-span-5">
           <div className="text-sm font-semibold text-blue-800 dark:text-blue-300">{t("competition_data_other.total_score")}</div>
           <div className="font-score text-5xl font-bold tabular-nums text-blue-700 dark:text-blue-300">
             {Number(scores.total ?? totalCalc).toFixed(2)}

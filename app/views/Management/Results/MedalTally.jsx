@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Btn, Card, EmptyState, FilterChips, Kbd, PageHeader, cx, ui } from "../../../components/ui";
 import CourtGapBanner from "./CourtGapBanner";
+import ResultStatus from "./ResultStatus";
 import { MEDAL, RESULTS_PATH, api, disciplineLabel, errMsg, printPath } from "./resultsUtils";
 
 /** Figma R5 · Tổng sắp huy chương: chỉ nội dung đã chốt, xếp Vàng → Bạc → Đồng (hoặc theo tổng – cấu hình) */
@@ -57,32 +58,45 @@ export default function MedalTally({ t }) {
         ]}
         title={t("ui.results.tally", "Tổng sắp huy chương")}
         actions={
-          <Btn variant="primary" onClick={() => navigate(printPath({ template: "tally", disc }))} data-testid="tally-print">
+          <Btn variant="primary" disabled={!data?.rows?.length} title={!data?.rows?.length ? t("ui.results.tally_print_disabled", "Chưa có nội dung nào đã chốt để in") : undefined} onClick={() => navigate(printPath({ template: "tally", disc }))} data-testid="tally-print">
             {t("ui.results.print", "In / xuất")} <Kbd className="!border-white/60 !text-white">Ctrl P</Kbd>
           </Btn>
         }
       />
       {error && (
-        <p role="alert" className="mb-4 text-sm text-status-danger">
-          {error}
-        </p>
+        <ResultStatus
+          tone="danger"
+          className="mb-4"
+          title={t("ui.results.load_failed", "Không tải được kết quả")}
+          hint={error}
+          actions={[{ key: "retry", label: t("ui.common.retry", "Thử lại"), onClick: load }]}
+        />
       )}
       <CourtGapBanner t={t} gaps={data?.courtGaps} className="mb-4" />
       {data && notLocked > 0 && (
-        <div role="status" className="mb-4 flex items-center gap-3 border-l-4 border-status-warning bg-ws-surface px-4 py-3 text-sm font-medium text-ws-text" data-testid="tally-provisional">
-          <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-status-warning" />
-          {t("ui.results.tally_provisional", {
-            a: c.locked || 0,
-            b: data.total,
+        // Chuẩn ERP: "Tạm tính" nói rõ thiếu gì + nút tới nội dung cần chốt
+        <ResultStatus
+          tone="warning"
+          className="mb-4"
+          testid="tally-provisional"
+          title={t("ui.results.tally_provisional_title", { a: c.locked || 0, b: data.total, defaultValue: "Tạm tính: {{a}}/{{b}} nội dung đã chốt" })}
+          hint={t("ui.results.tally_provisional2", {
             c: c.complete || 0,
             d: (c.running || 0) + (c.pending || 0),
-            defaultValue: "Tạm tính: {{a}}/{{b}} nội dung đã chốt. {{c}} nội dung đủ kết quả nhưng chưa chốt và {{d}} nội dung đang hoặc chưa thi chưa được tính",
+            defaultValue: "{{c}} nội dung đủ kết quả nhưng chưa chốt và {{d}} nội dung đang hoặc chưa thi chưa được tính. Chốt từng nội dung để có tổng sắp chính thức",
           })}
-        </div>
+          actions={[
+            (c.complete || 0) > 0 && {
+              key: "go",
+              label: t("ui.results.go_need_lock", "Xem nội dung chờ chốt"),
+              onClick: () => navigate(`${RESULTS_PATH}?status=complete`),
+            },
+          ]}
+        />
       )}
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <FilterChips items={chips} value={disc} onChange={setDisc} label={t("ui.results.filter_disc", "Lọc theo môn")} />
-        <label htmlFor="tally-order" className={cx("ml-auto text-sm", ui.muted)}>
+        <label htmlFor="tally-order" className={cx("text-sm sm:ml-auto", ui.muted)}>
           {t("ui.results.tally_order", "Thứ tự xếp")}
         </label>
         <select id="tally-order" className={cx(ui.input, "!w-auto")} value={data?.order || "gold"} onChange={(e) => changeOrder(e.target.value)}>
@@ -120,9 +134,9 @@ export default function MedalTally({ t }) {
               {(data?.rows || []).map((r) => (
                 <tr key={r.unit} className={ui.tr} data-testid="tally-row">
                   <td className={cx(ui.td, "font-score text-lg font-semibold tabular-nums")}>{r.rank}</td>
-                  <td className={cx(ui.td, "font-medium")}>{r.unit}</td>
+                  <td className={cx(ui.td, "max-w-[480px] break-words font-medium")}>{r.unit}</td>
                   {["gold", "silver", "bronze", "total"].map((k) => (
-                    <td key={k} className={cx(ui.td, "text-right font-score text-2xl font-semibold tabular-nums")}>
+                    <td key={k} className={cx(ui.td, "text-right font-score text-lg font-semibold tabular-nums")}>
                       {r[k]}
                     </td>
                   ))}

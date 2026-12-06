@@ -6,12 +6,12 @@ import {
   ArrowPathIcon,
   ExclamationTriangleIcon,
   ArrowUpTrayIcon,
-  EllipsisHorizontalIcon,
+  ListBulletIcon,
   MagnifyingGlassIcon,
   RectangleStackIcon,
   TrashIcon,
 } from "@heroicons/react/24/outline";
-import { Btn, Card, EmptyState, FilterChips, Pagination, SearchField, cx, ui } from "../../../../../components/ui";
+import { Btn, Card, EmptyState, FilterChips, MoreButton, Pagination, SearchField, cx, ui } from "../../../../../components/ui";
 import { getEventKind, getEventKindLabel, getHeaderCode, isAutoSheet } from "./eventKind";
 
 const rowCount = (item) => (Array.isArray(item?.data) && item.data.length > 0 ? item.data.length - 1 : 0);
@@ -32,27 +32,21 @@ const shortDate = (value) => {
 };
 const PAGE_SIZE = 20;
 
-/** Menu "⋯" của 1 nội dung */
+/** Menu "Thêm" của 1 nội dung – chuẩn ERP: nút có nhãn chữ (tên truy cập vẫn là "Thao tác khác") */
 const RowMenu = ({ onDelete, label }) => {
   const { t } = useTranslation();
   return (
     <Menu as="div" className="relative inline-block text-left">
-      <MenuButton
-        aria-label={label}
-        title={label}
-        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ws-muted hover:bg-ws-subtle hover:text-ws-text"
-      >
-        <EllipsisHorizontalIcon className="h-4 w-4" />
-      </MenuButton>
+      <MenuButton as={MoreButton} ariaLabel={label} label={t("ui.common.more", "Thêm")} />
       <MenuItems
         anchor="bottom end"
-        className="z-50 mt-1 w-44 rounded-lg border border-ws-line bg-ws-surface p-1 shadow-lg focus:outline-none"
+        className="z-50 mt-1 w-44 rounded-md border border-ws-line bg-ws-surface p-1 shadow-lg focus:outline-none"
       >
         <MenuItem>
           <button
             type="button"
             onClick={onDelete}
-            className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-medium text-status-danger data-[focus]:bg-ws-subtle"
+            className="flex w-full items-center gap-2 rounded px-3 py-1.5 text-left text-sm font-medium text-status-danger data-[focus]:bg-ws-subtle"
           >
             <TrashIcon className="h-4 w-4" />
             {t("competition_management.delete")}
@@ -195,22 +189,25 @@ export default function DataManagementPanel(props) {
             <table className={cx(ui.table, "min-w-[860px]")}>
               <thead>
                 <tr>
+                  {/* Chuẩn ERP: cột STT đánh số nối tiếp qua các trang */}
+                  <th scope="col" className={cx(ui.th, "w-[52px] text-center")}>{t("ui.common.row_index", "STT")}</th>
                   <th scope="col" className={ui.th}>{t("ui.competition.col_event", "Nội dung")}</th>
                   <th scope="col" className={cx(ui.th, "w-[140px]")}>{t("ui.competition.col_kind", "Loại")}</th>
                   <th scope="col" className={cx(ui.th, "w-[160px]")}>{t("ui.competition.source", "Nguồn")}</th>
                   <th scope="col" className={cx(ui.th, "w-[120px]")}>{t("ui.competition.col_rows", "Số dòng")}</th>
                   <th scope="col" className={cx(ui.th, "w-[150px]")}>{t("ui.competition.col_updated", "Cập nhật")}</th>
-                  <th scope="col" className={cx(ui.th, "w-[210px]")}>
-                    <span className="sr-only">{t("competition_management.actions")}</span>
+                  <th scope="col" className={cx(ui.th, "w-[1%] text-right")}>
+                    {t("competition_management.actions")}
                   </th>
                 </tr>
               </thead>
               <tbody>
-                {pageItems.map((x) => {
+                {pageItems.map((x, idx) => {
                   const { item, kind, auto, rows } = x;
                   return (
-                    <tr key={item.id} className={cx(ui.tr, "h-[60px] hover:bg-ws-subtle")}>
-                      <td className="px-4 py-2">
+                    <tr key={item.id} className={cx(ui.tr, "hover:bg-ws-subtle")}>
+                      <td className={cx(ui.td, "text-center text-ws-muted tabular-nums")}>{(curPage - 1) * PAGE_SIZE + idx + 1}</td>
+                      <td className="px-3 py-2">
                         <button
                           type="button"
                           onClick={() => handleViewDetail(item)}
@@ -226,11 +223,17 @@ export default function DataManagementPanel(props) {
                         {rows} {unitLabel(kind)}
                       </td>
                       <td className={cx(ui.td, "whitespace-nowrap text-ws-muted tabular-nums")}>{formatDate(item.updated_at || item.created_at)}</td>
-                      <td className="whitespace-nowrap py-2 pl-4 pr-3 text-right">
-                        <div className="inline-flex items-center gap-2">
-                          <Btn size="sm" onClick={() => handleViewDetail(item)}>
+                      <td className="whitespace-nowrap px-3 py-2 text-right">
+                        {/* Chuẩn ERP: thao tác trên dòng = nhãn chữ + icon */}
+                        <div className="inline-flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => handleViewDetail(item)}
+                            className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-1.5 text-[13px] font-medium text-ws-primary hover:bg-ws-subtle"
+                          >
+                            <ListBulletIcon className="h-4 w-4" aria-hidden="true" />
                             {t("ui.competition.open_list", "Mở danh sách")}
-                          </Btn>
+                          </button>
                           <RowMenu label={t("ui.competition.more_actions", "Thao tác khác")} onDelete={() => handleDelete(item.id)} />
                         </div>
                       </td>

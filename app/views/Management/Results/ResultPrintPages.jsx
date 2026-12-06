@@ -213,7 +213,7 @@ export function contentPages({ t, d, ctx, opts, printedAt }) {
           <tbody>
             {ms.map((m) => (
               <tr key={m.no}>
-                <td className={cx(td, "font-mono")}>{m.no}</td>
+                <td className={cx(td, "tabular-nums")}>{m.no}</td>
                 <td className={td}>{m.round ? d.roundNames[m.round - 1] : ""}</td>
                 <td className={cx(td, m.winner === "red" && "font-semibold")}>
                   {m.red.name || "—"}
@@ -223,7 +223,7 @@ export function contentPages({ t, d, ctx, opts, printedAt }) {
                   {m.blue.name || "—"}
                   {m.blue.unit && <span className="font-normal text-slate-500"> · {m.blue.unit}</span>}
                 </td>
-                <td className={cx(td, "text-center font-mono")}>{m.red.score != null || m.blue.score != null ? `${m.red.score ?? 0} – ${m.blue.score ?? 0}` : ""}</td>
+                <td className={cx(td, "text-center tabular-nums")}>{m.red.score != null || m.blue.score != null ? `${m.red.score ?? 0} – ${m.blue.score ?? 0}` : ""}</td>
                 <td className={td}>{m.winner === "red" ? t("ui.results.pr_red", "Đỏ") : m.winner === "blue" ? t("ui.results.pr_blue", "Xanh") : ""}</td>
               </tr>
             ))}
@@ -295,11 +295,11 @@ export function contentPages({ t, d, ctx, opts, printedAt }) {
           {rows.map((r) => (
             <tr key={r.id}>
               <td className={cx(td, "text-center")}>{r.rank ?? ""}</td>
-              <td className={cx(td, "text-center font-mono")}>{pad2(r.turn)}</td>
+              <td className={cx(td, "text-center tabular-nums")}>{pad2(r.turn)}</td>
               <td className={td}>{r.name}</td>
               <td className={td}>{r.unit}</td>
               {judges.map((i) => (
-                <td key={i} className={cx(td, "text-center font-mono")}>
+                <td key={i} className={cx(td, "text-center tabular-nums")}>
                   {r.finished ? fmtScore(r.judges[i]) : ""}
                 </td>
               ))}

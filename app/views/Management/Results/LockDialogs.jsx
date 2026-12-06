@@ -2,9 +2,12 @@ import React, { useEffect, useState } from "react";
 import { ArrowDownIcon, ArrowUpIcon } from "@heroicons/react/24/outline";
 import { Btn, Checkbox, Kbd, WsDialog, cx, ui } from "../../../components/ui";
 import { fetchReferees } from "../Draw/drawUtils";
+import ResultStatus from "./ResultStatus";
 import { MEDAL, api, errMsg, fmtScore, progressLabel, ruleShort } from "./resultsUtils";
 
 const LAST_CONFIRMER = "ds.results.confirmer";
+// Nút sắp thứ tự trong hộp quyết định xếp hạng: dạng liên kết có nhãn (chuẩn ERP)
+const moveCls = "inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[13px] font-medium text-ws-primary hover:bg-ws-subtle disabled:cursor-not-allowed disabled:opacity-40";
 
 /** Danh sách huy chương để tóm tắt (R2: theo hạng · R3: suy ra từ nhánh) */
 export const medalSummary = (d) =>
@@ -46,6 +49,12 @@ export function LockDialog({ t, open, data, onClose, onDone }) {
     }
   };
   const ok = confirmer.trim() && verified && !busy;
+  // Chuẩn ERP: nút chính bị khoá phải nói lý do
+  const blockReason = !confirmer.trim()
+    ? t("ui.results.lock_need_confirmer", "Nhập họ tên Tổng trọng tài xác nhận")
+    : !verified
+    ? t("ui.results.lock_need_verified", "Đánh dấu đã đối chiếu với biên bản giấy")
+    : null;
 
   return (
     <WsDialog
@@ -62,7 +71,8 @@ export function LockDialog({ t, open, data, onClose, onDone }) {
           <Btn onClick={onClose}>
             {t("ui.common.cancel", "Huỷ")} <Kbd>Esc</Kbd>
           </Btn>
-          <Btn variant="primary" disabled={!ok} loading={busy} onClick={submit} data-testid="results-lock-confirm">
+          {blockReason && !busy && <span className="mr-auto self-center text-[13px] text-ws-muted">{blockReason}</span>}
+          <Btn variant="primary" disabled={!ok} loading={busy} onClick={submit} title={blockReason || undefined} data-testid="results-lock-confirm">
             {t("ui.results.lock", "Chốt kết quả")}
           </Btn>
         </>
@@ -138,11 +148,7 @@ export function LockDialog({ t, open, data, onClose, onDone }) {
               .join(" · ")}
           </p>
         )}
-        {error && (
-          <p role="alert" className="text-sm text-status-danger">
-            {error}
-          </p>
-        )}
+        {error && <ResultStatus tone="danger" title={t("ui.results.lock_failed", "Chưa chốt được")} hint={error} />}
         <button type="submit" hidden />
       </form>
     </WsDialog>
@@ -177,22 +183,31 @@ export function UnlockDialog({ t, open, data, onClose, onDone }) {
     <WsDialog
       open={open}
       onClose={onClose}
-      title={t("ui.results.unlock_title", { name: data.name, defaultValue: "Mở khoá kết quả {{name}}?" })}
-      description={t(
-        "ui.results.unlock_desc",
-        "Nội dung trở lại trạng thái chưa chốt, không được tính vào tổng sắp cho tới khi chốt lại. Lý do được ghi nhật ký và bản in sau này ghi “Đã sửa sau khi chốt”."
-      )}
+      title={t("ui.results.unlock_title2", { name: data.name, defaultValue: "Mở chốt kết quả {{name}}?" })}
       footer={
         <>
+          {!ok && !busy && (
+            <span className="mr-auto self-center text-[13px] text-ws-muted">
+              {t("ui.results.unlock_need_reason", { n: reason.trim().length, defaultValue: "Nhập lý do (tối thiểu 5 ký tự · đang có {{n}})" })}
+            </span>
+          )}
           <Btn onClick={onClose}>{t("ui.common.cancel", "Huỷ")}</Btn>
           <Btn variant="danger" disabled={!ok} loading={busy} onClick={submit} data-testid="results-unlock-confirm">
-            {t("ui.results.unlock", "Mở khoá")}
+            {t("ui.results.unlock_go", "Mở chốt")}
           </Btn>
         </>
       }
     >
+      {/* Chuẩn ERP: thao tác nguy hiểm – nói rõ hậu quả trước khi xác nhận */}
+      <ResultStatus tone="warning" className="mb-4" title={t("ui.results.unlock_effects", "Sau khi mở chốt")}>
+        <ul className="mt-1 list-disc pl-5">
+          <li>{t("ui.results.unlock_e1", "Nội dung trở lại “chưa chốt” và bị loại khỏi tổng sắp huy chương cho tới khi chốt lại")}</li>
+          <li>{t("ui.results.unlock_e2", "Bản in chính thức không in được – chỉ in bản nháp")}</li>
+          <li>{t("ui.results.unlock_e3", "Lý do được ghi nhật ký; bản in sau này ghi “Đã sửa sau khi chốt”")}</li>
+        </ul>
+      </ResultStatus>
       <label htmlFor="results-unlock-reason" className="mb-1.5 block text-sm font-medium text-ws-text">
-        {t("ui.results.unlock_reason", "Lý do mở khoá")}
+        {t("ui.results.unlock_reason2", "Lý do mở chốt")}
       </label>
       <textarea
         id="results-unlock-reason"
@@ -202,11 +217,7 @@ export function UnlockDialog({ t, open, data, onClose, onDone }) {
         onChange={(e) => setReason(e.target.value)}
         placeholder={t("ui.results.unlock_reason_ph", "VD: Sửa điểm GĐ3 lượt 05 theo biên bản giấy")}
       />
-      {error && (
-        <p role="alert" className="mt-2 text-sm text-status-danger">
-          {error}
-        </p>
-      )}
+      {error && <ResultStatus tone="danger" className="mt-3" title={t("ui.results.unlock_failed", "Chưa mở chốt được")} hint={error} />}
     </WsDialog>
   );
 }
@@ -257,28 +268,27 @@ export function DecisionDialog({ t, open, data, tie, onClose, onDone }) {
       <ol className="flex flex-col gap-2" data-testid="results-decide-list">
         {order.map((x, i) => (
           <li key={x.id} className="flex items-center gap-3 rounded-lg border border-ws-line px-3 py-2">
-            <span className="w-6 font-mono text-sm text-ws-muted">{i + 1}</span>
-            <span className="flex-1 font-medium text-ws-text">{x.name}</span>
-            <button type="button" className="rounded p-1 hover:bg-ws-subtle disabled:opacity-30" disabled={i === 0} onClick={() => move(i, -1)} aria-label={t("ui.results.move_up", { name: x.name, defaultValue: "Đưa {{name}} lên" })}>
-              <ArrowUpIcon className="h-4 w-4" />
+            <span className="w-6 text-sm tabular-nums text-ws-muted">{i + 1}</span>
+            <span className="min-w-0 flex-1 break-words font-medium text-ws-text">{x.name}</span>
+            {/* Chuẩn ERP: nút có nhãn chữ + icon (tên truy cập giữ "Đưa … lên/xuống") */}
+            <button type="button" className={moveCls} disabled={i === 0} onClick={() => move(i, -1)} aria-label={t("ui.results.move_up", { name: x.name, defaultValue: "Đưa {{name}} lên" })}>
+              <ArrowUpIcon className="h-4 w-4" aria-hidden="true" />
+              {t("ui.config.move_up_short", "Lên")}
             </button>
             <button
               type="button"
-              className="rounded p-1 hover:bg-ws-subtle disabled:opacity-30"
+              className={moveCls}
               disabled={i === order.length - 1}
               onClick={() => move(i, 1)}
               aria-label={t("ui.results.move_down", { name: x.name, defaultValue: "Đưa {{name}} xuống" })}
             >
-              <ArrowDownIcon className="h-4 w-4" />
+              <ArrowDownIcon className="h-4 w-4" aria-hidden="true" />
+              {t("ui.config.move_down_short", "Xuống")}
             </button>
           </li>
         ))}
       </ol>
-      {error && (
-        <p role="alert" className="mt-2 text-sm text-status-danger">
-          {error}
-        </p>
-      )}
+      {error && <ResultStatus tone="danger" className="mt-3" title={t("ui.results.decide_failed", "Chưa lưu được thứ tự")} hint={error} />}
     </WsDialog>
   );
 }

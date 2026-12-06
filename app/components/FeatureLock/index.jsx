@@ -1,6 +1,8 @@
 import React, { useEffect } from "react";
 import { useSelector } from "react-redux";
 import { useLocation, useNavigate } from "react-router-dom";
+// Vòng import (AdminLayout cũng import file này) chỉ dùng lúc render → an toàn
+import AdminLayout from "../Layout/AdminLayout";
 
 /**
  * FeatureLock Component
@@ -64,6 +66,7 @@ const FEATURE_LABELS = [
   ["/bang-diem/quyen", "Bảng điểm Quyền"],
   ["/bang-diem/vo-nhac", "Bảng điểm Võ nhạc"],
   ["/management/data-sync", "Đồng bộ & sao lưu"],
+  ["/management/court-group", "Nhóm sân"],
   ["/management/connect", "Kết nối giám định"],
   ["/management/general-setting/config-system", "Cấu hình thi đấu"],
   ["/management/general-setting/competition-management", "Giải & nội dung"],
@@ -75,9 +78,18 @@ export const featureLabel = (path = "") =>
 
 const TIER_NAMES = { 1: "Cơ bản", 2: "Nâng cao", 3: "Doanh nghiệp" };
 
+// Tính năng bị khoá gồm những gì – để người dùng biết nâng gói được gì (Chuẩn ERP: lý do + việc cần làm)
+const FEATURE_INCLUDES = [
+  ["/management/data-sync", ["Gửi dữ liệu giữa các máy trong mạng LAN", "Sao lưu đám mây và khôi phục bản sao lưu"]],
+  ["/management/court-group", ["Ghép các máy chấm theo nhóm sân", "Gộp kết quả các sân về một máy"]],
+];
+const featureIncludes = (path = "") => (FEATURE_INCLUDES.find(([p]) => path === p || path.startsWith(p)) || [null, null])[1];
+
 /** Figma C2: màn chặn khi gói chưa đủ hoặc tính năng bị tắt – nói lý do, gói hiện tại, cách nâng; chỉ rời khi bấm */
 function LockedScreen({ label, requiredTier, packageName, disabledByServer }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const includes = featureIncludes(location.pathname);
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === "Escape") navigate("/");
@@ -88,42 +100,53 @@ function LockedScreen({ label, requiredTier, packageName, disabledByServer }) {
   const need = TIER_NAMES[requiredTier];
   return (
     <div className="flex min-h-[60vh] items-center justify-center p-6" data-testid="feature-locked">
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-slate-800">
-        <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+      <div className="w-full max-w-lg rounded-lg border border-ws-line bg-ws-surface p-6 shadow-sm">
+        <h1 className="text-[20px] font-bold leading-7 text-ws-text">
           {disabledByServer ? `${label} đã bị tắt cho bản quyền này` : `${label} cần gói ${need || "cao hơn"}`}
         </h1>
-        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+        <p className="mt-2 text-sm text-ws-muted">
           {disabledByServer
             ? "Nhà cung cấp đã tắt tính năng này trong cấu hình bản quyền của máy. Các phần khác vẫn dùng bình thường."
             : "Máy này đang dùng gói thấp hơn nên chưa mở được tính năng này. Các phần khác vẫn dùng bình thường."}
         </p>
-        <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
-          <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-900/40">
-            <dt className="text-xs text-slate-500 dark:text-slate-400">Gói hiện tại</dt>
-            <dd className="mt-1 font-semibold text-slate-900 dark:text-slate-100">{packageName || "—"}</dd>
+        <dl className="mt-4 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+          <div className="rounded-lg bg-ws-subtle p-3">
+            <dt className="text-xs text-ws-muted">Gói hiện tại</dt>
+            <dd className="mt-1 break-words font-semibold text-ws-text">{packageName ? TIER_NAMES[getPackageTier(packageName)] || packageName : "—"}</dd>
           </div>
           {!disabledByServer && need ? (
-            <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-900/40">
-              <dt className="text-xs text-slate-500 dark:text-slate-400">Cần cho {label}</dt>
-              <dd className="mt-1 font-semibold text-slate-900 dark:text-slate-100">{need} trở lên</dd>
+            <div className="rounded-lg bg-ws-subtle p-3">
+              <dt className="text-xs text-ws-muted">Cần cho {label}</dt>
+              <dd className="mt-1 font-semibold text-ws-text">{need} trở lên</dd>
             </div>
           ) : null}
         </dl>
-        <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">
-          Nâng gói: liên hệ ban tổ chức hoặc nhà cung cấp, rồi vào License & gói để nhập bản quyền mới.
+        {includes ? (
+          <div className="mt-4">
+            <p className="text-sm font-medium text-ws-text">{label} gồm:</p>
+            <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-sm text-ws-muted">
+              {includes.map((x) => (
+                <li key={x}>{x}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        <p className="mt-4 text-sm text-ws-muted">
+          <span className="font-medium text-ws-text">Cần làm:</span> liên hệ ban tổ chức hoặc nhà cung cấp để nâng gói, rồi vào License &amp; gói nhập bản quyền mới.
         </p>
-        <div className="mt-5 flex justify-end gap-2">
+        {/* Chuẩn ERP: nút 32px, bo 6, chữ 500; một nút chính bên phải */}
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
           <button
             type="button"
             onClick={() => navigate("/")}
-            className="h-9 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+            className="h-8 rounded-md border border-ws-control bg-ws-surface px-3.5 text-sm font-medium text-ws-text hover:bg-ws-subtle"
           >
             Về Tổng quan
           </button>
           <button
             type="button"
             onClick={() => navigate("/license-activation", { state: { lockedFrom: label, requiredTier } })}
-            className="h-9 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700"
+            className="h-8 rounded-md bg-ws-primary px-3.5 text-sm font-medium text-ws-on-primary hover:bg-ws-primary-hover"
           >
             Xem bản quyền
           </button>
@@ -152,15 +175,24 @@ export default function FeatureLock({ children, feature = null, requiredTier = n
     return null;
   }
 
+  // Chuẩn ERP: màn khoá vẫn nằm trong khung quản lý (thanh bên, thanh trên, nền sáng/tối) để người dùng
+  // không bị "rơi" ra trang trắng; bảng điểm (không có AdminLayout) thì phủ nền theo giao diện
+  const frame = (node) =>
+    React.isValidElement(children) && children.type === AdminLayout ? (
+      <AdminLayout>{node}</AdminLayout>
+    ) : (
+      <div className="min-h-screen bg-ws-bg text-ws-text">{node}</div>
+    );
+
   // Máy chủ tắt hẳn tính năng này
   if (feature && features?.module_overrides?.[feature] === false) {
-    return <LockedScreen label={label} packageName={packageName} disabledByServer />;
+    return frame(<LockedScreen label={label} packageName={packageName} disabledByServer />);
   }
 
   // Máy chủ mở đặc cách thì bỏ qua kiểm tra gói
   const isExplicitlyUnlocked = feature && features?.module_overrides?.[feature] === true;
   if (!isExplicitlyUnlocked && requiredTier && getPackageTier(packageName) < requiredTier) {
-    return <LockedScreen label={label} requiredTier={requiredTier} packageName={packageName} />;
+    return frame(<LockedScreen label={label} requiredTier={requiredTier} packageName={packageName} />);
   }
 
   return <>{children}</>;

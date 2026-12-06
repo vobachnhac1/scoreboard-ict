@@ -1,7 +1,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { CheckCircleIcon, ExclamationTriangleIcon, LockClosedIcon } from "@heroicons/react/24/outline";
-import { Btn, Card, Checkbox, EmptyState, Kbd, PageHeader, StatusChip, cx, ui } from "../../../components/ui";
+import { CheckCircleIcon, ExclamationTriangleIcon, LockClosedIcon, LockOpenIcon } from "@heroicons/react/24/outline";
+import { Btn, Card, Checkbox, EmptyState, Kbd, PageHeader, StatusChip, WithReason, cx, ui } from "../../../components/ui";
+import ResultStatus from "./ResultStatus";
 import {
   MEDAL,
   RESULTS_PATH,
@@ -17,7 +18,7 @@ import {
   ruleLabel,
   ruleShort,
 } from "./resultsUtils";
-import ResultBracket, { layoutBracket } from "./ResultBracket";
+import ResultBracket, { CARD_W, COL_GAP, HEAD_H, layoutBracket } from "./ResultBracket";
 import { courtPendingNote } from "./CourtGapBanner";
 import { DecisionDialog, LockDialog, UnlockDialog } from "./LockDialogs";
 
@@ -51,10 +52,18 @@ export default function RankingDetail({ t, dkId }) {
   const saveRules = async (patch) => {
     if (!data) return;
     setSaving(true);
+    // Cập nhật ngay ô quy tắc / số HCĐ đang bấm (không chờ tải lại); lỗi thì trả về như cũ
+    const prev = data;
+    setData((d) => ({
+      ...d,
+      ...(Array.isArray(patch[d.discipline]) ? { rules: patch[d.discipline] } : {}),
+      ...(patch.bronze != null ? { bronze: patch.bronze } : {}),
+    }));
     try {
       await api.saveRules(patch);
       await load();
     } catch (e) {
+      setData(prev);
       setError(errMsg(e));
     } finally {
       setSaving(false);
@@ -91,12 +100,15 @@ export default function RankingDetail({ t, dkId }) {
     return (
       <div>
         <PageHeader breadcrumb={[{ label: t("ui.results.crumb", "Kết quả & In"), to: RESULTS_PATH }]} title={t("ui.results.ranking", "Xếp hạng")} />
-        <p role="alert" className="text-sm text-status-danger">
-          {error}{" "}
-          <button type="button" className="underline" onClick={load}>
-            {t("ui.common.retry", "Thử lại")}
-          </button>
-        </p>
+        <ResultStatus
+          tone="danger"
+          title={t("ui.results.load_failed", "Không tải được kết quả")}
+          hint={error}
+          actions={[
+            { key: "retry", label: t("ui.common.retry", "Thử lại"), onClick: load },
+            { key: "back", label: t("ui.results.back_list", "Về danh sách"), variant: "ghost", onClick: () => navigate(RESULTS_PATH) },
+          ]}
+        />
       </div>
     );
   if (!data) return <p className={cx("text-sm", ui.muted)}>{t("ui.common.loading", "Đang tải…")}</p>;
@@ -124,6 +136,24 @@ export default function RankingDetail({ t, dkId }) {
         : t("ui.results.lock_need_tie", "Còn VĐV bằng điểm cần Tổng trọng tài quyết")
       : undefined;
 
+  // Việc cần làm để chốt được (hiện thành dòng trạng thái nổi bật thay vì chỉ tooltip)
+  const openList = () => navigate(isDk ? `/management/competition-data/${data.dk_id}` : `/management/competition-data-other/${data.dk_id}`);
+  const lockTodo =
+    data.status !== "complete"
+      ? {
+          hint: isDk
+            ? t("ui.results.todo_dk", "Nhập / lưu kết quả các trận còn thiếu, nhánh và huy chương tự cập nhật")
+            : t("ui.results.todo_turns", "Chấm điểm hoặc nhập điểm các lượt còn thiếu, bảng xếp hạng tự cập nhật"),
+          action: { key: "list", label: isDk ? t("ui.results.open_matches", "Mở danh sách trận") : t("ui.results.open_turns", "Mở danh sách lượt thi"), onClick: openList },
+        }
+      : unresolved
+      ? {
+          hint: isDk
+            ? t("ui.results.todo_bronze", "Chọn VĐV nhận HCĐ ở khung Huy chương bên cạnh")
+            : t("ui.results.todo_tie", "Bấm “Tổng trọng tài quyết…” ở dòng bằng điểm phía dưới"),
+        }
+      : null;
+
   const afterChange = (d) => {
     setDialog(null);
     setData(d);
@@ -139,45 +169,70 @@ export default function RankingDetail({ t, dkId }) {
         title={data.name}
         actions={
           <>
-            <Btn onClick={() => navigate(printPath({ dk: data.dk_id, content: data.content }))} data-testid="ranking-print">
-              {t("ui.results.print", "In / xuất")} <Kbd>Ctrl P</Kbd>
+            {/* Chuẩn ERP: một nút chính theo trạng thái – chưa chốt: "Chốt kết quả"; đã chốt: "In / xuất" */}
+            {locked && (
+              <Btn variant="danger-outline" icon={LockOpenIcon} onClick={() => setDialog("unlock")} data-testid="ranking-unlock">
+                {t("ui.results.unlock", "Mở chốt")}
+              </Btn>
+            )}
+            <Btn variant={locked ? "primary" : "secondary"} onClick={() => navigate(printPath({ dk: data.dk_id, content: data.content }))} data-testid="ranking-print">
+              {locked ? t("ui.results.print", "In / xuất") : t("ui.results.print_draft", "In bản nháp")}{" "}
+              <Kbd className={locked ? "!border-white/60 !text-white" : ""}>Ctrl P</Kbd>
             </Btn>
-            {locked ? (
-              <Btn variant="danger-outline" onClick={() => setDialog("unlock")} data-testid="ranking-unlock">
-                {t("ui.results.unlock", "Mở khoá")}
-              </Btn>
-            ) : (
-              <Btn variant="primary" disabled={!canLock} title={lockHint} onClick={() => setDialog("lock")} data-testid="ranking-lock">
-                {t("ui.results.lock", "Chốt kết quả")}
-              </Btn>
+            {!locked && (
+              <WithReason reason={lockHint}>
+                <Btn variant="primary" icon={LockClosedIcon} disabled={!canLock} title={lockHint} onClick={() => setDialog("lock")} data-testid="ranking-lock">
+                  {t("ui.results.lock", "Chốt kết quả")}
+                </Btn>
+              </WithReason>
             )}
           </>
         }
       />
-      {error && (
-        <p role="alert" className="mb-4 text-sm text-status-danger">
-          {error}
-        </p>
-      )}
-      {locked && data.changed && (
-        <div role="alert" className="mb-4 flex items-start gap-3 border-l-4 border-status-danger bg-ws-surface px-4 py-3 text-sm text-ws-text">
-          <ExclamationTriangleIcon className="h-5 w-5 shrink-0 text-status-danger" aria-hidden="true" />
-          {t("ui.results.changed_banner", "Điểm / kết quả trận đã thay đổi sau khi chốt (qua đồng bộ hoặc nhập gói). Tổng sắp vẫn dùng bản đã chốt. Mở khoá, kiểm tra rồi chốt lại.")}
-        </div>
-      )}
-
-      {isDk && data.courtPending?.length > 0 && (
-        <div role="status" className="mb-4 flex items-start gap-3 border-l-4 border-status-warning bg-ws-surface px-4 py-3 text-sm text-ws-text" data-testid="ranking-court-pending">
-          <ExclamationTriangleIcon className="h-5 w-5 shrink-0 text-status-warning" aria-hidden="true" />
-          <span>{courtPendingNote(t, data.courtPending)}</span>
-        </div>
-      )}
-      <div className="flex flex-col gap-6 xl:flex-row xl:items-start">
+      {/* Chuẩn ERP: mỗi vấn đề một dòng trạng thái "việc gì · cần làm gì" + nút xử lý */}
+      <div className="mb-4 flex flex-col gap-2 empty:hidden">
+        {error && (
+          <ResultStatus
+            tone="danger"
+            title={t("ui.results.action_failed", "Thao tác chưa thực hiện được")}
+            hint={error}
+            actions={[{ key: "retry", label: t("ui.results.reload", "Tải lại"), onClick: load }]}
+          />
+        )}
+        {locked && data.changed && (
+          <ResultStatus
+            tone="danger"
+            title={t("ui.results.changed_title", "Điểm đã thay đổi sau khi chốt")}
+            hint={t("ui.results.changed_banner2", "Có thay đổi qua đồng bộ hoặc nhập gói. Tổng sắp vẫn dùng bản đã chốt – mở chốt, kiểm tra rồi chốt lại")}
+            actions={[{ key: "unlock", label: t("ui.results.unlock_check", "Mở chốt để kiểm tra"), variant: "danger-outline", onClick: () => setDialog("unlock") }]}
+          />
+        )}
+        {isDk && data.courtPending?.length > 0 && (
+          <ResultStatus
+            tone="warning"
+            testid="ranking-court-pending"
+            title={courtPendingNote(t, data.courtPending)}
+            hint={t("ui.results.court_pending_hint", "Chờ sân đó gửi kết quả về (Nhóm sân) trước khi chốt và in bản chính thức")}
+            actions={[{ key: "court", label: t("ui.results.gap_open", "Xem Nhóm sân"), onClick: () => navigate("/management/court-group") }]}
+          />
+        )}
+        {!locked && lockTodo && (
+          <ResultStatus
+            tone={data.status === "pending" ? "info" : "warning"}
+            testid="ranking-lock-blocker"
+            title={t("ui.results.cannot_lock", { why: lockHint, defaultValue: "Chưa chốt được: {{why}}" })}
+            hint={lockTodo.hint}
+            actions={lockTodo.action ? [lockTodo.action] : null}
+          />
+        )}
+      </div>
+      {/* Chuẩn ERP: < 1536px bảng / nhánh dùng hết chiều ngang, khung bên chuyển xuống dưới (2 cột) để không phải cuộn ngang */}
+      <div className="flex flex-col gap-6 2xl:flex-row 2xl:items-start">
         <div className="min-w-0 flex-1">
           {isDk ? <DkMain t={t} data={data} navigate={navigate} /> : <PerformanceMain t={t} data={data} onDecide={(tie) => setDialog({ tie })} onRecord={(r) => navigate(printPath({ template: "record", dk: data.dk_id, content: data.content, match: r.id }))} />}
         </div>
 
-        <aside className="flex w-full shrink-0 flex-col gap-4 xl:w-[340px] min-[1800px]:w-[400px]">
+        <aside className="grid w-full shrink-0 grid-cols-1 items-start gap-4 lg:grid-cols-2 2xl:flex 2xl:w-[360px] 2xl:flex-col min-[1800px]:w-[400px]">
           {isDk ? <DkSide t={t} data={data} saving={saving} saveRules={saveRules} onBronze={decideBronze} /> : <PerformanceSide t={t} data={data} saving={saving} saveRules={saveRules} />}
           <StatusCard t={t} data={data} navigate={navigate} />
         </aside>
@@ -216,11 +271,11 @@ function PerformanceMain({ t, data, onDecide, onRecord }) {
         <div
           key={tie.turns.join("-")}
           role="status"
-          className="mb-4 flex items-center gap-3 rounded-lg border border-status-warning/40 bg-status-warning/10 px-4 py-3 text-sm text-ws-text"
+          className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-status-warning/40 bg-status-warning/10 px-4 py-3 text-sm text-ws-text"
           data-testid="ranking-tie"
         >
           <ExclamationTriangleIcon className="h-5 w-5 shrink-0 text-status-warning" aria-hidden="true" />
-          <span className="flex-1">{tieText(tie)}</span>
+          <span className="min-w-[220px] flex-1 break-words">{tieText(tie)}</span>
           {!data.locked && (!tie.resolved || tie.rule === "referee") && (
             <Btn size="sm" onClick={() => onDecide(tie)} data-testid="ranking-decide">
               {tie.resolved ? t("ui.results.decide_change", "Đổi quyết định") : t("ui.results.decide", "Tổng trọng tài quyết…")}
@@ -269,8 +324,8 @@ function PerformanceMain({ t, data, onDecide, onRecord }) {
                       {r.rank ?? "—"}
                       {r.needsDecision && <span className="sr-only"> {t("ui.results.shared_rank", "đồng hạng")}</span>}
                     </td>
-                    <td className={cx(ui.td, "font-mono tabular-nums", ui.muted)}>{pad2(r.turn)}</td>
-                    <td className={cx(ui.td, "min-w-[160px] font-medium")}>
+                    <td className={cx(ui.td, "tabular-nums", ui.muted)}>{pad2(r.turn)}</td>
+                    <td className={cx(ui.td, "min-w-[160px] max-w-[320px] break-words font-medium")}>
                       {r.name || "—"}
                       {r.running && (
                         <span className="ml-2 align-middle">
@@ -278,9 +333,9 @@ function PerformanceMain({ t, data, onDecide, onRecord }) {
                         </span>
                       )}
                     </td>
-                    <td className={cx(ui.td, "whitespace-nowrap", ui.muted)}>{r.unit || "—"}</td>
+                    <td className={cx(ui.td, "max-w-[200px] truncate whitespace-nowrap 2xl:max-w-[280px]", ui.muted)} title={r.unit || undefined}>{r.unit || "—"}</td>
                     {judgeCols.map((i) => (
-                      <td key={i} className={cx(ui.td, "text-right font-mono tabular-nums")}>
+                      <td key={i} className={cx(ui.td, "text-right tabular-nums")}>
                         {r.finished ? fmtScore(r.judges[i]) : "—"}
                       </td>
                     ))}
@@ -399,7 +454,11 @@ function DkMain({ t, data, navigate }) {
   return <FitBracket t={t} data={data} onOpen={open} />;
 }
 
-/** Thu nhỏ nhánh cho vừa chiều ngang khung (tối thiểu 55%, nhỏ hơn thì cuộn ngang) */
+/**
+ * Thu nhỏ nhánh cho vừa chiều ngang khung (tối thiểu 55%, nhỏ hơn thì cuộn ngang TRONG khung).
+ * Chuẩn ERP: nhánh lớn (16–32 VĐV) cuộn trong khung riêng cao tối đa theo cửa sổ; hàng tên vòng
+ * (Vòng 1/16 · Vòng 1/8 · Tứ kết · Bán kết · Chung kết) dính trên đầu khung khi cuộn dọc.
+ */
 function FitBracket({ t, data, onOpen }) {
   const ref = useRef(null);
   const [avail, setAvail] = useState(0);
@@ -410,14 +469,25 @@ function FitBracket({ t, data, onOpen }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const { width, height } = layoutBracket(data);
+  const { width, height, cols } = layoutBracket(data);
   const scale = avail ? Math.max(0.55, Math.min(1, avail / width)) : 1;
   return (
-    <Card className="overflow-x-auto p-6">
-      <div ref={ref} className="w-full">
-        <div style={{ width: width * scale, height: height * scale }}>
-          <div style={{ transform: `scale(${scale})`, transformOrigin: "top left", width }}>
-            <ResultBracket t={t} data={data} onOpen={onOpen} />
+    <Card padded={false} className="overflow-hidden">
+      <div className="max-h-[calc(100vh-220px)] min-h-[320px] overflow-auto px-6 pb-6" data-testid="result-bracket-panel">
+        <div ref={ref} className="w-full">
+          <div className="sticky top-0 z-10 -mx-6 mb-0 bg-ws-surface px-6 pb-2 pt-4" style={{ width: Math.max(avail, width * scale) + 48 }}>
+            <div className="relative h-5" style={{ width: width * scale }}>
+              {Array.from({ length: cols }, (_, r) => (
+                <div key={r} className="absolute whitespace-nowrap text-[13px] font-semibold text-ws-muted" style={{ left: r * (CARD_W + COL_GAP) * scale }}>
+                  {data.roundNames?.[r] || ""}
+                </div>
+              ))}
+            </div>
+          </div>
+          <div style={{ width: width * scale, height: (height - HEAD_H) * scale }}>
+            <div style={{ transform: `translateY(${-HEAD_H * scale}px) scale(${scale})`, transformOrigin: "top left", width }}>
+              <ResultBracket t={t} data={data} onOpen={onOpen} heads={false} />
+            </div>
           </div>
         </div>
       </div>
@@ -453,8 +523,8 @@ function DkSide({ t, data, saving, saveRules, onBronze }) {
             <li key={`${m.medal}-${m.name}`} className="flex items-center gap-3">
               <MedalDot medal={m.medal} size="h-4 w-4" />
               <div className="min-w-0">
-                <div className="truncate text-[15px] font-medium text-ws-text">{m.name}</div>
-                <div className="truncate text-[13px] text-ws-muted">{[t(MEDAL[m.medal].key, MEDAL[m.medal].label), m.unit].filter(Boolean).join(" · ")}</div>
+                <div className="break-words text-[15px] font-medium text-ws-text">{m.name}</div>
+                <div className="break-words text-[13px] text-ws-muted">{[t(MEDAL[m.medal].key, MEDAL[m.medal].label), m.unit].filter(Boolean).join(" · ")}</div>
               </div>
             </li>
           ))}
@@ -476,8 +546,9 @@ function DkSide({ t, data, saving, saveRules, onBronze }) {
                   aria-pressed={br.decided === c.name}
                   onClick={() => onBronze(br.decided === c.name ? "" : c.name)}
                   data-testid="ranking-bronze-pick"
+                  className="!h-auto min-h-8 !whitespace-normal py-1.5 text-left"
                 >
-                  <span className="truncate">{c.name}</span>
+                  <span className="min-w-0 break-words">{c.name}</span>
                   <span className="ml-auto text-xs opacity-80">{t("ui.results.bronze_semi", { n: c.matchNo, defaultValue: "thua bán kết trận {{n}}" })}</span>
                 </Btn>
               ))}

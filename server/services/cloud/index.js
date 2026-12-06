@@ -85,6 +85,7 @@ async function getStatus() {
         backupEnabled: s.backupEnabled !== false,
         backupBusy: backup.busy,
         backupStage: backup.stage || null,
+        backupDownload: backup.stage === 'download' ? backup.download || null : null,
         maxPhones: s.maxPhones ?? null,
         maxComputers: s.maxComputers ?? null,
         phones: phoneList,

@@ -14,7 +14,8 @@ export default function RefereeFormModal({ isOpen, onClose, mode, value, onChang
     <WsDialog
       open={isOpen}
       onClose={onClose}
-      title={isAdd ? t("ui.referee.add_title", "Thêm trọng tài") : t("ui.referee.edit_title", "Sửa trọng tài")}
+      // Chuẩn ERP: tiêu đề sửa gọi tên đối tượng
+      title={isAdd ? t("ui.referee.add_title", "Thêm trọng tài") : [t("ui.referee.edit_title", "Sửa trọng tài"), value.full_name].filter(Boolean).join(" – ")}
       description={t("ui.referee.form_desc", "Họ tên bắt buộc. Vai trò có thể đổi sau trong danh sách.")}
       footer={
         <>

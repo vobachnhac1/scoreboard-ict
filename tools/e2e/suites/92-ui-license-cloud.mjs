@@ -484,7 +484,7 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
     steps: ['Trang quản trị → Khách hàng → chi tiết → Lệnh từ xa → Gửi thông báo (tiêu đề + nội dung) → Gửi lệnh', 'App desktop: màn License bấm "Làm mới" (kiểm tra ngay thay vì chờ heartbeat)', 'Trang quản trị: Lịch sử lệnh → Làm mới'],
     expected: 'App hiện thông báo nổi đúng tiêu đề; lịch sử lệnh: "Chờ máy nhận" → "Hoàn tất"',
   }, async (c) => {
-    S.msgTitle = `Thông báo giải Vovinam Đồng Nai – ${tag}`;
+    S.msgTitle = `Thông báo giải Vovinam BTA – ${tag}`;
     S.msgBody = 'Dòng 1: Lịch thi đấu đổi sang 7 giờ sáng\nDòng 2: Đề nghị các đơn vị có mặt đúng giờ';
     const p = await adminCustomer('Lệnh từ xa');
     await p.locator('label.ant-radio-button-wrapper', { hasText: 'Gửi thông báo' }).click();
@@ -492,7 +492,8 @@ export default defineSuite({ id: 'ui-license-cloud', area: '10-license', title: 
     await p.getByLabel('Nội dung').fill(S.msgBody);
     await p.locator('button', { hasText: 'Gửi lệnh' }).click();
     await p.waitForSelector('text=/Đã tạo \\d+ lệnh/', { timeout: 15000 });
-    const hist = p.locator('.ant-card', { hasText: 'Lịch sử lệnh' });
+    // nút "Làm mới" có cả trong tab License (A18) → chỉ tìm trong tab Lệnh từ xa đang mở
+    const hist = p.locator('.ant-tabs-tabpane-active .ant-card', { hasText: 'Lịch sử lệnh' }).last();
     await hist.locator('tr', { hasText: S.msgTitle }).first().waitFor({ timeout: 15000 });
     c.check(/Chờ máy nhận/.test(await hist.locator('tr', { hasText: S.msgTitle }).first().innerText()), 'Lệnh mới không ở trạng thái "Chờ máy nhận"');
     await open(S.M1);

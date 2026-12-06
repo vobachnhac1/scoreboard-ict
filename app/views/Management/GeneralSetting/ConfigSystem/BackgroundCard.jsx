@@ -4,7 +4,7 @@
  */
 import React, { useRef } from 'react';
 import { PhotoIcon, SparklesIcon, TrashIcon } from '@heroicons/react/24/outline';
-import { cx, ui, Btn, IconBtn } from '../../../../components/ui';
+import { cx, ui, Btn } from '../../../../components/ui';
 import { suggestHeaderTextColor } from './fields';
 
 const SERVER = 'http://localhost:6789';
@@ -91,7 +91,7 @@ export default function BackgroundCard({ screen, watch, setValue, register, uplo
   };
 
   return (
-    <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+    <div className="rounded-lg border border-slate-200 p-4 dark:border-slate-700">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h3 className={cx('text-sm font-bold', ui.text)}>{label}</h3>
         <Btn size="xs" variant="soft" icon={SparklesIcon} onClick={autoSuggest} title={t('config_system.auto_suggest_tooltip')}>
@@ -159,12 +159,10 @@ export default function BackgroundCard({ screen, watch, setValue, register, uplo
                   {uploading ? t('config_system.uploading') : t('config_system.choose_image')}
                 </Btn>
                 {bgImage && (
-                  <IconBtn
-                    icon={TrashIcon}
-                    variant="danger-outline"
-                    label={t('config_system.delete_image')}
-                    onClick={() => setValue(`bg_${key}_image`, '')}
-                  />
+                  // Chuẩn ERP: nút có nhãn chữ + icon
+                  <Btn icon={TrashIcon} variant="danger-outline" onClick={() => setValue(`bg_${key}_image`, '')}>
+                    {t('config_system.delete_image')}
+                  </Btn>
                 )}
               </div>
               {bgImage && <p className={cx('truncate text-xs', ui.muted)} title={bgImage}>{bgImage}</p>}

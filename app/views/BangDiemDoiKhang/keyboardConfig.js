@@ -1065,6 +1065,13 @@ export function createKeyDownHandler({
         // ========== PHÍM HỆ THỐNG (Luôn hoạt động) ==========
         if (e.key === systemKeys.GO_BACK) { // Escape
             e.preventDefault();
+            // Figma A6/B5/B6: Esc trong hộp xác nhận chỉ đóng hộp (= Ở lại / Giữ kết quả), không mở tiếp hộp "thoát"
+            if (isConfirmOpen) return;
+            // Figma B1: Esc đóng Lịch sử (F4) thay vì hỏi thoát bảng điểm
+            if (showHistoryModal) {
+                setShowHistoryModal(false);
+                return;
+            }
             btnGoBack();
             return;
         }
@@ -1131,6 +1138,17 @@ export function createKeyDownHandler({
             return;
         }
 
+        // Figma B1/B1b: Ctrl Z (Hoàn tác) / Ctrl Y (Làm lại) dùng được cả khi đang mở Lịch sử (F4)
+        const onlyHistoryOpen = showHistoryModal && !showConfigModal && !showConnectionModal && !showMatchListModal && !isConfirmOpen;
+        if (e.ctrlKey && (key === "z" || key === "y") && onlyHistoryOpen) {
+            e.preventDefault();
+            if (!h.isBreakTime) {
+                if (key === "z") h.undoLastAction();
+                else if (h.redoLastAction) h.redoLastAction();
+            }
+            return;
+        }
+
         // ========== TẮT TẤT CẢ HOTKEY KHÁC KHI ĐANG MỞ MODAL ==========
         // (kể cả danh sách trận F6 và hộp xác nhận – trước đây gõ Q/Space khi đang mở vẫn cộng điểm/chạy giờ)
         if (showConfigModal || showHistoryModal || showConnectionModal || showMatchListModal || isConfirmOpen) {
@@ -1144,6 +1162,15 @@ export function createKeyDownHandler({
             e.preventDefault();
             if (!h.isBreakTime) {
                 h.undoLastAction();
+            }
+            return;
+        }
+
+        // Figma B1b: Ctrl+Y – Làm lại thao tác vừa hoàn tác (không keymap nào dùng ctrl+y)
+        if (e.ctrlKey && key === "y") {
+            e.preventDefault();
+            if (!h.isBreakTime && h.redoLastAction) {
+                h.redoLastAction();
             }
             return;
         }

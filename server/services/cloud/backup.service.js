@@ -286,6 +286,10 @@ class CloudBackupService {
         const rawPath = gzPath.replace(/\.gz$/, '');
         try {
             const res = await axios({ method: 'GET', url: info.url, responseType: 'stream', timeout: 10 * 60 * 1000 });
+            // Figma S2d: báo dung lượng đã tải cho hộp tiến độ
+            const total = Number(res.headers?.['content-length']) || Number(info.sizeBytes) || null;
+            this.download = { done: 0, total };
+            res.data.on('data', (chunk) => { if (this.download) this.download.done += chunk.length; });
             await pipeline(res.data, fs.createWriteStream(gzPath));
             if (this.busy === 'RESTORE') this.stage = 'verify';
         } catch (err) {
@@ -489,6 +493,7 @@ class CloudBackupService {
             rm(srcPath);
             this.busy = null;
             this.stage = null;
+            this.download = null;
         }
     }
 

@@ -32,11 +32,12 @@ export default function CourtGapBanner({ t, gaps, className = "" }) {
   return (
     <div
       role="status"
-      className={`flex items-start gap-3 border-l-4 border-status-warning bg-ws-surface px-4 py-3 text-sm text-ws-text ${className}`}
+      /* Chuẩn ERP: nền vàng nhạt cho nổi bật, viền trái nhấn → không bo góc */
+      className={`flex flex-wrap items-start gap-x-3 gap-y-2 border-l-4 border-status-warning bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-100 ${className}`}
       data-testid="results-court-gap"
     >
-      <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0 text-status-warning" aria-hidden="true" />
-      <p className="min-w-0 flex-1">
+      <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+      <p className="min-w-[220px] flex-1 break-words">
         {gaps.courts.map((c) => courtGapText(t, c)).join(". ")}.{" "}
         {t("ui.results.gap_effect", "Bản in kết quả nội dung đó và tổng sắp huy chương sẽ ghi \"Tạm tính\", không có chữ ký.")}
       </p>

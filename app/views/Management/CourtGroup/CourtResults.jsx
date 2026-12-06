@@ -28,7 +28,7 @@ const kb = (n) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 102
 const Row = ({ label, value, tone }) => (
   <div className="flex items-center justify-between gap-4 py-1.5 text-sm">
     <span className={ui.muted}>{label}</span>
-    <span className={cx("font-mono tabular-nums", tone || ui.text)}>{value}</span>
+    <span className={cx("tabular-nums", tone || ui.text)}>{value}</span>
   </div>
 );
 
@@ -296,7 +296,7 @@ export function WebUploadDialog({ onClose, onLink }) {
             <div key={c.label || "none"}>
               <div className="flex items-center justify-between text-sm">
                 <span className={cx("font-medium", ui.text)}>{c.unassigned ? t("ui.web.unassigned", "Chưa chia sân") : c.label}{c.self ? ` · ${t("ui.split.this_machine", "máy này")}` : ""}</span>
-                <span className={cx("font-mono tabular-nums", ui.text)}>{c.done} / {c.total} {t("ui.web.matches", "trận")}</span>
+                <span className={cx("tabular-nums", ui.text)}>{c.done} / {c.total} {t("ui.web.matches", "trận")}</span>
               </div>
               <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
                 <div className={cx("h-full rounded-full", c.self ? "bg-emerald-600" : "bg-blue-700")} style={{ width: `${c.total ? Math.round((c.done / c.total) * 100) : 0}%` }} />

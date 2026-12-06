@@ -8,6 +8,7 @@ import { usePackageAccess, PACKAGE_TIERS, getPackageTier } from "../../component
 import { Btn, Kbd, PageHeader, StatCard, StatusChip, cx, ui } from "../../components/ui";
 import { SUPPORT_PHONE, SUPPORT_PHONE_TEL } from "../../common/contact";
 import LicenseActivationForm, { Notice } from "../LicenseActivation/LicenseActivationForm";
+import LicenseStatusLines from "../LicenseActivation/LicenseStatusLines";
 import { tierLabel } from "../LicenseActivation/licenseUtils";
 
 const COMPETITION_PATH = "/management/general-setting/competition-management";
@@ -38,7 +39,7 @@ const useOverview = () => {
 const Panel = ({ title, actions, className = "", children, ...rest }) => (
   <section className={cx(ui.card, "flex flex-col px-6 py-5", className)} {...rest}>
     <div className="flex items-center gap-3 pb-3">
-      <h2 className="min-w-0 flex-1 text-[20px] font-semibold leading-7 text-ws-text">{title}</h2>
+      <h2 className="min-w-0 flex-1 text-base font-semibold leading-6 text-ws-text">{title}</h2>
       {actions}
     </div>
     {children}
@@ -49,7 +50,7 @@ const Panel = ({ title, actions, className = "", children, ...rest }) => (
 const StepRow = ({ no, title, desc, status, to, locked, first }) => {
   const body = (
     <>
-      <span className="w-4 shrink-0 font-mono text-sm font-medium text-ws-muted">{no}</span>
+      <span className="w-4 shrink-0 tabular-nums text-sm font-medium text-ws-muted">{no}</span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm leading-5">
         <span className="truncate font-medium text-ws-text">{title}</span>
         {desc && <span className="truncate text-ws-muted">{desc}</span>}
@@ -87,7 +88,7 @@ export default function Dashboard() {
   const [successMsg, setSuccessMsg] = useState(false);
   const successTimer = useRef(null);
 
-  const { valid, revoked, packageName, expirationDate, daysRemaining } = useSelector((state) => state.license);
+  const { valid, revoked, packageName, expirationDate, daysRemaining, deviceRemoved, requireOnline } = useSelector((state) => state.license);
   const isActivated = valid && !revoked;
 
   useEffect(() => () => clearTimeout(successTimer.current), []);
@@ -126,16 +127,44 @@ export default function Dashboard() {
       t("ui.dashboard.step_connect", "Kết nối giám định"),
       t("ui.dashboard.step_match_print", "Vào trận và in kết quả"),
     ];
+    // Chuẩn ERP / Figma M1b: nói rõ VÌ SAO chưa dùng được (bị gỡ máy / cần xác thực lại / hết hạn) + việc cần làm
+    const expired = !!expirationDate && new Date(expirationDate).getTime() < Date.now();
+    const goLicense = () => navigate("/license-activation");
+    const causeLines = [
+      deviceRemoved && {
+        key: "removed",
+        tone: "danger",
+        title: t("ui.cloud.device_removed_title", "Máy này đã bị gỡ khỏi bản quyền"),
+        hint: t("ui.dashboard.removed_hint", "Dữ liệu giải vẫn còn nguyên. Nhập lại mã bên dưới để kích hoạt lại."),
+      },
+      requireOnline && {
+        key: "online",
+        tone: "danger",
+        title: t("ui.cloud.require_online", "Cần kết nối internet để xác thực bản quyền"),
+        hint: t("ui.dashboard.online_hint", "Kết nối internet rồi mở License & gói để xác thực lại."),
+        actions: [{ key: "lic", label: t("ui.dashboard.open_license", "Mở License & gói"), variant: "primary", onClick: goLicense }],
+      },
+      // Thu hồi đã có thông báo riêng trong form kích hoạt → ở đây chỉ báo hết hạn
+      !deviceRemoved && !requireOnline && !revoked && expired && {
+        key: "expired",
+        tone: "danger",
+        title: t("ui.dashboard.expired_title", "Bản quyền đã hết hạn"),
+        hint: t("ui.dashboard.expired_hint", { phone: SUPPORT_PHONE, defaultValue: "Gia hạn hoặc nhập mã mới. Gọi {{phone}} hoặc liên hệ đại lý." }),
+        actions: [{ key: "renew", label: t("ui.license.contact_renew", "Liên hệ gia hạn"), onClick: () => navigate("/about-us") }],
+      },
+    ];
     return (
       <div className="flex flex-col">
         <PageHeader eyebrow="DigiSports" title={t("ui.dashboard.activate_page_title", "Kích hoạt để bắt đầu")} />
         <div className="flex w-full max-w-[880px] flex-col gap-6">
-          <section className={cx(ui.card, "flex flex-col gap-4 px-8 py-7")} aria-labelledby="dash-activate">
-            <h2 id="dash-activate" className="text-2xl font-semibold leading-8 text-ws-text">
+          <LicenseStatusLines lines={causeLines} />
+          <section className={cx(ui.card, "flex flex-col gap-4 px-5 py-6 sm:px-8 sm:py-7")} aria-labelledby="dash-activate">
+            <h2 id="dash-activate" className="text-base font-semibold leading-6 text-ws-text">
               {t("ui.dashboard.activate_title2", "Nhập mã bản quyền")}
             </h2>
-            <p className="text-base leading-6 text-ws-muted">
-              {t("ui.dashboard.activate_desc", "Mã có dạng XXXX-XXXX-XXXX-XXXX, gửi kèm khi mua gói. Cần internet ở lần kích hoạt đầu tiên.")}
+            <p className="text-sm leading-6 text-ws-muted">
+              {/* Đúng dạng mã thật do máy chủ cấp (bản cũ ghi XXXX-XXXX-XXXX-XXXX) */}
+              {t("ui.dashboard.activate_desc2", "Mã có dạng LIC-XXXXXXXX-XXXXXXXX-XXXXXXXX, gửi kèm khi mua gói. Dán vào ô dưới rồi bấm Enter. Cần internet ở lần kích hoạt đầu tiên.")}
             </p>
             <LicenseActivationForm id="dashboard-license-key" onSuccess={handleActivated} />
             <p className="text-sm text-ws-muted">
@@ -323,7 +352,8 @@ export default function Dashboard() {
           />
         </div>
 
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_620px]">
+        {/* Chuẩn ERP: màn 1366 chia đôi để danh sách quy trình không bị cắt chữ; từ 1536px giữ cột phải 620px (Figma) */}
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-6 xl:grid-cols-2 2xl:grid-cols-[minmax(0,1fr)_620px]">
           <Panel
             title={t("ui.dashboard.flow_title", "Quy trình tổ chức giải")}
             actions={

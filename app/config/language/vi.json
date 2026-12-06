@@ -3005,7 +3005,7 @@
       "quyen_disabled": "Bảng điểm Quyền đang tắt. Bật “Dùng bảng điểm Quyền” trong Cấu hình thi đấu › Chế độ áp dụng."
     },
     "config": {
-      "logo_desc": "Logo hiển thị trên đầu các bảng điểm theo thứ tự. Thay đổi logo được lưu ngay.",
+      "logo_desc": "Logo hiển thị trên đầu các bảng điểm theo thứ tự. Chưa thêm logo nào thì dùng logo DigiSports. Thay đổi được lưu khi bấm Lưu cấu hình.",
       "no_file": "Chưa chọn tệp (JPG, PNG, GIF, WEBP, SVG – tối đa 5MB)",
       "loading": "Đang tải…",
       "suggested_colors": "Màu gợi ý",

@@ -44,6 +44,12 @@ const useConfirmModal = () => {
         confirmText: options.confirmText || t('common.ok'),
         cancelText: options.cancelText || t('common.cancel'),
         showCancel: true,
+        // Figma A6/B5: tuỳ chọn thêm (xem ConfirmModal) – không truyền thì như cũ
+        note: options.note,
+        detail: options.detail,
+        safePrimary: !!options.safePrimary,
+        cancelKey: options.cancelKey,
+        confirmKey: options.confirmKey,
         onConfirm: () => {
           closeModal();
           resolve(true);
@@ -72,6 +78,11 @@ const useConfirmModal = () => {
         confirmText: options.confirmText || t('common.ok'),
         cancelText: options.cancelText || t('common.cancel'),
         showCancel: true,
+        // Figma B5/B6: safePrimary = nút an toàn là nút chính (Esc/Enter), nút mất dữ liệu chỉ viền đỏ, không phím
+        detail: options.detail,
+        safePrimary: !!options.safePrimary,
+        cancelKey: options.cancelKey,
+        confirmKey: options.confirmKey,
         onConfirm: () => {
           closeModal();
           resolve(true);

@@ -254,7 +254,7 @@ export default function CourtSplit() {
                       </span>
                     ) : null}
                   </div>
-                  <span className={cx("font-mono text-lg font-semibold tabular-nums", ui.text)}>{t("ui.split.n_matches", "{{count}} trận", { count: col.count })}</span>
+                  <span className={cx(" text-lg font-semibold tabular-nums", ui.text)}>{t("ui.split.n_matches", "{{count}} trận", { count: col.count })}</span>
                 </div>
                 <div className={cx("text-xs", ui.muted)}>{fmtDuration(col.count * MINUTES_PER_MATCH, t)}</div>
                 <ul className="divide-y divide-slate-100 border-t border-slate-100 dark:divide-slate-700 dark:border-slate-700">
@@ -279,7 +279,7 @@ export default function CourtSplit() {
                               {describePart(matches, c.matches.length, t)}
                             </span>
                           </span>
-                          <span className={cx("font-mono text-sm tabular-nums", ui.text)}>{t("ui.split.n_matches", "{{count}} trận", { count: matches.length })}</span>
+                          <span className={cx(" text-sm tabular-nums", ui.text)}>{t("ui.split.n_matches", "{{count}} trận", { count: matches.length })}</span>
                         </button>
                         {exp ? (
                           <div className="mt-2 grid max-h-64 grid-cols-1 gap-1 overflow-auto pl-6 sm:grid-cols-2">

@@ -1,19 +1,24 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
-import { Btn, Card, Checkbox, Kbd, PageHeader, cx, ui } from "../../../components/ui";
+import { Btn, Card, Checkbox, Kbd, PageHeader, WithReason, cx, ui } from "../../../components/ui";
+import ResultStatus from "./ResultStatus";
 import { printContext } from "../Draw/drawUtils";
 import { MEDAL, RESULTS_PATH, api, disciplineLabel, errMsg, fmtClock, fmtDateTime, pad2 } from "./resultsUtils";
 import CourtGapBanner from "./CourtGapBanner";
 import { A4, buildPages, signerList } from "./ResultPrintPages";
 import { A4_LANDSCAPE, certEntries, certPages, recordPages } from "./ResultRecordPages";
+import { recordPagesA5 } from "./ResultRecordA5";
+import { A5 } from "./PrintA5";
 
 /**
  * Figma R6 · In / xuất kết quả. Trái: mẫu in, phạm vi, số bản, phần kèm theo. Phải: xem trước đúng trang sẽ in.
  * In → hộp in của hệ thống; Xuất PDF (app desktop) và Xuất Excel lưu file.
  * Query: ?dk=&content= (Nội dung này) · ?scope=locked · ?template=tally&disc= · ?template=record&match= (một trận / lượt) · ?template=cert
+ * Khổ giấy: biên bản nhớ riêng (opts.recordPaper, mặc định A5 – trang dựng đúng khổ A5, ResultRecordA5.jsx);
+ * các mẫu khác dùng opts.paper (mặc định A4; chọn A5 thì trang A4 thu theo tỉ lệ 1/√2 như trước).
  */
 const PREVIEW_SCALE = 0.62;
 const OPTS_KEY = "ds.results.print";
@@ -25,7 +30,7 @@ function buildAll({ t, job, ctx, opts }) {
   const one =
     job.template === "cert"
       ? certPages({ t, contents: job.contents, ctx, opts, printedAt })
-      : job.contents.flatMap((d) => recordPages({ t, d, records: job.records[job.recKey(d)] || [], ctx, opts, printedAt }));
+      : job.contents.flatMap((d) => (job.a5 ? recordPagesA5 : recordPages)({ t, d, records: job.records[job.recKey(d)] || [], ctx, opts, printedAt }));
   const copies = Math.max(1, Math.min(10, Number(opts.copies) || 1));
   return Array.from({ length: copies }, (_, c) => one.map((p) => React.cloneElement(p, { key: `${c}-${p.key}` }))).flat();
 }
@@ -34,6 +39,17 @@ const fileSafe = (s) => String(s || "").replace(/[\\/:*?"<>|]+/g, "-").trim().sl
 
 export default function PrintCenter({ t }) {
   const { search } = useLocation();
+  const navigate = useNavigate();
+  // Chuẩn ERP: khung xem trước co theo chiều ngang còn lại (trang A4 ngang không tràn ở 1366px)
+  const previewRef = useRef(null);
+  const [previewW, setPreviewW] = useState(0);
+  useLayoutEffect(() => {
+    const el = previewRef.current;
+    if (!el) return undefined;
+    const ro = new ResizeObserver(([e]) => setPreviewW(e.contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const q = new URLSearchParams(search);
   const ctxDk = q.get("dk") ? Number(q.get("dk")) : null;
   const ctxContent = q.get("content");
@@ -102,23 +118,41 @@ export default function PrintCenter({ t }) {
     };
   }, [template, contents, scope]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const jobOf = () => (template === "tally" ? { template, tally } : { template, contents, records, recKey });
+  // Khổ giấy: biên bản mặc định A5 (dựng đúng khổ), mẫu khác mặc định A4
+  const paperKey = template === "record" ? "recordPaper" : "paper";
+  const a5 = (opts[paperKey] || (template === "record" ? "A5" : "A4")) === "A5";
+  const a5Native = a5 && template === "record";
+  const jobOf = () => (template === "tally" ? { template, tally } : { template, contents, records, recKey, a5: a5Native });
   const pages = useMemo(() => {
     if (!ctx) return [];
     if (template === "tally") return tally ? buildAll({ t, job: jobOf(), ctx, opts: { ...opts, copies: 1 } }) : [];
     return buildAll({ t, job: jobOf(), ctx, opts: { ...opts, copies: 1 } });
-  }, [ctx, template, tally, contents, records, opts, t]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ctx, template, tally, contents, records, opts, a5Native, t]); // eslint-disable-line react-hooks/exhaustive-deps
   const printPages = useMemo(
     () => (job && ctx ? buildAll({ t, job: jobOf(), ctx, opts }) : null),
     [job] // eslint-disable-line react-hooks/exhaustive-deps
   );
   const landscape = template === "cert";
-  const paper = landscape ? A4_LANDSCAPE : A4;
-  // Khổ A5: trang dựng theo A4 rồi thu theo tỉ lệ A5/A4 (1/√2) khi xem trước, in và xuất PDF
-  const a5 = opts.paper === "A5";
-  const zoom = a5 ? Math.SQRT1_2 : 1;
+  const paper = landscape ? A4_LANDSCAPE : a5Native ? A5 : A4;
+  // Biên bản A5: trang đúng khổ A5, không thu nhỏ. Mẫu khác ở khổ A5: trang dựng theo A4 rồi thu theo tỉ lệ A5/A4 (1/√2)
+  const zoom = a5 && !a5Native ? Math.SQRT1_2 : 1;
   const drafts = template === "tally" ? (tally && !tally.final ? 1 : 0) : contents.filter((d) => !d.locked).length;
   const canPrint = pages.length > 0 && !busy;
+  const printBlock = !pages.length
+    ? template !== "tally" && scope === "pick" && !picked.length
+      ? t("ui.results.print_need_pick", "Chọn ít nhất một nội dung ở mục Phạm vi")
+      : template !== "tally" && scope === "locked" && !lockedList.length
+      ? t("ui.results.print_none_locked", "Chưa có nội dung nào đã chốt – chọn “Nội dung này” hoặc “Chọn…” để in bản nháp")
+      : t("ui.results.preview_empty", "Chưa có trang để in – chọn nội dung")
+    : null;
+  // Biên bản A5 xem trước tới 100% (đúng cỡ giấy ở 96 dpi) để đọc được; mẫu khác giữ tỉ lệ cũ
+  const maxScale = a5Native ? 1 : PREVIEW_SCALE;
+  const scale = Math.min(maxScale, previewW ? (previewW - 8) / (paper.w * zoom) : maxScale);
+  // Thiếu dữ liệu cho bản in → báo trước khi in (logo, tên người ký, nội dung chưa chốt)
+  const signerNames = ctx?.rules?.signers || {};
+  const missingSigners = opts.signers && ctx && template !== "tally" && template !== "cert"
+    ? [!signerNames.secretary && t("ui.results.pr_secretary", "Thư ký"), !signerNames.head && t("ui.results.pr_head", "Trưởng ban tổ chức")].filter(Boolean)
+    : [];
 
   // Gắn trang in vào body rồi gọi lệnh in / xuất PDF
   useEffect(() => {
@@ -314,26 +348,69 @@ export default function PrintCenter({ t }) {
         title={t("ui.results.print_title", "In / xuất kết quả")}
         actions={
           <>
-            <Btn disabled={!canPrint} onClick={exportExcel} data-testid="print-excel">
-              {t("ui.results.export_excel", "Xuất Excel")}
-            </Btn>
-            <Btn disabled={!canPrint} onClick={() => run("pdf")} data-testid="print-pdf">
-              {t("ui.results.export_pdf", "Xuất PDF")}
-            </Btn>
-            <Btn variant="primary" disabled={!canPrint} loading={busy} onClick={() => run("print")} data-testid="print-go">
-              {t("ui.results.print_go", "In")} <Kbd className="!border-white/60 !text-white">Ctrl P</Kbd>
-            </Btn>
+            {/* Chuẩn ERP: nút khoá có lý do; một nút chính "In" */}
+            <WithReason reason={busy ? null : printBlock}>
+              <Btn disabled={!canPrint} onClick={exportExcel} data-testid="print-excel">
+                {t("ui.results.export_excel", "Xuất Excel")}
+              </Btn>
+            </WithReason>
+            <WithReason reason={busy ? null : printBlock}>
+              <Btn disabled={!canPrint} onClick={() => run("pdf")} data-testid="print-pdf">
+                {t("ui.results.export_pdf", "Xuất PDF")}
+              </Btn>
+            </WithReason>
+            <WithReason reason={busy ? null : printBlock}>
+              <Btn variant="primary" disabled={!canPrint} loading={busy} onClick={() => run("print")} data-testid="print-go">
+                {t("ui.results.print_go", "In")} <Kbd className="!border-white/60 !text-white">Ctrl P</Kbd>
+              </Btn>
+            </WithReason>
           </>
         }
       />
-      {error && (
-        <p role="alert" className="mb-4 text-sm text-status-danger">
-          {error}
-        </p>
-      )}
+      <div className="mb-4 flex flex-col gap-2 empty:hidden">
+        {error && (
+          <ResultStatus
+            tone="danger"
+            title={t("ui.results.print_failed", "Chưa in / xuất được")}
+            hint={error}
+            actions={[{ key: "retry", label: t("ui.results.reload", "Tải lại"), onClick: load }]}
+          />
+        )}
+        {drafts > 0 && (
+          <ResultStatus
+            tone="warning"
+            testid="print-draft-warning"
+            title={
+              template === "tally"
+                ? t("ui.results.print_tally_draft", "Tổng sắp đang tạm tính – bản in ghi “Tạm tính”")
+                : t("ui.results.print_drafts", { n: drafts, defaultValue: "{{n}} nội dung chưa chốt sẽ in BẢN NHÁP" })
+            }
+            hint={t("ui.results.print_drafts_hint", "Chốt kết quả trước nếu cần bản chính thức có chữ ký và mã xác thực")}
+            actions={[{ key: "go", label: t("ui.results.go_need_lock", "Xem nội dung chờ chốt"), onClick: () => navigate(`${RESULTS_PATH}?status=complete`) }]}
+          />
+        )}
+        {opts.logos && ctx && !ctx.logos?.length && (
+          <ResultStatus
+            tone="info"
+            testid="print-missing-logo"
+            title={t("ui.results.print_no_logo", "Chưa có logo giải / BTC")}
+            hint={t("ui.results.print_no_logo_hint", "Bản in sẽ không có logo. Thêm logo ở Cấu hình thi đấu hoặc bỏ chọn “Logo giải và logo BTC”")}
+            actions={[{ key: "cfg", label: t("ui.results.open_config", "Mở Cấu hình thi đấu"), onClick: () => navigate("/management/general-setting/config-system") }]}
+          />
+        )}
+        {missingSigners.length > 0 && (
+          <ResultStatus
+            tone="info"
+            testid="print-missing-signers"
+            title={t("ui.results.print_no_signers", { list: missingSigners.join(", "), defaultValue: "Chưa nhập tên {{list}}" })}
+            hint={t("ui.results.print_no_signers_hint", "Khối chữ ký sẽ để trống tên – nhập ở mục Kèm theo bên trái")}
+            actions={[{ key: "fill", label: t("ui.results.fill_signers", "Nhập tên"), onClick: () => document.getElementById(!signerNames.secretary ? "print-signer-secretary" : "print-signer-head")?.focus() }]}
+          />
+        )}
+      </div>
       <CourtGapBanner t={t} gaps={tally?.courtGaps} className="mb-4" />
       <div className="flex flex-col gap-6 xl:flex-row xl:items-start">
-        <Card className="flex w-full shrink-0 flex-col gap-6 p-5 xl:w-[440px]">
+        <Card className="flex w-full shrink-0 flex-col gap-6 p-5 xl:w-[400px] 2xl:w-[440px]">
           <fieldset>
             <legend className="mb-2 text-sm font-medium text-ws-text">{t("ui.results.tpl", "Mẫu in")}</legend>
             <div className="flex flex-col gap-2">
@@ -401,7 +478,7 @@ export default function PrintCenter({ t }) {
                 <label htmlFor="print-paper" className="mb-1 block text-xs text-ws-muted">
                   {t("ui.results.paper_size", "Khổ")}
                 </label>
-                <select id="print-paper" className={ui.input} value={a5 ? "A5" : "A4"} onChange={(e) => setOpt("paper", e.target.value)} data-testid="print-paper">
+                <select id="print-paper" className={ui.input} value={a5 ? "A5" : "A4"} onChange={(e) => setOpt(paperKey, e.target.value)} data-testid="print-paper">
                   <option value="A4">{landscape ? t("ui.results.paper_a4l", "A4 ngang") : t("ui.results.paper_a4p", "A4 dọc")}</option>
                   <option value="A5">{landscape ? t("ui.results.paper_a5l", "A5 ngang") : t("ui.results.paper_a5p", "A5 dọc")}</option>
                 </select>
@@ -427,7 +504,7 @@ export default function PrintCenter({ t }) {
                   ["head", signers[2].role],
                 ].map(([k, role]) => (
                   <label key={k} className="flex items-center gap-2 text-sm">
-                    <span className="w-36 shrink-0 text-ws-muted">{role}</span>
+                    <span className="w-32 shrink-0 text-ws-muted">{role}</span>
                     <input
                       id={`print-signer-${k}`}
                       className={cx(ui.input, "h-9")}
@@ -445,7 +522,7 @@ export default function PrintCenter({ t }) {
           </fieldset>
         </Card>
 
-        <div className="min-w-0 flex-1 rounded-xl bg-ws-subtle p-6">
+        <div ref={previewRef} className="min-w-0 flex-1 rounded-lg bg-ws-subtle p-4 2xl:p-6">
           <p className="mb-3 text-center text-sm text-ws-muted" data-testid="print-preview-info">
             {pages.length
               ? t("ui.results.preview_n", { n: pages.length * (Number(opts.copies) || 1), defaultValue: "Xem trước · {{n}} trang" })
@@ -454,8 +531,8 @@ export default function PrintCenter({ t }) {
           </p>
           <div className="ds-print-preview mx-auto flex flex-col items-center gap-4" data-testid="print-preview">
             {pages.map((p, i) => (
-              <div key={i} className="overflow-hidden bg-white shadow-lg" style={{ width: paper.w * PREVIEW_SCALE * zoom, height: paper.h * PREVIEW_SCALE * zoom }} data-paper={a5 ? "A5" : "A4"}>
-                <div style={{ transform: `scale(${PREVIEW_SCALE * zoom})`, transformOrigin: "top left", width: paper.w }}>{p}</div>
+              <div key={i} className="overflow-hidden bg-white shadow-lg" style={{ width: paper.w * scale * zoom, height: paper.h * scale * zoom }} data-paper={a5 ? "A5" : "A4"}>
+                <div style={{ transform: `scale(${scale * zoom})`, transformOrigin: "top left", width: paper.w }}>{p}</div>
               </div>
             ))}
           </div>
@@ -464,7 +541,7 @@ export default function PrintCenter({ t }) {
 
       {printPages &&
         createPortal(
-          <div className="ds-print-root" data-testid="results-print" data-paper={a5 ? "A5" : "A4"} style={a5 ? { zoom } : undefined}>
+          <div className="ds-print-root" data-testid="results-print" data-paper={a5 ? "A5" : "A4"} style={zoom !== 1 ? { zoom } : undefined}>
             <style>{`@media print { @page { size: ${a5 ? "A5" : "A4"} ${landscape ? "landscape" : "portrait"}; margin: 0; } body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }`}</style>
             {printPages}
           </div>,

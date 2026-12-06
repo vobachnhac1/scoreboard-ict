@@ -2,14 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import {
-  CheckCircleIcon,
-  ExclamationTriangleIcon,
-  WifiIcon,
-  KeyIcon,
-  ShieldExclamationIcon,
-  XCircleIcon,
-} from "@heroicons/react/24/outline";
+import { WifiIcon, ShieldExclamationIcon } from "@heroicons/react/24/outline";
 import {
   checkLicenseStatus,
   setLicenseStatus,
@@ -17,10 +10,11 @@ import {
   revokeDeviceLicense,
 } from "../../config/redux/controller/licenseSlice";
 import { getPackageTier } from "../../components/FeatureLock";
-import { Btn, Card, InfoList, Kbd, PageHeader, ProgressBar, StatusChip, WsDialog, cx, ui } from "../../components/ui";
+import { Btn, Card, InfoList, Kbd, PageHeader, ProgressBar, StatusChip, WithReason, WsDialog, cx, ui } from "../../components/ui";
 import { PORTAL_LOGIN_URL, SUPPORT_PHONE, SUPPORT_PHONE_TEL, WEBSITE_URL } from "../../common/contact";
 import MachineInfoCard from "./MachineInfoCard";
-import LicenseActivationForm, { Notice } from "./LicenseActivationForm";
+import LicenseActivationForm from "./LicenseActivationForm";
+import LicenseStatusLines from "./LicenseStatusLines";
 import { PLAN_TIERS, fmtDate, getPlanFeatures, maskKey, remainingPercent, tierLabel } from "./licenseUtils";
 import { cloudApi, fmtDateTime, openCustomerPortal } from "../../common/cloudApi";
 
@@ -160,6 +154,82 @@ export default function LicenseActivation() {
   const phonesOnline = (cloud?.phones || []).filter((p) => p.connected).length;
   const nearExpiry = daysRemaining != null && daysRemaining <= 30;
 
+  // Chuẩn ERP / Figma M10 · S3c: mỗi sự cố một dòng "nguyên nhân · cần làm gì" + nút xử lý
+  const focusKeyInput = () => {
+    const el = document.getElementById("license-page-key");
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    el?.focus();
+  };
+  const offlineDays = cloud?.offline && !cloud.offline.requireOnline ? cloud.offline.daysLeft : null;
+  const serverDown = isActivated && !requireOnline && !deviceRemoved && cloud?.license && (!cloud.connected || !!cloud.lastHeartbeatError);
+  const statusLines = [
+    lockedFrom && !isActivated && !showSuccess && {
+      key: "locked",
+      tone: "warning",
+      title: t("ui.license.locked_from", { name: lockedFrom, defaultValue: "Cần kích hoạt để dùng {{name}}" }),
+      hint: t("ui.license.locked_from_desc", "Nhập mã bản quyền bên dưới. Mục này mở ngay sau khi kích hoạt xong."),
+      actions: [{ key: "focus", label: t("ui.license.enter_key", "Nhập mã"), onClick: focusKeyInput }],
+    },
+    revokeMsg && {
+      key: "revoke",
+      tone: revokeMsg.success ? "success" : "danger",
+      title: String(revokeMsg.text),
+      hint: revokeMsg.success ? t("ui.license.revoked_hint", "Lượt máy đã được trả lại. Nhập mã để kích hoạt lại khi cần.") : t("ui.license.revoke_fail_hint", "Kiểm tra internet rồi thử lại."),
+    },
+    requireOnline && {
+      key: "online",
+      tone: "danger",
+      icon: WifiIcon,
+      title: t("ui.cloud.require_online", "Cần kết nối internet để xác thực bản quyền"),
+      hint:
+        cloud?.offline?.reason === "CLOCK_ROLLBACK"
+          ? t("ui.license.require_online_clock", "Đồng hồ máy bị chỉnh lùi. Chỉnh lại ngày giờ, kết nối internet rồi bấm Kiểm tra lại.")
+          : t("ui.cloud.require_online_desc", "Máy đã dùng ngoại tuyến quá lâu hoặc đồng hồ máy bị chỉnh lùi. Hãy kết nối internet rồi bấm Kiểm tra lại."),
+      // Một nút chính cho trạng thái "cần xác thực lại"
+      actions: [{ key: "recheck", label: t("ui.cloud.recheck", "Kiểm tra lại"), variant: "primary", loading: rechecking, onClick: handleRecheckOnline }],
+    },
+    deviceRemoved && {
+      key: "removed",
+      tone: "danger",
+      icon: ShieldExclamationIcon,
+      title: t("ui.cloud.device_removed_title", "Máy này đã bị gỡ khỏi bản quyền"),
+      hint: t("ui.cloud.device_removed_desc", "Bản quyền trên máy chủ không còn gắn với máy này. Dữ liệu giải đấu vẫn được giữ nguyên – vui lòng nhập lại mã để kích hoạt."),
+      actions: [{ key: "focus", label: t("ui.license.reenter_key", "Nhập lại mã"), onClick: focusKeyInput }],
+    },
+    serverDown && {
+      key: "server",
+      tone: "warning",
+      icon: WifiIcon,
+      title: !cloud.connected
+        ? t("ui.license.server_not_connected", "Chưa kết nối máy chủ bản quyền")
+        : t("ui.license.server_unreachable", "Không liên lạc được máy chủ bản quyền"),
+      hint: [
+        offlineDays != null ? t("ui.license.offline_days", { days: offlineDays, defaultValue: "Vẫn dùng ngoại tuyến được thêm {{days}} ngày." }) : null,
+        t("ui.license.server_hint", "Kiểm tra internet rồi bấm Xác thực lại. Cổng khách hàng và sao lưu đám mây tạm khoá."),
+      ]
+        .filter(Boolean)
+        .join(" "),
+      actions: [{ key: "verify", label: t("ui.license.verify_again", "Xác thực lại"), variant: "primary", loading: rechecking || loading, onClick: handleRecheckOnline }],
+    },
+    isActivated && nearExpiry && daysRemaining > 0 && {
+      key: "expiry",
+      tone: daysRemaining <= 7 ? "danger" : "warning",
+      title: t("ui.license.expiry_soon", { days: daysRemaining, date: fmtDate(expirationDate), defaultValue: "Bản quyền chỉ còn {{days}} ngày (đến {{date}})" }),
+      hint: t("ui.license.expiry_hint", { phone: SUPPORT_PHONE, defaultValue: "Gia hạn trước khi hết hạn để không bị khoá giữa giải. Gọi {{phone}} hoặc liên hệ đại lý." }),
+      actions: [{ key: "renew", label: t("ui.license.contact_renew", "Liên hệ gia hạn"), onClick: () => navigate("/about-us") }],
+    },
+    portalError && {
+      key: "portal",
+      tone: "danger",
+      title: portalError,
+      hint: t("ui.license.portal_hint", "Kiểm tra internet rồi thử lại."),
+      actions: [{ key: "retry", label: t("ui.license.retry", "Thử lại"), loading: portalLoading, onClick: handleOpenPortal }],
+    },
+  ].filter(Boolean);
+  // Một nút chính mỗi trạng thái: có sự cố mang nút chính → nút "Cổng khách hàng" trên đầu trang là nút phụ
+  const lineHasPrimary = statusLines.some((l) => l.actions?.some((a) => a.variant === "primary"));
+  const portalPrimary = isActivated && cloud?.connected && !lineHasPrimary && !showActivationForm;
+
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
@@ -169,14 +239,18 @@ export default function LicenseActivation() {
         actions={
           <>
             {cloud?.license && (
-              <Btn
-                onClick={handleOpenPortal}
-                loading={portalLoading}
-                disabled={!cloud.connected}
-                title={!cloud.connected ? t("ui.cloud.portal_need_online", "Cần internet và bản quyền đã kích hoạt") : undefined}
-              >
-                {t("ui.cloud.portal", "Cổng khách hàng")}
-              </Btn>
+              // Chuẩn ERP: nút khoá có lý do (tooltip)
+              <WithReason reason={!cloud.connected ? t("ui.cloud.portal_need_online", "Cần internet và bản quyền đã kích hoạt") : null}>
+                <Btn
+                  variant={portalPrimary ? "primary" : "secondary"}
+                  onClick={handleOpenPortal}
+                  loading={portalLoading}
+                  disabled={!cloud.connected}
+                  className={!cloud.connected ? "pointer-events-none" : ""}
+                >
+                  {t("ui.cloud.portal", "Cổng khách hàng")}
+                </Btn>
+              </WithReason>
             )}
             {isActivated && !requireOnline && (
               // Kiểm tra lại = gửi heartbeat (nhận lệnh/thông báo, phát hiện bị thu hồi/gỡ máy) + kiểm tra lại bản quyền
@@ -187,51 +261,14 @@ export default function LicenseActivation() {
           </>
         }
       />
-      {/* Figma M1b / M10: đến từ mục bị khoá → nói rõ vì sao */}
-      {lockedFrom && !isActivated && !showSuccess && (
-        <Notice tone="warning" icon={ExclamationTriangleIcon} title={t("ui.license.locked_from", { name: lockedFrom, defaultValue: "Cần kích hoạt để dùng {{name}}" })}>
-          {t("ui.license.locked_from_desc", "Nhập mã bản quyền bên dưới. Mục này mở ngay sau khi kích hoạt xong.")}
-        </Notice>
-      )}
-      {revokeMsg && (
-        <Notice tone={revokeMsg.success ? "success" : "danger"} icon={revokeMsg.success ? CheckCircleIcon : XCircleIcon}>
-          {String(revokeMsg.text)}
-        </Notice>
-      )}
-      {requireOnline && (
-        <Notice
-          tone="warning"
-          icon={WifiIcon}
-          title={t("ui.cloud.require_online", "Cần kết nối internet để xác thực bản quyền")}
-        >
-          <p>
-            {t(
-              "ui.cloud.require_online_desc",
-              "Máy đã dùng ngoại tuyến quá lâu hoặc đồng hồ máy bị chỉnh lùi. Hãy kết nối internet rồi bấm Kiểm tra lại."
-            )}
-          </p>
-          <Btn size="sm" className="mt-2" onClick={handleRecheckOnline} loading={rechecking}>
-            {t("ui.cloud.recheck", "Kiểm tra lại")}
-          </Btn>
-        </Notice>
-      )}
-      {deviceRemoved && (
-        <Notice tone="danger" icon={ShieldExclamationIcon} title={t("ui.cloud.device_removed_title", "Máy này đã bị gỡ khỏi bản quyền")}>
-          {t("ui.cloud.device_removed_desc", "Bản quyền trên máy chủ không còn gắn với máy này. Dữ liệu giải đấu vẫn được giữ nguyên – vui lòng nhập lại mã để kích hoạt.")}
-        </Notice>
-      )}
-      {portalError && (
-        <Notice tone="danger" icon={XCircleIcon}>
-          {portalError}
-        </Notice>
-      )}
+      <LicenseStatusLines lines={statusLines} />
       {/* Figma M10: Gói đang dùng · Tài khoản khách hàng (2 cột) */}
       {((isActivated && currentLicenseKey) || cloud?.license) && (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           {isActivated && currentLicenseKey && (
             <Card aria-labelledby="lic-current" className="!p-5">
-              <div className="flex items-start justify-between gap-3">
-                <h2 id="lic-current" className={cx("text-xl font-semibold", ui.text)}>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <h2 id="lic-current" className={cx("text-base font-semibold", ui.text)}>
                   {t("ui.license.plan_name", { name: tierLabel(t, currentTier), defaultValue: "Gói {{name}}" })}
                 </h2>
                 <StatusChip tone="success">{t("ui.license.activated", "Đã kích hoạt")}</StatusChip>
@@ -251,15 +288,20 @@ export default function LicenseActivation() {
                   label={t("ui.license.time_left", "Thời hạn còn lại")}
                 />
               )}
-              {nearExpiry && daysRemaining > 0 && (
-                <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
-                  {t("license_status.license_expiring_soon")} · {t("license_status.please_renew_license")}
-                </p>
-              )}
               <InfoList
                 className="mt-3"
                 rows={[
                   { key: "key", label: t("license_status.license_key"), value: maskKey(currentLicenseKey), mono: true, title: t("ui.license.key_masked", "Mã đã được che bớt") },
+                  cloud?.maxComputers != null && {
+                    key: "pc",
+                    label: t("ui.license.computers", "Số máy được dùng"),
+                    value: t("ui.license.max_n", "tối đa {{n}}", { n: cloud.maxComputers }),
+                  },
+                  cloud?.maxPhones != null && {
+                    key: "ph",
+                    label: t("ui.cloud.phones", "Điện thoại giám định"),
+                    value: t("ui.license.max_n", "tối đa {{n}}", { n: cloud.maxPhones }),
+                  },
                   activationDate && { key: "act", label: t("license_status.activation_date"), value: fmtDate(activationDate) },
                   online !== undefined && {
                     key: "chk",
@@ -269,10 +311,11 @@ export default function LicenseActivation() {
                 ]}
               />
               <div className="mt-4 flex flex-wrap gap-2">
-                <Btn variant="primary" onClick={() => navigate("/about-us")} title={t("ui.license.renew_hint", { phone: SUPPORT_PHONE, defaultValue: "Liên hệ nhà cung cấp hoặc gọi {{phone}} để gia hạn, nâng gói" })}>
+                {/* Chuẩn ERP: một nút chính mỗi trạng thái – gia hạn là nút phụ (nút chính: Cổng khách hàng / xử lý sự cố) */}
+                <Btn onClick={() => navigate("/about-us")} title={t("ui.license.renew_hint", { phone: SUPPORT_PHONE, defaultValue: "Liên hệ nhà cung cấp hoặc gọi {{phone}} để gia hạn, nâng gói" })}>
                   {t("ui.license.renew", "Gia hạn / nâng gói")}
                 </Btn>
-                <Btn onClick={handleChangeKey} disabled={showActivationForm}>
+                <Btn variant="ghost" onClick={handleChangeKey} disabled={showActivationForm}>
                   {t("ui.license.change_key", "Nhập key khác")}
                 </Btn>
               </div>
@@ -281,7 +324,7 @@ export default function LicenseActivation() {
 
           {cloud?.license && (
             <Card aria-labelledby="lic-cloud" className="!p-5">
-              <h2 id="lic-cloud" className={cx("text-xl font-semibold", ui.text)}>
+              <h2 id="lic-cloud" className={cx("text-base font-semibold", ui.text)}>
                 {t("ui.cloud.account_title", "Tài khoản khách hàng")}
               </h2>
               <p className={cx("mt-1 text-sm", ui.muted)}>
@@ -290,7 +333,7 @@ export default function LicenseActivation() {
               <InfoList
                 className="mt-3"
                 rows={[
-                  { key: "cus", label: t("ui.cloud.customer", "Khách hàng"), value: cloud.customer?.name || "—" },
+                  { key: "cus", label: t("ui.cloud.customer", "Khách hàng"), value: <span className="break-words">{cloud.customer?.name || "—"}</span> },
                   {
                     key: "ph",
                     label: t("ui.cloud.phones", "Điện thoại giám định"),
@@ -331,7 +374,7 @@ export default function LicenseActivation() {
               {t("ui.about.not_activated", "Chưa kích hoạt")}
             </span>
           )}
-          <h2 id="lic-activate-title" className={cx("mt-2 text-xl font-semibold", ui.text)}>
+          <h2 id="lic-activate-title" className={cx("mt-2 text-base font-semibold", ui.text)}>
             {isActivated ? t("license_activation.change_license_key") : t("ui.license.activate_title", "Kích hoạt DigiSports trên máy này")}
           </h2>
           <p className={cx("mb-4 mt-2 text-sm", ui.muted)}>
@@ -372,8 +415,8 @@ export default function LicenseActivation() {
 
       {/* Tính năng theo gói – mỗi gói liệt kê phần thêm so với gói dưới (Figma M10) */}
       <Card className="!p-5">
-        <h2 className={cx("text-xl font-semibold", ui.text)}>{t("ui.license.plans_title", "Tính năng theo gói")}</h2>
-        <div className="mt-4 grid gap-4 md:grid-cols-3">
+        <h2 className={cx("text-base font-semibold", ui.text)}>{t("ui.license.plans_title", "Tính năng theo gói")}</h2>
+        <div className="mt-4 grid gap-4 lg:grid-cols-3">
           {PLAN_TIERS.map((tier, idx) => {
             const isCurrent = currentTier === tier;
             const own = planFeatures.filter((f) => f.tier === tier);
@@ -387,6 +430,8 @@ export default function LicenseActivation() {
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <span className={cx("text-sm font-medium", ui.text)}>{tierLabel(t, tier)}</span>
                   {isCurrent && <StatusChip tone="info">{t("ui.license.in_use", "Đang dùng")}</StatusChip>}
+                  {/* Tính năng có / không: gói cao hơn gói đang dùng ghi rõ cần nâng gói */}
+                  {currentTier && idx > tierIdx && <StatusChip tone="neutral">{t("ui.license.need_upgrade", "Cần nâng gói")}</StatusChip>}
                 </div>
                 <ul className={cx("flex flex-col gap-1 text-sm", ui.muted)}>
                   {prev != null && (
@@ -406,7 +451,7 @@ export default function LicenseActivation() {
       {isActivated && (
         <section
           aria-labelledby="lic-danger"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-status-danger bg-ws-surface px-5 py-4"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-status-danger bg-ws-surface px-5 py-4"
         >
           <div className="min-w-[240px] flex-1">
             <h2 id="lic-danger" className={cx("text-sm font-medium", ui.text)}>
@@ -416,9 +461,11 @@ export default function LicenseActivation() {
               {t("ui.license.danger_desc", "Giải phóng license để dùng trên máy khác. Các chức năng quản lý sẽ bị khoá cho tới khi kích hoạt lại.")}
             </p>
           </div>
-          <Btn variant="danger-outline" onClick={() => setConfirmRevoke(true)} disabled={activating}>
-            {t("ui.license.revoke", "Huỷ kích hoạt…")}
-          </Btn>
+          <WithReason reason={activating ? t("ui.license.busy", "Đang xử lý bản quyền – đợi xong rồi thử lại") : null}>
+            <Btn variant="danger-outline" onClick={() => setConfirmRevoke(true)} disabled={activating} className={activating ? "pointer-events-none" : ""}>
+              {t("ui.license.revoke", "Huỷ kích hoạt…")}
+            </Btn>
+          </WithReason>
         </section>
       )}
 
@@ -437,16 +484,20 @@ export default function LicenseActivation() {
         })}
         footer={
           <>
-            <Btn
-              variant="danger-outline"
-              onClick={handleRevokeKey}
-              loading={activating}
-              disabled={cloud && cloud.connected === false}
-              title={cloud && cloud.connected === false ? t("ui.license.revoke_need_online", "Cần internet để trả lượt máy về máy chủ bản quyền") : undefined}
-              data-testid="revoke-confirm"
-            >
-              {t("dashboard.confirm_revoke_yes", "Huỷ kích hoạt")}
-            </Btn>
+            <span className="mr-auto">
+              <WithReason reason={cloud && cloud.connected === false ? t("ui.license.revoke_need_online", "Cần internet để trả lượt máy về máy chủ bản quyền") : null}>
+                <Btn
+                  variant="danger-outline"
+                  onClick={handleRevokeKey}
+                  loading={activating}
+                  disabled={cloud && cloud.connected === false}
+                  className={cloud && cloud.connected === false ? "pointer-events-none" : ""}
+                  data-testid="revoke-confirm"
+                >
+                  {t("dashboard.confirm_revoke_yes", "Huỷ kích hoạt")}
+                </Btn>
+              </WithReason>
+            </span>
             <Btn variant="primary" onClick={closeConfirm} autoFocus>
               {t("dashboard.confirm_revoke_no", "Giữ kích hoạt")}
               <span aria-hidden="true">
@@ -460,9 +511,10 @@ export default function LicenseActivation() {
           <li>· {t("ui.license.revoke_keep", "Dữ liệu giải, trọng tài và cấu hình vẫn giữ trên máy này")}</li>
           <li>· {t("ui.license.revoke_lock", "Bảng điểm, kết nối giám định và sao lưu đám mây khoá cho đến khi kích hoạt lại")}</li>
           <li>· {t("ui.license.revoke_phones", "Điện thoại giám định đang kết nối sẽ bị ngắt")}</li>
+          <li>· {t("ui.license.revoke_slot", "Mã bản quyền được trả 1 lượt máy – kích hoạt lại trên máy này cũng tốn 1 lượt")}</li>
         </ul>
         {cloud && cloud.connected === false && (
-          <p className="mt-3 text-sm text-status-danger" role="note">
+          <p className="mt-3 border-l-4 border-l-status-danger bg-red-50 px-3 py-2 text-sm text-red-900 dark:bg-red-950/40 dark:text-red-100" role="note">
             {t("ui.license.revoke_need_online_long", "Máy đang không kết nối máy chủ bản quyền. Kết nối internet rồi thử lại để lượt máy được trả về.")}
           </p>
         )}

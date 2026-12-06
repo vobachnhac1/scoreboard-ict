@@ -80,7 +80,7 @@ const DatabaseCleanupModal = ({
       )}
       footer={
         <>
-          <Btn variant="danger-outline" disabled={!canDelete} loading={loadingCleanup} onClick={submit} data-testid="cleanup-confirm">
+          <Btn variant="danger-outline" className="mr-auto" disabled={!canDelete} loading={loadingCleanup} onClick={submit} data-testid="cleanup-confirm">
             {t("ui.cleanup.ok", { count, defaultValue: "Xoá {{count}} nhóm" })}
           </Btn>
           <Btn variant="primary" onClick={onClose}>

@@ -7,8 +7,8 @@ import readXlsxFile, { readSheetNames } from 'read-excel-file/node';
 export const SAMPLE_SHEETS = {
   'DK-Nhóm E2E': [
     ['DK', 'Hạng Cân', 'Loại Trận', 'VĐV Giáp Đỏ', 'Tên CLB Đỏ', 'Quốc kỳ Đỏ', 'VĐV Giáp Xanh', 'Tên CLB Xanh', 'Quốc kỳ Xanh', 'CẤP BẬC'],
-    [1, '36kg -Nam', 'VL', 'Đỏ Một', 'CLB A', 'vietnam', 'Xanh Một', 'CLB B', 'vietnam', 'THCS'],
-    [2, '36kg -Nam', 'VL', 'Đỏ Hai', 'CLB C', 'vietnam', 'Xanh Hai', 'CLB D', 'vietnam', 'THCS'],
+    [1, '36kg -Nam', 'VL', 'Đỏ Một', 'CLB BTA A', 'vietnam', 'Xanh Một', 'CLB BTA B', 'vietnam', 'THCS'],
+    [2, '36kg -Nam', 'VL', 'Đỏ Hai', 'CLB BTA C', 'vietnam', 'Xanh Hai', 'CLB BTA D', 'vietnam', 'THCS'],
     [3, '36kg -Nam', 'CK', 'win.1', null, 'vietnam', 'win.2', null, 'vietnam', 'THCS'],
   ],
   'DOL-Thập tự quyền E2E': [

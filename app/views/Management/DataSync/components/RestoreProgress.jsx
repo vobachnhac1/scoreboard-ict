@@ -4,7 +4,8 @@ import { BrandMark, BrandWordmark } from "../../../../components/Layout/Sidebar"
 
 /**
  * Figma S2b (toàn màn hình, có logo) / S2d (hộp thoại): các bước khôi phục.
- * steps: [{ key, label }] theo đúng thứ tự máy chạy; current: key bước đang chạy; doneAll: đã xong hết.
+ * steps: [{ key, label, note? }] theo đúng thứ tự máy chạy (note: dòng phụ khi bước đang chạy, vd dung lượng đã tải);
+ * current: key bước đang chạy; doneAll: đã xong hết.
  */
 export default function RestoreProgress({ t, title, description, steps, current, doneAll = false, overlay = false }) {
   const idx = doneAll ? steps.length : Math.max(0, steps.findIndex((s) => s.key === current));
@@ -18,7 +19,7 @@ export default function RestoreProgress({ t, title, description, steps, current,
 
   const card = (
     <div
-      className={cx("w-full max-w-[500px] rounded-xl border border-ws-line bg-ws-surface px-8 py-7", !overlay && "shadow-2xl")}
+      className={cx("w-full max-w-[500px] rounded-lg border border-ws-line bg-ws-surface px-8 py-7", !overlay && "shadow-2xl")}
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="restore-progress-title"
@@ -31,7 +32,7 @@ export default function RestoreProgress({ t, title, description, steps, current,
           <BrandWordmark className="h-[18px] w-[86px]" />
         </span>
       )}
-      <h2 id="restore-progress-title" className="text-[20px] font-semibold leading-7 text-ws-text">
+      <h2 id="restore-progress-title" className="text-base font-semibold leading-6 text-ws-text">
         {title}
       </h2>
       <p id="restore-progress-desc" className="mt-2 text-sm text-ws-muted">
@@ -49,7 +50,12 @@ export default function RestoreProgress({ t, title, description, steps, current,
                   st === "done" ? "bg-status-success" : st === "now" ? "animate-pulse bg-ws-primary" : "bg-ws-control"
                 )}
               />
-              <span className={cx("min-w-0 flex-1 text-sm", st === "todo" ? "text-ws-muted" : "font-medium text-ws-text")}>{s.label}</span>
+              <span className={cx("min-w-0 flex-1 text-sm", st === "todo" ? "text-ws-muted" : "font-medium text-ws-text")}>
+                {s.label}
+                {st === "now" && s.note && (
+                  <span className="mt-0.5 block font-mono text-xs font-normal text-ws-muted" data-testid="restore-step-note">{s.note}</span>
+                )}
+              </span>
               <span className={cx("text-xs", st === "now" ? "text-ws-primary" : "text-ws-muted")}>{label[st]}</span>
             </li>
           );

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowPathIcon, PlusIcon, UserGroupIcon } from "@heroicons/react/24/outline";
-import { Btn, Card, EmptyState, SearchField, cx, ui } from "../../../../../components/ui";
+import { ArrowPathIcon, PencilSquareIcon, PlusIcon, TrashIcon, UserGroupIcon } from "@heroicons/react/24/outline";
+import { Btn, Card, EmptyState, RowActions, SearchField, cx, ui } from "../../../../../components/ui";
 
 const SEATS = [1, 2, 3, 4, 5, 6, 7];
 
@@ -88,16 +88,18 @@ export default function RefereeManagementPanel(props) {
           <table className={cx(ui.table, "min-w-[820px]")}>
             <thead>
               <tr>
+                <th scope="col" className={cx(ui.th, "w-[52px] text-center")}>{t("ui.common.row_index", "STT")}</th>
                 <th scope="col" className={ui.th}>{t("competition_management.referee_name")}</th>
                 <th scope="col" className={ui.th}>{t("competition_management.unit")}</th>
                 <th scope="col" className={ui.th}>{t("competition_management.country")}</th>
                 <th scope="col" className={ui.th}>{t("ui.competition.can_do", "Có thể làm")}</th>
-                <th scope="col" className={ui.th}><span className="sr-only">{t("competition_management.actions")}</span></th>
+                <th scope="col" className={cx(ui.th, "w-[1%] text-right")}>{t("competition_management.actions")}</th>
               </tr>
             </thead>
             <tbody>
-              {referees.map((ref) => (
+              {referees.map((ref, idx) => (
                 <tr key={ref.id} className={cx(ui.tr, "hover:bg-ws-subtle")}>
+                  <td className={cx(ui.td, "text-center text-ws-muted tabular-nums")}>{idx + 1}</td>
                   <td className={cx(ui.td, "font-medium")}>{ref.full_name}</td>
                   <td className={ui.td}>{ref.unit || <span className={ui.muted}>—</span>}</td>
                   <td className={ui.td}>{ref.country || <span className={ui.muted}>—</span>}</td>
@@ -132,19 +134,20 @@ export default function RefereeManagementPanel(props) {
                     </div>
                   </td>
                   <td className={cx(ui.td, "whitespace-nowrap text-right")}>
-                    <div className="inline-flex items-center gap-1">
-                      <Btn size="sm" variant="ghost" onClick={() => handleOpenRefModal("edit", ref)}>
-                        {t("ui.competition.edit", "Sửa")}
-                      </Btn>
-                      <Btn
-                        size="sm"
-                        variant="ghost"
-                        aria-label={`${t("competition_management.delete")} ${ref.full_name || ""}`.trim()}
-                        onClick={() => handleDeleteReferee(ref.id)}
-                      >
-                        {t("ui.common.delete", "Xoá")}
-                      </Btn>
-                    </div>
+                    {/* Chuẩn ERP: nhãn chữ + icon; Xoá màu đỏ, xác nhận ở handleDeleteReferee */}
+                    <RowActions
+                      actions={[
+                        { key: "edit", label: t("ui.competition.edit", "Sửa"), icon: PencilSquareIcon, onClick: () => handleOpenRefModal("edit", ref) },
+                        {
+                          key: "delete",
+                          label: t("ui.common.delete", "Xoá"),
+                          icon: TrashIcon,
+                          danger: true,
+                          onClick: () => handleDeleteReferee(ref.id),
+                          props: { "aria-label": `${t("competition_management.delete")} ${ref.full_name || ""}`.trim() },
+                        },
+                      ]}
+                    />
                   </td>
                 </tr>
               ))}

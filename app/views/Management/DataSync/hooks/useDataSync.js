@@ -854,6 +854,22 @@ export const useDataSync = () => {
   };
 
   const handleDeleteSession = async (sessionId) => {
+    // Chuẩn ERP: Từ chối gói = thao tác nguy hiểm → xác nhận, nói rõ mất gì / giữ gì
+    const ses = stagingSessions.find((x) => x.session_id === sessionId) || (activeSession?.session_id === sessionId ? activeSession : null);
+    const from = ses?.meta_sample?.source_name || ses?.source_ip || t("ui.lan.other_machine", "máy gửi");
+    const ok = await showDanger(
+      t("ui.lan.reject_pkg_msg", {
+        name: from,
+        count: Number(ses?.total_records || 0).toLocaleString("vi-VN"),
+        defaultValue: "Gói từ {{name}} ({{count}} bản ghi) sẽ bị xoá khỏi máy này. Dữ liệu hiện có trên máy này không thay đổi. Muốn nhận lại, máy gửi phải gửi lại gói.",
+      }),
+      {
+        title: t("ui.lan.reject_pkg_title", "Từ chối gói dữ liệu?"),
+        confirmText: t("ui.lan.reject_pkg", "Từ chối gói"),
+        cancelText: t("common.cancel"),
+      },
+    );
+    if (!ok) return;
     try {
       await axios.delete(`${API}/staging/${sessionId}`);
       await loadStagingSessions();
@@ -891,7 +907,18 @@ export const useDataSync = () => {
           });
           return;
         }
-        showSuccess(t("data_sync.apply_success_msg", { count }), { title: t("data_sync.apply_success") });
+        // Thông báo nói rõ đã áp dụng gì: số thêm mới / cập nhật / bỏ qua và nguồn
+        showSuccess(
+          t("ui.lan.apply_done", {
+            inserted: Number(r.inserted) || 0,
+            updated: Number(r.updated) || 0,
+            skipped: Number(r.skipped) || 0,
+            name: activeSession?.meta_sample?.source_name || activeSession?.source_ip || "",
+            count,
+            defaultValue: "Áp dụng thành công {{count}} mục từ {{name}}: {{inserted}} thêm mới · {{updated}} cập nhật · {{skipped}} bỏ qua.",
+          }),
+          { title: t("data_sync.apply_success") },
+        );
         handleCloseReview();
       }
     } catch (e) {

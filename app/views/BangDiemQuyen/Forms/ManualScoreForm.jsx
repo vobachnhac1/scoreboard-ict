@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { XMarkIcon } from '@heroicons/react/24/outline';
 import { Btn, cx } from '../../../components/ui';
 import { VONHAC_GROUPS } from '../shared/PerformanceBoard';
+import { withBodyPortal } from "../../../components/scoreboard";
 
 const toNum = (v) => (v === undefined || v === null || v === '' ? 0 : Number(v));
 
@@ -48,7 +49,7 @@ const calcVoNhac = (values, soGiamDinh) => {
   return { total: Number(total.toFixed(2)) };
 };
 
-export default function ManualScoreForm({
+function ManualScoreForm({
   mode = 'quyen',
   soGiamDinh,
   scores = {},
@@ -256,3 +257,6 @@ export default function ManualScoreForm({
     </div>
   );
 }
+
+// Render vào <body>: không co theo khung bảng điểm (yêu cầu không tràn layout)
+export default withBodyPortal(ManualScoreForm);

@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useState, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { QrCodeIcon } from "@heroicons/react/24/outline";
+import { ArrowsRightLeftIcon, ChatBubbleLeftEllipsisIcon, CheckCircleIcon, ChevronDownIcon, ChevronRightIcon, PauseCircleIcon, XCircleIcon } from "@heroicons/react/24/outline";
+import { useNavigate } from "react-router-dom";
 import DisconnectForm from "./Forms/DisconnectForm";
 import NotificationForm from "./Forms/NotificationForm";
 import UpdateForm from "./Forms/UpdateForm";
 import CreateRoomForm from "./Forms/CreateRoomForm";
-import SeatCard, { ApprovalPill, ConnectionPill } from "./components/SeatCard";
+import SeatCard, { ApprovalPill, ConnectionPill, sinceText } from "./components/SeatCard";
+import StatusLines from "./components/StatusLines";
 import { fetchRoomInvite, downloadRoomQr } from "./components/roomQr";
 import PanelModal from "../DataSync/components/PanelModal";
 import { Constants, LIST_JUDGE_PRORMISSION } from "../../../common/Constants";
@@ -25,10 +27,11 @@ import {
 import { useStore } from "react-redux";
 import useConfirmModal from "../../../hooks/useConfirmModal";
 import ConfirmModal from "../../../components/ConfirmModal";
-import { Btn, Card, EmptyState, Kbd, PageHeader, Pill, StatusChip, cx, ui } from "../../../components/ui";
+import { Btn, Card, EmptyState, Kbd, PageHeader, Pill, RowActions, WithReason, cx, ui } from "../../../components/ui";
 
 const MAX_SEATS = 7;
 const DEFAULT_SEATS = 5;
+const OVERVIEW_API = "http://localhost:6789/api/overview";
 
 export default function ManagementConnectionSocket() {
   const { t } = useTranslation();
@@ -51,6 +54,17 @@ export default function ManagementConnectionSocket() {
   const [roomInvite, setRoomInvite] = useState(null);
   const [showAllDevices, setShowAllDevices] = useState(false);
   const [pendingSeat, setPendingSeat] = useState({}); // { socket_id: seat }
+  // Figma S7: ghế vừa rớt điện thoại { [ghế]: { device_name, device_id, at } } – máy chủ xoá kết nối khi rớt
+  // nên nếu không giữ lại thì ghế chỉ hiện "Trống", không ai biết GĐ nào đang mất kết nối
+  const [lostSeats, setLostSeats] = useState({});
+  const [now, setNow] = useState(Date.now());
+  const [phoneQuota, setPhoneQuota] = useState(null); // { connected, max } từ /api/overview
+  const [expanded, setExpanded] = useState({}); // dòng đang mở chi tiết kỹ thuật { socket_id: true }
+  const [qrNonce, setQrNonce] = useState(0);
+  // Ngắt chủ động (Ngắt / Ngắt tất cả / Khởi động lại / đổi phòng) không phải sự cố → không báo "mất kết nối"
+  const kickedRef = useRef(new Set());
+  const suppressLostUntil = useRef(0);
+  const navigate = useNavigate();
 
   // Modal hook
   const { modalProps, showConfirm, showDanger, showAlert, showError, showSuccess } =
@@ -136,7 +150,41 @@ export default function ManagementConnectionSocket() {
     return () => {
       cancelled = true;
     };
-  }, [currentRoom?.room_id]);
+  }, [currentRoom?.room_id, qrNonce]);
+
+  // Giới hạn điện thoại của bản quyền (license maxPhones) – hỏi lại mỗi 10 giây
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      fetch(OVERVIEW_API)
+        .then((r) => r.json())
+        .then((d) => alive && d?.success && setPhoneQuota(d.data?.phones || null))
+        .catch(() => {});
+    load();
+    const id = setInterval(load, 10000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, []);
+
+  // Đồng hồ cho "mất kết nối N phút" (chỉ chạy khi có ghế đang rớt)
+  const hasLost = Object.keys(lostSeats).length > 0;
+  useEffect(() => {
+    if (!hasLost) return undefined;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 15000);
+    return () => clearInterval(id);
+  }, [hasLost]);
+
+  /** Đánh dấu ngắt chủ động: bỏ qua sự kiện "mất kết nối" trong vài giây tới */
+  const markIntentional = (rows) => {
+    (rows || []).forEach((r) => r?.socket_id && kickedRef.current.add(r.socket_id));
+    if (!rows) {
+      suppressLostUntil.current = Date.now() + 6000;
+      setLostSeats({});
+    }
+  };
 
   const mapDevice = (conn, index, serverIp) => ({
     order: index + 1,
@@ -190,6 +238,22 @@ export default function ManagementConnectionSocket() {
     }
 
     // Xử lý response từ các action khác (APPROVED, REJECTED, DISCONNECT_CLIENT, etc.)
+    // Máy chủ báo một giám định vừa rớt (socket đóng) → giữ lại ghế + thời điểm để báo lỗi rõ ràng
+    const lost = response.data?.lost;
+    if (lost && Number(lost.referrer) > 0) {
+      const intentional = kickedRef.current.has(lost.socket_id) || Date.now() < suppressLostUntil.current;
+      kickedRef.current.delete(lost.socket_id);
+      if (!intentional) {
+        const prev = data.find((d) => d.socket_id === lost.socket_id);
+        if (!prev || prev.accepted === "approved" || prev.accepted === "rejected") {
+          setLostSeats((m) => ({
+            ...m,
+            [Number(lost.referrer)]: { device_name: prev?.device_name || "", device_id: lost.device_id, at: Date.now() },
+          }));
+        }
+      }
+    }
+
     if (response.status === 200 && response.data?.ls_conn) {
       // Refresh lại danh sách sau khi thực hiện action
       const deviceList = response.data.ls_conn || {};
@@ -226,7 +290,9 @@ export default function ManagementConnectionSocket() {
     const rank = (d) => (d.accepted === "approved" ? 2 : 0) + (d.status === "active" ? 1 : 0);
     clientDevices.forEach((d) => {
       const s = Number(d.referrer) || 0;
-      if (!s || d.accepted === "pending" || d.accepted === "rejected") return;
+      if (!s || d.accepted === "pending") return;
+      // Tạm ngưng (từ chối nhưng còn kết nối, còn ghế) vẫn giữ ghế – thẻ hiện "Tạm ngưng" + Duyệt lại
+      if (d.accepted === "rejected" && d.status !== "active") return;
       if (!map[s] || rank(d) > rank(map[s])) map[s] = d;
     });
     return map;
@@ -235,6 +301,17 @@ export default function ManagementConnectionSocket() {
   const emptySeats = seats.filter((s) => !seatDevice[s]);
   const onlineCount = seats.filter((s) => seatDevice[s]?.status === "active").length;
   const offlineCount = seats.filter((s) => seatDevice[s] && seatDevice[s].status !== "active").length;
+  // Ghế đang rớt điện thoại (máy chủ đã xoá kết nối) – hết báo khi ghế có máy trở lại
+  const lostList = seats.filter((s) => !seatDevice[s] && lostSeats[s]).map((s) => ({ seat: s, ...lostSeats[s] }));
+  // Một điện thoại (cùng mã máy) đang có 2 kết nối trở lên → kết nối cũ chiếm chỗ license
+  const duplicates = useMemo(() => {
+    const by = {};
+    clientDevices.forEach((d) => {
+      const id = d.rawData?.device_id;
+      if (id) (by[id] = by[id] || []).push(d);
+    });
+    return Object.values(by).filter((l) => l.length > 1);
+  }, [clientDevices]);
   const adminCount = data.filter((d) => d.accepted === "admin").length;
   // Figma M8: Enter = Duyệt thiết bị đầu hàng chờ (khi không gõ chữ / không mở hộp thoại)
   const approveFirstRef = useRef(null);
@@ -279,6 +356,7 @@ export default function ManagementConnectionSocket() {
         return (
           <DisconnectForm
             data={openActions?.row}
+            onBeforeSubmit={(row) => markIntentional([row])}
             onAgree={() => {
               closeAction();
               handleRefresh();
@@ -386,6 +464,55 @@ export default function ManagementConnectionSocket() {
     handleRefresh();
   };
 
+  // Tạm ngưng: bỏ quyền chấm (từ chối) nhưng giữ kết nối + ghế; Duyệt lại là chấm tiếp
+  const seatName = (row) => t("ui.connect.seat_short", { n: Number(row?.referrer) || "?", defaultValue: "GĐ{{n}}" });
+  const handleSuspend = async (row) => {
+    const ok = await showConfirm(
+      t("ui.connect.confirm_suspend", {
+        seat: seatName(row),
+        name: row.device_name || t("connection.device_unnamed"),
+        defaultValue: "{{seat}} ({{name}}) sẽ không chấm được cho tới khi bạn bấm Duyệt lại. Điện thoại vẫn giữ kết nối và vị trí.",
+      }),
+      {
+        title: t("ui.connect.suspend_title", { seat: seatName(row), defaultValue: "Tạm ngưng {{seat}}?" }),
+        confirmText: t("ui.connect.suspend", { defaultValue: "Tạm ngưng" }),
+        cancelText: t("common.cancel"),
+      },
+    );
+    if (!ok || !row?.socket_id || !row?.room_id) return;
+    emitSocketEvent("REQ_MSG_ADMIN", {
+      referrer: row.referrer,
+      socket_id: row.socket_id,
+      room_id: row.room_id,
+      device_name: row.device_name,
+      accepted: "rejected",
+      status: row.status,
+    });
+    handleRefresh();
+  };
+  const handleResume = (row) => {
+    approveToSeat(row, Number(row.referrer) || null);
+    handleRefresh();
+  };
+  const openDisconnect = (row) => openAction(Constants.ACTION_CONNECT_DIS, row);
+
+  // Nối lại máy chủ chấm điểm (không cần xác nhận: không ngắt giám định nào)
+  const handleReconnectServer = async () => {
+    setLoading(true);
+    try {
+      await dispatch(connectSocket("admin"));
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      if (currentRoom) {
+        emitSocketEvent("REGISTER_ROOM_ADMIN", { room_id: currentRoom.room_id, uuid_desktop: currentRoom.uuid_desktop, permission: 9 });
+      }
+      emitSocketEvent("ADMIN_FETCH_CONN", {});
+    } catch (error) {
+      await showError(t("connection.reconnect_error"));
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // 2. Cập nhật thông tin kết nối thiết bị
   const onUpdateInfoClient = (formData, openActions) => {
     setOpenActions({ ...openActions, isOpen: false });
@@ -424,6 +551,7 @@ export default function ManagementConnectionSocket() {
     );
 
     if (confirmDisconnect) {
+      markIntentional(null);
       setLoading(true);
       // Ngắt kết nối từng thiết bị
       clientDevices.forEach((device) => {
@@ -464,6 +592,7 @@ export default function ManagementConnectionSocket() {
     );
 
     if (confirmReconnect) {
+      markIntentional(null);
       setIsReconnecting(true);
       setLoading(true);
 
@@ -493,6 +622,7 @@ export default function ManagementConnectionSocket() {
 
   // Hàm tạo/sử dụng room
   const handleCreateRoom = async (roomData) => {
+    markIntentional(null);
     localStorage.setItem("admin_room", JSON.stringify(roomData));
     setCurrentRoom(roomData);
     setShowCreateRoom(false);
@@ -544,35 +674,132 @@ export default function ManagementConnectionSocket() {
       : t("ui.connect.seat_free", { seat: name, defaultValue: "{{seat}} (đang trống)" });
   };
 
+  // ----- Figma S7a–c: mỗi sự cố một dòng "việc gì hỏng · cần làm gì" + nút xử lý; ổn hết thì không hiện -----
+  const scrollToPending = () => {
+    const el = document.getElementById("connect-pending-title");
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    document.getElementById(pendingDevices[0] ? `seat-${pendingDevices[0].socket_id}` : "")?.focus?.();
+  };
+  const statusLines = [];
+  if (!socket.connected) {
+    statusLines.push({
+      key: "server",
+      tone: "danger",
+      title: t("ui.connect.err_server", { defaultValue: "Mất kết nối tới máy chủ chấm điểm" }),
+      hint: t("ui.connect.err_server_hint", { defaultValue: "Điện thoại không gửi được điểm. Kiểm tra máy này còn nối mạng LAN rồi bấm Kết nối lại" }),
+      actions: [{ key: "reconnect", label: t("ui.connect.reconnect_server", { defaultValue: "Kết nối lại" }), variant: "primary", disabled: loading, onClick: handleReconnectServer }],
+    });
+  }
+  if (!currentRoom) {
+    statusLines.push({
+      key: "room",
+      tone: "warning",
+      title: t("ui.connect.no_room", { defaultValue: "Chưa thiết lập phòng" }),
+      hint: t("ui.connect.err_room_hint", { defaultValue: "Giám định chưa có mã QR để vào phòng. Thiết lập phòng trước" }),
+      actions: [{ key: "setup", label: t("ui.connect.setup_room", { defaultValue: "Thiết lập phòng" }), variant: socket.connected ? "primary" : "secondary", onClick: handleOpenCreateRoom }],
+    });
+  } else if (roomQr === null) {
+    statusLines.push({
+      key: "qr",
+      tone: "danger",
+      title: t("ui.connect.err_qr", { defaultValue: "Không tạo được mã QR của phòng" }),
+      hint: t("ui.connect.err_qr_hint", { defaultValue: "Kiểm tra bản quyền còn hiệu lực rồi thử lại" }),
+      actions: [
+        { key: "retry", label: t("ui.connect.retry", { defaultValue: "Thử lại" }), onClick: () => setQrNonce((n) => n + 1) },
+        { key: "license", label: t("ui.connect.open_license", { defaultValue: "Xem bản quyền" }), variant: "ghost", onClick: () => navigate("/license-activation") },
+      ],
+    });
+  }
+  lostList.forEach((l) => {
+    const seat = t("ui.connect.seat_short", { n: l.seat, defaultValue: "GĐ{{n}}" });
+    statusLines.push({
+      key: `lost-${l.seat}`,
+      tone: "danger",
+      title: t("ui.connect.err_lost", { seat, since: sinceText(t, l.at, now), defaultValue: "{{seat}} mất kết nối {{since}}" }),
+      hint: t("ui.connect.err_lost_hint", {
+        name: l.device_name || t("connection.device_unnamed"),
+        defaultValue: "{{name}}: kiểm tra wifi điện thoại, mở lại ứng dụng giám định và bấm Đăng ký",
+      }),
+      actions: [{ key: "dismiss", label: t("ui.connect.free_seat", { defaultValue: "Bỏ trống ghế" }), onClick: () => setLostSeats((m) => { const n = { ...m }; delete n[l.seat]; return n; }) }],
+    });
+  });
+  seats.forEach((s) => {
+    const d = seatDevice[s];
+    if (!d || d.status === "active") return;
+    const seat = t("ui.connect.seat_short", { n: s, defaultValue: "GĐ{{n}}" });
+    statusLines.push({
+      key: `off-${s}`,
+      tone: "danger",
+      title: t("ui.connect.err_offline", { seat, defaultValue: "{{seat}} mất kết nối" }),
+      hint: t("ui.connect.err_lost_hint", { name: d.device_name || t("connection.device_unnamed"), defaultValue: "{{name}}: kiểm tra wifi điện thoại, mở lại ứng dụng giám định và bấm Đăng ký" }),
+      actions: [{ key: "dis", label: t("ui.connect.remove_device", { defaultValue: "Gỡ khỏi ghế" }), variant: "danger-outline", onClick: () => openDisconnect(d) }],
+    });
+  });
+  duplicates.forEach((list) => {
+    const old = list.find((d) => d.status !== "active") || list[list.length - 1];
+    statusLines.push({
+      key: `dup-${old.socket_id}`,
+      tone: "warning",
+      title: t("ui.connect.err_dup", { name: list[0].device_name || t("connection.device_unnamed"), n: list.length, defaultValue: "“{{name}}” đang có {{n}} kết nối" }),
+      hint: t("ui.connect.err_dup_hint", { defaultValue: "Kết nối cũ chiếm chỗ điện thoại của bản quyền. Ngắt kết nối cũ" }),
+      actions: [{ key: "dis", label: t("ui.connect.disconnect_old", { defaultValue: "Ngắt kết nối cũ" }), variant: "danger-outline", onClick: () => openDisconnect(old) }],
+    });
+  });
+  if (phoneQuota?.max != null && phoneQuota.connected >= phoneQuota.max) {
+    const over = phoneQuota.connected > phoneQuota.max;
+    statusLines.push({
+      key: "quota",
+      tone: over ? "danger" : "warning",
+      title: t("ui.connect.err_quota", { used: phoneQuota.connected, max: phoneQuota.max, defaultValue: "Đã dùng {{used}}/{{max}} chỗ điện thoại của bản quyền" }),
+      hint: t("ui.connect.err_quota_hint", { defaultValue: "Điện thoại mới sẽ bị từ chối. Ngắt điện thoại không dùng hoặc nâng gói bản quyền" }),
+      actions: [{ key: "license", label: t("ui.connect.open_license", { defaultValue: "Xem bản quyền" }), onClick: () => navigate("/license-activation") }],
+    });
+  }
+  if (pendingDevices.length > 0 && currentRoom) {
+    statusLines.push({
+      key: "pending",
+      tone: "warning",
+      title: t("ui.connect.err_pending", { count: pendingDevices.length, defaultValue: "{{count}} điện thoại chờ duyệt" }),
+      hint: t("ui.connect.err_pending_hint", { defaultValue: "Giám định chưa chấm được cho tới khi được duyệt vào ghế" }),
+      actions: [{ key: "go", label: t("ui.connect.go_pending", { defaultValue: "Xem hàng chờ" }), onClick: scrollToPending }],
+    });
+  }
+
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex min-w-0 flex-col gap-4">
       <PageHeader
         className="!mb-0"
         eyebrow={t("ui.nav.group_play", { defaultValue: "Thi đấu" })}
         title={t("ui.connect.title", { defaultValue: "Kết nối giám định" })}
         actions={
           <>
-            {!socket.connected && <StatusChip tone="danger">{t("connection.server_disconnected")}</StatusChip>}
             <Btn onClick={handleRefresh} loading={loading}>
               {loading ? t("connection.scanning") : t("ui.connect.refresh", { defaultValue: "Làm mới" })}
             </Btn>
-            <Btn
-              variant="danger-outline"
-              onClick={handleRecreateConnection}
-              loading={isReconnecting}
-              disabled={loading || !currentRoom}
-            >
-              {isReconnecting ? t("connection.processing") : t("connection.restart_connection")}
-            </Btn>
-            <Btn variant="danger-outline" onClick={handleTurnOffAll}>
-              {t("ui.connect.disconnect_all", { defaultValue: "Ngắt tất cả" })}
-            </Btn>
+            {/* Chuẩn ERP: nút khoá có lý do */}
+            <WithReason reason={!currentRoom && !loading ? t("ui.connect.restart_disabled", "Chưa có phòng – tạo phòng trước") : null}>
+              <Btn
+                variant="danger-outline"
+                onClick={handleRecreateConnection}
+                loading={isReconnecting}
+                disabled={loading || !currentRoom}
+              >
+                {isReconnecting ? t("connection.processing") : t("connection.restart_connection")}
+              </Btn>
+            </WithReason>
+            <WithReason reason={clientDevices.length === 0 ? t("ui.connect.disconnect_all_disabled", "Chưa có điện thoại nào kết nối") : null}>
+              <Btn variant="danger-outline" onClick={handleTurnOffAll} disabled={clientDevices.length === 0}>
+                {t("ui.connect.disconnect_all", { defaultValue: "Ngắt tất cả" })}
+              </Btn>
+            </WithReason>
           </>
         }
       />
 
+      <StatusLines lines={statusLines} />
+
       {/* Phòng + QR · Chờ duyệt (Figma M8: 2 thẻ cạnh nhau) */}
-      <div className={cx("grid grid-cols-1 gap-4", currentRoom && "xl:grid-cols-2")}>
+      <div className={cx("grid grid-cols-1 gap-4 empty:hidden", currentRoom && "xl:grid-cols-2")}>
       {currentRoom ? (
         <Card className="flex flex-wrap items-start gap-5">
           <div className="flex h-[132px] w-[132px] shrink-0 items-center justify-center overflow-hidden rounded-lg border border-ws-line bg-white">
@@ -592,11 +819,8 @@ export default function ManagementConnectionSocket() {
             <h2 className={cx("text-base font-semibold", ui.text)}>
               {t("ui.connect.scan_hint", { defaultValue: "Giám định quét mã để vào phòng" })}
             </h2>
-            <div className={cx("font-mono text-sm", ui.text)}>
-              {t("ui.connect.room", { defaultValue: "Phòng" })} {currentRoom.room_id}
-              {" · "}
-              {t("ui.connect.server_short", { defaultValue: "máy chủ" })}{" "}
-              <span title={serverIpHash.current?.tooltip}>{serverIpHash.current?.display || "—"}</span>
+            <div className={cx("text-sm", ui.text)}>
+              {t("ui.connect.room", { defaultValue: "Phòng" })} <b className="font-mono">{currentRoom.room_id}</b>
             </div>
             {roomInvite ? (
               <div className={cx("text-xs", ui.muted)} data-testid="room-manual-code">
@@ -618,6 +842,20 @@ export default function ManagementConnectionSocket() {
                 t("ui.connect.summary_pending", { count: pendingDevices.length, defaultValue: "{{count}} chờ duyệt" }),
               ].join(" · ")}
             </div>
+            {/* Chuẩn ERP: chi tiết kỹ thuật thu gọn */}
+            <details className={cx("text-xs", ui.muted)}>
+              <summary className="cursor-pointer select-none">{t("ui.connect.tech_details", { defaultValue: "Chi tiết kỹ thuật" })}</summary>
+              <div className="mt-1 break-all">
+                {t("ui.connect.server_short", { defaultValue: "máy chủ" })}{" "}
+                <span className="font-mono" title={serverIpHash.current?.tooltip}>{serverIpHash.current?.display || "—"}</span>
+                {currentRoom.uuid_desktop ? (
+                  <>
+                    {" · "}
+                    {t("ui.connect.desktop_id", { defaultValue: "mã máy" })} <span className="font-mono">{String(currentRoom.uuid_desktop).slice(0, 8)}…</span>
+                  </>
+                ) : null}
+              </div>
+            </details>
             <div className="mt-1 flex flex-wrap gap-2">
               <Btn size="sm" disabled={!roomQr} onClick={() => downloadRoomQr(currentRoom.room_id, roomQr)}>
                 {t("ui.connect.download_qr", { defaultValue: "Tải mã QR" })}
@@ -628,27 +866,14 @@ export default function ManagementConnectionSocket() {
             </div>
           </div>
         </Card>
-      ) : (
-        <Card>
-          <EmptyState
-            icon={QrCodeIcon}
-            title={t("ui.connect.no_room", { defaultValue: "Chưa thiết lập phòng" })}
-            description={t("connection.setup_room_required")}
-            action={
-              <Btn variant="primary" onClick={handleOpenCreateRoom}>
-                {t("ui.connect.setup_room", { defaultValue: "Thiết lập phòng" })}
-              </Btn>
-            }
-          />
-        </Card>
-      )}
+      ) : null}
 
       {/* Chờ duyệt */}
       {currentRoom && (
         <section
           aria-labelledby="connect-pending-title"
           className={cx(
-            "flex flex-col gap-3 rounded-xl border bg-ws-surface p-5",
+            "flex flex-col gap-3 rounded-lg border bg-ws-surface p-5",
             pendingDevices.length ? "border-status-warning" : "border-ws-line"
           )}
         >
@@ -669,25 +894,25 @@ export default function ManagementConnectionSocket() {
           )}
           {pendingDevices.map((row, i) => {
             const selectId = `seat-${row.socket_id}`;
-            const masked = maskId(row, row.order - 1);
             const freeOpts = seats.filter((s) => !seatDevice[s]);
             const takenOpts = seats.filter((s) => seatDevice[s]);
             return (
               <div key={row.socket_id} className={cx("flex flex-wrap items-center gap-3 py-2", i > 0 && "border-t border-ws-line")}>
-                <div className="min-w-[160px] flex-1">
-                  <div className={cx("font-medium", ui.text)}>{row.device_name || t("connection.device_unnamed")}</div>
-                  <div className={cx("font-mono text-xs", ui.muted)}>
-                    <span title={masked.tooltip}>{masked.display}</span>
-                    {" · "}
+                <div className="min-w-[200px] flex-1 basis-[200px]">
+                  <div className={cx("break-words font-medium", ui.text)}>{row.device_name || t("connection.device_unnamed")}</div>
+                  {/* Chuẩn ERP: mã máy chuyển vào "Tất cả thiết bị → Chi tiết" */}
+                  <div className={cx("text-xs", row.status === "active" ? ui.muted : "text-status-danger")}>
                     {row.status === "active" ? t("ui.connect.online_lc", { defaultValue: "trực tuyến" }) : t("ui.connect.lost_lc", { defaultValue: "mất kết nối" })}
                   </div>
                 </div>
+                {/* Ô chọn ghế + Duyệt cùng một khối (e2e tìm nút Duyệt trong khối cha của ô chọn) */}
+                <div className="flex flex-wrap items-center gap-2">
                 <label htmlFor={selectId} className={cx("text-sm", ui.muted)}>
                   {t("ui.connect.assign_to", { defaultValue: "Xếp vào" })}
                 </label>
                 <select
                   id={selectId}
-                  className={cx(ui.select, "!h-8 !w-auto min-w-[160px]")}
+                  className={cx(ui.select, "!h-8 !w-auto min-w-[160px] max-w-[260px]")}
                   value={getPendingSeat(row)}
                   onChange={(e) =>
                     setPendingSeat((prev) => ({
@@ -708,7 +933,8 @@ export default function ManagementConnectionSocket() {
                     </option>
                   ))}
                 </select>
-                <Btn size="sm" variant="primary" onClick={() => handleApprovePending(row)} aria-keyshortcuts={i === 0 ? "Enter" : undefined}>
+                {/* Một nút chính: chỉ dòng đầu (phím Enter) là nút chính, các dòng sau là nút phụ */}
+                <Btn size="sm" variant={i === 0 ? "primary" : "secondary"} onClick={() => handleApprovePending(row)} aria-keyshortcuts={i === 0 ? "Enter" : undefined}>
                   {t("ui.connect.approve", { defaultValue: "Duyệt" })}
                   {i === 0 && (
                     <span aria-hidden="true">
@@ -719,6 +945,7 @@ export default function ManagementConnectionSocket() {
                 <Btn size="sm" variant="ghost" onClick={() => handleRejectPending(row)}>
                   {t("connection.reject")}
                 </Btn>
+                </div>
               </div>
             );
           })}
@@ -731,7 +958,7 @@ export default function ManagementConnectionSocket() {
         <h2 id="connect-seats-title" className={cx("text-base font-semibold", ui.text)}>
           {t("ui.connect.seats_title", { defaultValue: "Vị trí giám định" })}
         </h2>
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-4">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-4">
           {seats.map((s) => {
             const device = seatDevice[s];
             return (
@@ -739,9 +966,12 @@ export default function ManagementConnectionSocket() {
                 key={s}
                 seat={s}
                 device={device}
-                maskedId={device ? maskId(device, device.order - 1) : null}
+                lost={lostSeats[s]}
+                now={now}
                 onMove={(row) => openAction(Constants.ACTION_UPDATE, row)}
-                onDisconnect={(row) => openAction(Constants.ACTION_CONNECT_DIS, row)}
+                onDisconnect={openDisconnect}
+                onSuspend={handleSuspend}
+                onResume={handleResume}
               />
             );
           })}
@@ -778,7 +1008,7 @@ export default function ManagementConnectionSocket() {
                 description={t("ui.connect.scan_hint", { defaultValue: "Giám định quét mã để vào phòng" })}
               />
             ) : (
-              <table className={cx(ui.table, "min-w-[760px]")}>
+              <table className={cx(ui.table, "min-w-[820px]")}>
                 <thead>
                   <tr>
                     <th scope="col" className={ui.th}>
@@ -790,8 +1020,9 @@ export default function ManagementConnectionSocket() {
                     <th scope="col" className={ui.th}>
                       {t("connection.device_name")}
                     </th>
+                    {/* Chuẩn ERP: IP / mã máy / phiên bản → dòng chi tiết mở rộng (giữ vị trí cột cho e2e) */}
                     <th scope="col" className={ui.th}>
-                      {t("connection.device_id")}
+                      {t("ui.connect.details_col", { defaultValue: "Chi tiết" })}
                     </th>
                     <th scope="col" className={ui.th}>
                       {t("connection.connection_status")}
@@ -799,7 +1030,7 @@ export default function ManagementConnectionSocket() {
                     <th scope="col" className={ui.th}>
                       {t("connection.approval_status")}
                     </th>
-                    <th scope="col" className={cx(ui.th, "text-right")}>
+                    <th scope="col" className={cx(ui.th, "sticky right-0 z-[1] text-right shadow-[-1px_0_0_var(--ws-line)]")}>
                       {t("connection.actions")}
                     </th>
                   </tr>
@@ -807,8 +1038,13 @@ export default function ManagementConnectionSocket() {
                 <tbody>
                   {data.map((row, index) => {
                     const masked = maskId(row, index);
+                    const rowKey = row.socket_id || String(index);
+                    const open = !!expanded[rowKey];
+                    const raw = row.rawData || {};
+                    const notSupported = t("ui.connect.msg_not_supported", { defaultValue: "Ứng dụng giám định chưa nhận được tin nhắn" });
                     return (
-                      <tr key={row.socket_id || index} className={ui.tr}>
+                      <React.Fragment key={rowKey}>
+                      <tr className={ui.tr}>
                         <td className={cx(ui.td, "tabular-nums")}>{row.order}</td>
                         <td className={ui.td}>
                           {Number(row.referrer) ? (
@@ -819,11 +1055,20 @@ export default function ManagementConnectionSocket() {
                             <Pill tone="slate">{t("connection.not_assigned")}</Pill>
                           )}
                         </td>
-                        <td className={cx(ui.td, "font-semibold")}>
+                        <td className={cx(ui.td, "max-w-[280px] break-words font-semibold 2xl:max-w-[420px]")}>
                           {row.device_name || t("connection.device_unnamed")}
                         </td>
-                        <td className={cx(ui.td, "font-mono")} title={masked.tooltip}>
-                          {masked.display}
+                        <td className={ui.td}>
+                          <button
+                            type="button"
+                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[13px] font-medium text-ws-primary hover:bg-ws-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-ws-primary"
+                            aria-expanded={open}
+                            aria-controls={`connect-detail-${rowKey}`}
+                            onClick={() => setExpanded((m) => ({ ...m, [rowKey]: !m[rowKey] }))}
+                          >
+                            {open ? <ChevronDownIcon className="h-4 w-4" aria-hidden="true" /> : <ChevronRightIcon className="h-4 w-4" aria-hidden="true" />}
+                            {open ? t("ui.connect.hide", { defaultValue: "Ẩn" }) : t("ui.connect.show", { defaultValue: "Xem" })}
+                          </button>
                         </td>
                         <td className={ui.td}>
                           <ConnectionPill status={row.status} />
@@ -831,29 +1076,45 @@ export default function ManagementConnectionSocket() {
                         <td className={ui.td}>
                           <ApprovalPill accepted={row.accepted} />
                         </td>
-                        <td className={cx(ui.td, "text-right")}>
+                        {/* Cột thao tác ghim bên phải – không bị đẩy khuất khi bảng cuộn ngang */}
+                        <td className={cx(ui.td, "sticky right-0 bg-ws-surface text-right shadow-[-1px_0_0_var(--ws-line)]")}>
                           {row.accepted !== "admin" && (
-                            <div className="flex flex-wrap justify-end gap-1.5">
-                              {row.accepted === "pending" && (
-                                <Btn size="xs" variant="success" onClick={() => onApproveInfoClient(row)}>
-                                  {t("ui.connect.approve", { defaultValue: "Duyệt" })}
-                                </Btn>
-                              )}
-                              <Btn size="xs" onClick={() => openAction(Constants.ACTION_UPDATE, row)}>
-                                {t("ui.connect.move_seat", { defaultValue: "Đổi vị trí" })}
-                              </Btn>
-                              {/* Figma M8: bỏ "Gửi tin" cho tới khi gửi tin tới giám định làm xong (S7a) – bản cũ là nút giả */}
-                              <Btn
-                                size="xs"
-                                variant="danger-outline"
-                                onClick={() => openAction(Constants.ACTION_CONNECT_DIS, row)}
-                              >
-                                {t("ui.connect.disconnect_short", { defaultValue: "Ngắt" })}
-                              </Btn>
-                            </div>
+                            // Chuẩn ERP: thao tác có nhãn + icon; Ngắt màu đỏ (hộp xác nhận ở DisconnectForm); Tạm ngưng có xác nhận
+                            <RowActions
+                              max={2}
+                              actions={[
+                                row.accepted === "pending" && { key: "approve", label: t("ui.connect.approve", { defaultValue: "Duyệt" }), icon: CheckCircleIcon, onClick: () => onApproveInfoClient(row) },
+                                row.accepted === "rejected" && row.status === "active" && { key: "resume", label: t("ui.connect.resume", { defaultValue: "Duyệt lại" }), icon: CheckCircleIcon, onClick: () => handleResume(row) },
+                                { key: "move", label: t("ui.connect.move_seat", { defaultValue: "Đổi vị trí" }), icon: ArrowsRightLeftIcon, onClick: () => openAction(Constants.ACTION_UPDATE, row) },
+                                row.accepted === "approved" && { key: "suspend", label: t("ui.connect.suspend", { defaultValue: "Tạm ngưng" }), icon: PauseCircleIcon, onClick: () => handleSuspend(row) },
+                                // Figma S7a: gửi tin tới giám định – máy chủ/ứng dụng giám định chưa hỗ trợ → khoá có lý do
+                                { key: "msg", label: t("ui.connect.send_msg", { defaultValue: "Gửi tin" }), icon: ChatBubbleLeftEllipsisIcon, disabled: true, disabledReason: notSupported },
+                                { key: "disconnect", label: t("ui.connect.disconnect_short", { defaultValue: "Ngắt" }), icon: XCircleIcon, danger: true, onClick: () => openDisconnect(row) },
+                              ]}
+                            />
                           )}
                         </td>
                       </tr>
+                      {open && (
+                        <tr id={`connect-detail-${rowKey}`} className="bg-ws-subtle">
+                          <td colSpan={7} className="px-3 py-2.5">
+                            <dl className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-x-6 gap-y-1.5 text-xs">
+                              {[
+                                [t("ui.connect.ip", { defaultValue: "Địa chỉ IP" }), <span key="ip" title={masked.tooltip}>{masked.display}</span>],
+                                [t("connection.device_id"), raw.device_id || "—"],
+                                [t("ui.connect.socket_id", { defaultValue: "Phiên kết nối" }), row.socket_id || "—"],
+                                [t("ui.connect.app_version", { defaultValue: "Phiên bản ứng dụng" }), raw.app_version || raw.version || t("ui.connect.not_reported", { defaultValue: "Chưa gửi" })],
+                              ].map(([k, v]) => (
+                                <div key={k} className="flex min-w-0 gap-2">
+                                  <dt className={cx("shrink-0", ui.muted)}>{k}</dt>
+                                  <dd className={cx("min-w-0 break-all font-mono", ui.text)}>{v}</dd>
+                                </div>
+                              ))}
+                            </dl>
+                          </td>
+                        </tr>
+                      )}
+                      </React.Fragment>
                     );
                   })}
                 </tbody>

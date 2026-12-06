@@ -1,6 +1,7 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
 import { ExclamationTriangleIcon, XCircleIcon, KeyIcon } from "@heroicons/react/24/outline";
 import { activateLicense, clearErrors } from "../../config/redux/controller/licenseSlice";
 import { Btn, Field, Kbd, cx, ui } from "../../components/ui";
@@ -55,6 +56,18 @@ export const activationHint = (t, msg, code) => {
   return null;
 };
 
+/** Loại lỗi kích hoạt → nút xử lý ngay bên cạnh câu báo lỗi (chuẩn ERP: lỗi kèm việc cần làm) */
+export const activationErrorKind = (msg, code) => {
+  const m = String(msg || "");
+  const c = String(code || "");
+  if (/NETWORK|kết nối tới máy chủ|internet/i.test(m + c)) return "network";
+  if (/429/.test(c) || /quá nhiều/i.test(m)) return "rate";
+  if (/hết số máy|tối đa \d+ máy|đủ .*máy/i.test(m)) return "seats";
+  if (/hết hạn|thu hồi/i.test(m)) return "expired";
+  if (/không tồn tại|không tìm thấy|không đúng|không hợp lệ/i.test(m) || /404/.test(c)) return "not_found";
+  return null;
+};
+
 /**
  * Form nhập & kích hoạt license – dùng chung cho Dashboard và màn License.
  * Giữ nguyên luồng cũ: clearErrors → activateLicense(key) → nếu fulfilled thì xoá ô nhập và báo onSuccess.
@@ -74,6 +87,13 @@ export default function LicenseActivationForm({ id = "license-key", onSuccess, o
   const errorMain = codeMatch ? rawError.slice(0, codeMatch.index).trim() : rawError;
   const errorCode = codeMatch ? codeMatch[1] : null;
   const hint = activationError ? activationHint(t, errorMain, errorCode) : null;
+  const errKind = activationError ? activationErrorKind(errorMain, errorCode) : null;
+  const navigate = useNavigate();
+  const inputRef = useRef(null);
+  const fixKey = () => {
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  };
 
   const handleActivate = async () => {
     const key = normalizeLicenseKey(licenseKey);
@@ -110,12 +130,21 @@ export default function LicenseActivationForm({ id = "license-key", onSuccess, o
             <KeyIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ws-muted" aria-hidden="true" />
             <input
               id={id}
+              ref={inputRef}
               type="text"
               autoComplete="off"
               spellCheck={false}
               autoCapitalize="characters"
               autoFocus={autoFocus}
               value={licenseKey}
+              onPaste={(e) => {
+                // Dán mã từ email/Zalo: bỏ khoảng trắng, xuống dòng, ký tự lạ ở 2 đầu rồi tự chèn gạch
+                const txt = e.clipboardData?.getData("text");
+                if (txt == null) return;
+                e.preventDefault();
+                setLicenseKey(normalizeLicenseKey(txt.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "")));
+                if (activationError) dispatch(clearErrors());
+              }}
               onChange={(e) => {
                 setLicenseKey(normalizeLicenseKey(e.target.value));
                 if (activationError) dispatch(clearErrors());
@@ -145,13 +174,33 @@ export default function LicenseActivationForm({ id = "license-key", onSuccess, o
 
       {/* Figma S3a: lỗi nằm ngay dưới ô nhập, chữ đỏ + một câu gợi ý cách xử lý */}
       {hasServerError && (
-        <div id={errorId} role="alert" className="flex items-start gap-2 text-sm">
-          <XCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-status-danger" aria-hidden="true" />
-          <div className="min-w-0">
-            <p className="font-medium text-status-danger">{errorMain}</p>
-            {hint && <p className={cx("mt-0.5", ui.muted)}>{hint}</p>}
-            {errorCode ? <p className={cx("mt-0.5 font-mono text-xs", ui.muted)}>{errorCode}</p> : null}
+        // Chuẩn ERP: lỗi nổi bật ngay dưới ô nhập – dải viền trái (không bo góc), câu chính + cách xử lý + nút
+        <div
+          id={errorId}
+          role="alert"
+          className="flex flex-wrap items-center gap-x-4 gap-y-2 border-l-4 border-l-status-danger bg-red-50 px-4 py-2.5 text-sm text-red-900 dark:bg-red-950/40 dark:text-red-100"
+        >
+          <XCircleIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
+          <div className="min-w-[220px] flex-1 break-words">
+            <p className="font-semibold">{errorMain}</p>
+            {hint && <p className="mt-0.5">{hint}</p>}
+            {errorCode ? <p className="mt-0.5 font-mono text-xs opacity-80">{errorCode}</p> : null}
           </div>
+          {errKind === "network" && (
+            <Btn size="sm" onClick={handleActivate} disabled={busy}>
+              {t("ui.license.retry", "Thử lại")}
+            </Btn>
+          )}
+          {errKind === "not_found" && (
+            <Btn size="sm" onClick={fixKey}>
+              {t("ui.license.fix_key", "Sửa mã")}
+            </Btn>
+          )}
+          {(errKind === "seats" || errKind === "expired") && (
+            <Btn size="sm" onClick={() => navigate("/about-us")}>
+              {t("ui.license.contact_dealer", "Liên hệ đại lý")}
+            </Btn>
+          )}
         </div>
       )}
 

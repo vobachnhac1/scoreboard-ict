@@ -546,7 +546,7 @@ export default function BracketMergeTab({ onMergeComplete }) {
                     aria-labelledby="bm-tree-title"
                     onClick={(e) => e.target === e.currentTarget && setTreeModalOpen(false)}
                 >
-                    <div className="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-800">
+                    <div className="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-800">
                         <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-3 dark:border-slate-700">
                             <h3 id="bm-tree-title" className={cx("text-base font-semibold", ui.text)}>
                                 {t("ui.competition.bracket_of", "Sơ đồ thi đấu: {{name}}", { name: selectedTreeSheet })}

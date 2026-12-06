@@ -22,6 +22,7 @@ import LicenseBanner from './LicenseBanner';
 import UpdateToast from './UpdateToast';
 import PageErrorBoundary from '../ErrorBoundary/PageErrorBoundary';
 import { usePackageAccess, PACKAGE_TIERS } from '../FeatureLock';
+import ErpScope from '../ui/ErpScope';
 
 const COLLAPSE_KEY = 'ui.sidebarCollapsed';
 const COMPETITION_PATH = '/management/general-setting/competition-management';
@@ -150,7 +151,9 @@ const AdminLayout = ({ children }) => {
     });
   };
 
+  // Chuẩn ERP: token antd + kích thước bộ thành phần chỉ áp trong khung quản lý (bảng điểm không đổi)
   return (
+    <ErpScope>
     <div className="h-screen overflow-hidden bg-ws-bg font-sans text-ws-text">
       <Sidebar groups={groups} collapsed={collapsed} onToggle={toggle} tournamentName={tournament?.name} />
       <div className={`h-screen overflow-auto transition-[margin] duration-200 ${collapsed ? 'ml-[72px]' : 'ml-[260px]'}`}>
@@ -165,6 +168,7 @@ const AdminLayout = ({ children }) => {
         <UpdateToast />
       </div>
     </div>
+    </ErpScope>
   );
 };
 

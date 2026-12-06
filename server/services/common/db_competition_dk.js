@@ -41,7 +41,14 @@ class DBCompetitionDKService {
     // Lấy tất cả dữ liệu
     getAllCompetitionDK() {
         return new Promise((resolve, reject) => {
-            this.db.all("SELECT * FROM competition_dk ORDER BY created_at DESC", [], (err, rows) => {
+            // match_count / match_done: số trận (Đối kháng) + lượt (Quyền, Võ nhạc) và số đã thi xong –
+            // màn Nhập Excel dùng để báo "Thay … (xoá N trận)" và chặn thay nội dung đã có kết quả (Figma S5a)
+            this.db.all(`SELECT d.*,
+                    (SELECT COUNT(*) FROM competition_match m WHERE m.competition_dk_id = d.id)
+                  + (SELECT COUNT(*) FROM competition_match_team t WHERE t.competition_dk_id = d.id) AS match_count,
+                    (SELECT COUNT(*) FROM competition_match m WHERE m.competition_dk_id = d.id AND (m.winner IN ('red', 'blue') OR m.match_status = 'FIN'))
+                  + (SELECT COUNT(*) FROM competition_match_team t WHERE t.competition_dk_id = d.id AND t.match_status = 'FIN') AS match_done
+                 FROM competition_dk d ORDER BY d.created_at DESC`, [], (err, rows) => {
                 if (err) {
                     reject(err);
                 } else {

@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { cleanObject } from "../utils/dataUtils";
 import { useTranslation } from "react-i18next";
-import { MagnifyingGlassIcon, XMarkIcon, ArrowDownTrayIcon } from "@heroicons/react/24/outline";
+import { MagnifyingGlassIcon, XMarkIcon, ArrowDownTrayIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { Btn, Pill, Tabs, cx, ui } from "../../../../components/ui";
 import PanelModal from "./PanelModal";
 
@@ -436,9 +436,13 @@ const RecordDetailModal = ({ show, record, onClose, onDelete }) => {
       bodyClassName="!px-6 !py-0 flex min-h-0 flex-col !overflow-hidden"
       footer={
         onDelete ? (
-          <Btn variant="ghost" className="mr-auto" onClick={() => onDelete(record)}>
+          // Chuẩn ERP: thao tác nguy hiểm viền đỏ, nằm bên trái chân hộp thoại; thêm nút Đóng
+          <>
+          <Btn variant="danger-outline" icon={TrashIcon} className="mr-auto" onClick={() => onDelete(record)}>
             {t("ui.sync.delete_record", "Xoá bản ghi")}
           </Btn>
+          <Btn onClick={onClose}>{t("ui.common.close", "Đóng")}</Btn>
+          </>
         ) : null
       }
     >

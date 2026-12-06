@@ -1,9 +1,24 @@
 const { app, globalShortcut, BrowserWindow, ipcMain, dialog, Menu, shell } = require('electron');
 
-// Figma M19: trạng thái việc đang dở do bảng điểm báo lên
+// Figma M19: việc đang dở do các màn báo lên, theo nguồn (key): 'board' (bảng điểm đang đếm giờ),
+// 'sync' (kết quả sân chưa gửi về máy chủ nhóm)… closeGuard gộp tất cả, mỗi nguồn một dòng trong hộp hỏi.
 let closeGuard = null;
 let allowQuit = false;
-ipcMain.on('app:close-guard', (_e, info) => { closeGuard = info && info.active ? info : null; });
+const closeGuards = new Map();
+ipcMain.on('app:close-guard', (_e, info) => {
+  const key = (info && info.key) || 'board';
+  if (info && info.active) closeGuards.set(key, info);
+  else closeGuards.delete(key);
+  const list = [...closeGuards.entries()].map(([k, g]) => ({ key: k, title: g.title, note: g.detail }));
+  closeGuard = list.length
+    ? {
+        active: true,
+        title: list[0].title,
+        detail: list.map((g) => (list.length > 1 ? `• ${g.title} ${g.note || ''}` : g.note)).join('\n'),
+        items: list,
+      }
+    : null;
+});
 app.on('before-quit', () => { allowQuit = true; });
 // const { default: installExtension, REACT_DEVELOPER_TOOLS } = require('electron-devtools-assembler');
 const { fork } = require('child_process');
@@ -123,6 +138,7 @@ if (!gotTheLock) {
 
   let mainWindow;
   let secondaryDisplayWindow = null; // Cửa sổ hiển thị điểm phụ
+  let lastSecondaryData = null; // gói dữ liệu gần nhất gửi màn phụ
 
   // Kết quả & In (Figma R6): "Xuất PDF" – in phần .ds-print-root của trang đang mở ra PDF (A4 hoặc A5, theo CSS @page)
   ipcMain.handle('print:pdf', async (event, opt = {}) => {
@@ -285,7 +301,16 @@ if (!gotTheLock) {
   });
 
   // Secondary Display Window IPC Handlers
+  // Gói dữ liệu gần nhất cho màn phụ: cửa sổ mới mở có thể chưa kịp nghe 'update-score-data' lúc did-finish-load,
+  // nên màn phụ tự lấy lại khi mount (secondary-display:last)
+  const rememberSecondary = (data) => {
+    if (!data) return;
+    lastSecondaryData = lastSecondaryData && lastSecondaryData.screenType === data.screenType ? { ...lastSecondaryData, ...data } : { ...data };
+  };
+  ipcMain.handle('secondary-display:last', async () => lastSecondaryData);
+
   ipcMain.handle('secondary-display:open', async (event, data) => {
+    rememberSecondary(data);
     try {
       if (secondaryDisplayWindow) {
         // Nếu cửa sổ đã tồn tại, focus vào nó
@@ -359,6 +384,7 @@ if (!gotTheLock) {
   });
 
   ipcMain.handle('secondary-display:update', async (event, data) => {
+    rememberSecondary(data);
     try {
       if (secondaryDisplayWindow) {
         secondaryDisplayWindow.webContents.send('update-score-data', data);
@@ -635,7 +661,7 @@ if (!gotTheLock) {
         cancelId: 0,
         noLink: true,
         title: 'DigiSports',
-        message: closeGuard.title || 'Đang có trận chưa kết thúc. Thoát phần mềm?',
+        message: closeGuard.items?.length > 1 ? 'Máy này đang có việc dở. Thoát phần mềm?' : closeGuard.title || 'Đang có trận chưa kết thúc. Thoát phần mềm?',
         detail: closeGuard.detail || 'Trận tạm dừng ở thao tác cuối cùng; mở lại phần mềm để thi đấu tiếp.',
       });
       return choice === 1;
@@ -712,11 +738,10 @@ if (!gotTheLock) {
     } catch (error) {
       log.error(' License check error:', error.message);
 
-      // Gửi thông báo lỗi
+      // Gửi thông báo lỗi – không kèm valid: lỗi gọi API (server chưa sẵn sàng/bận) không có nghĩa là mất bản quyền,
+      // renderer giữ trạng thái đang có (lúc khởi động vốn là chưa xác thực)
       if (mainWindow) {
         mainWindow.webContents.send('license-status', {
-          valid: false,
-          requireActivation: true,
           error: error.message
         });
       }

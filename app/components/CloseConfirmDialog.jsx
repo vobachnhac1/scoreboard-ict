@@ -19,10 +19,50 @@ export default function CloseConfirmDialog() {
       } catch (e) {
         items = [];
       }
+      // Màn đang mở mô tả chi tiết phần bảng điểm; các nguồn khác (kết quả chờ gửi…) lấy từ tiến trình chính
+      const others = (guard?.items || []).filter((g) => !(items.length && g.key === 'board'));
+      items = [...items, ...others.map((g) => ({ title: g.title, note: g.note }))];
       if (!items.length && guard?.detail) items = [{ title: guard.title || 'Đang có trận chưa kết thúc', note: guard.detail }];
       setInfo({ items });
     });
     return undefined;
+  }, []);
+
+  // Figma M19: còn kết quả sân chưa gửi về các máy trong nhóm → cũng hỏi lại khi đóng
+  useEffect(() => {
+    if (!window.electron?.setCloseGuard) return undefined;
+    let alive = true;
+    let last = 0;
+    const check = () => {
+      fetch('http://localhost:6789/api/court/sync/status')
+        .then((r) => r.json())
+        .then((d) => {
+          if (!alive) return;
+          const peers = d?.data?.in_group ? d.data.peers || [] : [];
+          const waiting = peers.filter((p) => p.pending > 0);
+          const n = waiting.reduce((sum, p) => sum + p.pending, 0);
+          if (n === last) return;
+          last = n;
+          window.electron.setCloseGuard(
+            n > 0
+              ? {
+                  key: 'sync',
+                  active: true,
+                  title: `${n} kết quả chưa gửi tới ${waiting.map((p) => p.label).join(', ')}`,
+                  detail: 'Thoát lúc này thì các máy kia chưa có kết quả; mở lại phần mềm sẽ gửi tiếp.',
+                }
+              : { key: 'sync', active: false },
+          );
+        })
+        .catch(() => {});
+    };
+    check();
+    const id = setInterval(check, 5000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+      window.electron.setCloseGuard({ key: 'sync', active: false });
+    };
   }, []);
 
   const decide = (quit) => {

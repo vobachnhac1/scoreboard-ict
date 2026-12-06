@@ -4,8 +4,25 @@
  */
 import axios from "axios";
 import drawLib from "../../../../server/shared/draw";
+import bracketResult from "../../../../server/shared/bracket-result";
 
-export const { bracketTree, bracketScale, knockoutAthletes, unitKey } = drawLib;
+export const { knockoutAthletes, unitKey } = drawLib;
+/**
+ * Tên vòng: thống nhất với sơ đồ màn Kết quả / bảng điểm – theo khoảng cách tới chung kết
+ * (Vòng 1/16, Vòng 1/8, Tứ kết, Bán kết, Chung kết; roundName ở server/shared/bracket-result.js),
+ * KHÔNG dùng "Vòng loại N". Đặt lại tên ở đây để màn Bốc thăm và bản in luôn theo quy ước này.
+ */
+export const { roundName } = bracketResult;
+export const bracketTree = (...args) => {
+  const tree = drawLib.bracketTree(...args);
+  const R = tree.rounds.length;
+  return { ...tree, rounds: tree.rounds.map((r, i) => ({ ...r, name: roundName(i + 1, R) })) };
+};
+export const bracketScale = (n) => {
+  const sc = drawLib.bracketScale(n);
+  const R = sc.rounds.length;
+  return { ...sc, rounds: sc.rounds.map((_, i) => roundName(i + 1, R)) };
+};
 
 export const API = "http://localhost:6789/api/draw";
 export const DRAW_PATH = "/management/draw";
@@ -185,4 +202,37 @@ export const hotkeyAllowed = (e) => {
   if (["input", "textarea", "select"].includes(tag) || e.target?.isContentEditable) return false;
   if (document.querySelector('[role="dialog"]')) return false;
   return true;
+};
+
+/**
+ * Giới hạn trên của hạng cân ("54kg Nam" → 54). Hạng mở ("trên 75kg", "+75kg", "75kg+") → null.
+ * Chuẩn ERP: dùng để báo ngay khi cân thực tế vượt hạng (không chặn bốc thăm).
+ */
+export const weightLimit = (weight) => {
+  const s = String(weight || "");
+  if (/trên|\+|>|over/i.test(s)) return null;
+  const m = s.match(/(\d+(?:[.,]\d+)?)\s*kg/i);
+  return m ? Number(m[1].replace(",", ".")) : null;
+};
+const toKg = (v) => {
+  const n = Number(String(v ?? "").trim().replace(",", "."));
+  return String(v ?? "").trim() !== "" && Number.isFinite(n) ? n : null;
+};
+/** VĐV có cân thực tế vượt hạng: [{ i, name, kg, weight }] */
+export const overWeightList = (entries, weighed) =>
+  entries
+    .map((e, i) => ({ i, name: e.name, kg: toKg(weighed?.[i]), weight: e.weight, lim: weightLimit(e.weight) }))
+    .filter((x) => x.kg != null && x.lim != null && x.kg > x.lim);
+
+/** Đơn vị đông VĐV nhất: { unit, n } (bỏ đơn vị trống) */
+export const biggestUnit = (entries) => {
+  const groups = new Map();
+  entries.forEach((e) => {
+    const key = unitKey(e.unit);
+    if (!key) return;
+    const g = groups.get(key) || { unit: e.unit, n: 0 };
+    g.n += 1;
+    groups.set(key, g);
+  });
+  return [...groups.values()].sort((a, b) => b.n - a.n)[0] || null;
 };

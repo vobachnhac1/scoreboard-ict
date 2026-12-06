@@ -6,6 +6,7 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { formatMatchName } from "../../../utils/nameFormatter";
+import { withBodyPortal } from "../../../components/scoreboard";
 
 const cx = (...c) => c.filter(Boolean).join(" ");
 
@@ -17,7 +18,7 @@ const SideCard = ({ side, score, name, unit, selected, dimmed, onSelect }) => {
     <Tag
       {...(onSelect ? { type: "button", onClick: onSelect, "aria-pressed": !!selected } : {})}
       className={cx(
-        "flex min-w-0 items-center gap-6 rounded-[22px] border-4 p-7 text-left text-white transition-[opacity,border-color]",
+        "flex min-w-0 items-center gap-6 rounded-lg border-4 p-7 text-left text-white transition-[opacity,border-color]",
         isRed ? "bg-side-red" : "bg-side-blue-deep",
         selected ? "border-arena-accent" : "border-transparent",
         dimmed && "opacity-60",
@@ -73,7 +74,7 @@ const WinnerDialog = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="flex max-h-[95vh] w-full max-w-[1240px] flex-col gap-7 overflow-y-auto rounded-[28px] border border-arena-line bg-slate-900 p-10 text-slate-100 shadow-2xl"
+        className="flex max-h-[95vh] w-full max-w-[1240px] flex-col gap-7 overflow-y-auto rounded-xl border border-arena-line bg-slate-900 p-10 text-slate-100 shadow-2xl"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 id={titleId} className="text-4xl font-extrabold uppercase">
@@ -140,4 +141,5 @@ const WinnerDialog = ({
   );
 };
 
-export default WinnerDialog;
+// Render vào <body>: không co theo khung bảng điểm (yêu cầu không tràn layout)
+export default withBodyPortal(WinnerDialog);

@@ -1,8 +1,9 @@
 /**
  * Quản lý logo hiển thị trên bảng điểm.
- * Logo được lưu NGAY qua API /api/config/logos (không đi qua nút "Lưu cấu hình").
+ * Figma M7: thêm / sửa / xoá / đổi thứ tự logo chỉ là bản nháp; lưu cùng nút "Lưu cấu hình"
+ * (cha gọi ref.commit()), "Huỷ thay đổi" gọi ref.revert().
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -17,8 +18,9 @@ import axios from 'axios';
 import { message } from 'antd';
 import useConfirmModal from '../../../../hooks/useConfirmModal';
 import ConfirmModal from '../../../../components/ConfirmModal';
-import { cx, ui, Btn, IconBtn, EmptyState } from '../../../../components/ui';
+import { cx, ui, Btn, RowActions } from '../../../../components/ui';
 import { SettingSection } from './parts';
+import { DEFAULT_LOGO } from '../../../../components/scoreboard';
 
 const API = 'http://localhost:6789/api/config/logos';
 const SERVER = 'http://localhost:6789';
@@ -27,9 +29,13 @@ const NO_IMAGE =
 
 const logoSrc = (url = '') => (url.startsWith('http') ? url : `${SERVER}${url.startsWith('/') ? url : '/' + url}`);
 
-export default function LogoSection({ t, title, hidden }) {
+let tmpSeq = 0;
+const sig = (list) => JSON.stringify(list.map((l) => [l.id ?? l.key, l.url]));
+
+const LogoSection = forwardRef(function LogoSection({ t, title, hidden, onDirtyChange }, ref) {
   const { modalProps, showDanger } = useConfirmModal();
-  const [logos, setLogos] = useState([]);
+  const [logos, setLogos] = useState([]); // bản nháp; mục mới có key + file/url, chưa có id
+  const [serverLogos, setServerLogos] = useState([]);
   const [logoInput, setLogoInput] = useState('');
   const [editingIndex, setEditingIndex] = useState(null);
   const [loadingLogos, setLoadingLogos] = useState(false);
@@ -42,7 +48,9 @@ export default function LogoSection({ t, title, hidden }) {
       setLoadingLogos(true);
       const response = await axios.get(API);
       if (response.data.success) {
-        setLogos(response.data.data || []);
+        const list = response.data.data || [];
+        setServerLogos(list);
+        setLogos(list);
       }
     } catch (error) {
       console.error(' Lỗi khi lấy danh sách logos:', error);
@@ -54,6 +62,50 @@ export default function LogoSection({ t, title, hidden }) {
   useEffect(() => {
     fetchLogos();
   }, []);
+
+  const dirty = sig(logos) !== sig(serverLogos);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+
+  // Ghi bản nháp lên server: xoá → thêm mới → sửa đường dẫn → thứ tự
+  const commit = useCallback(async () => {
+    if (!dirty) return;
+    const keep = new Set(logos.filter((l) => l.id).map((l) => l.id));
+    for (const old of serverLogos) {
+      if (!keep.has(old.id)) await axios.delete(`${API}/${old.id}`);
+    }
+    const ids = [];
+    for (let i = 0; i < logos.length; i += 1) {
+      const l = logos[i];
+      if (l.id) {
+        const prev = serverLogos.find((x) => x.id === l.id);
+        if (prev && prev.url !== l.url) await axios.put(`${API}/${l.id}`, { url: l.url });
+        ids.push(l.id);
+      } else if (l.file) {
+        const fd = new FormData();
+        fd.append('logo', l.file);
+        fd.append('position', i);
+        const res = await axios.post(`${API}/upload`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+        ids.push(res.data?.data?.id);
+      } else {
+        const res = await axios.post(API, { url: l.url, position: i });
+        ids.push(res.data?.data?.id);
+      }
+    }
+    const order = ids.map((id, position) => ({ id, position })).filter((x) => x.id != null);
+    if (order.length) await axios.put(`${API}/reorder`, { logos: order });
+    logos.forEach((l) => l.preview && URL.revokeObjectURL(l.preview));
+    await fetchLogos();
+  }, [dirty, logos, serverLogos]);
+
+  const revert = useCallback(() => {
+    logos.forEach((l) => l.preview && URL.revokeObjectURL(l.preview));
+    setLogos(serverLogos);
+    setEditingIndex(null);
+  }, [logos, serverLogos]);
+
+  useImperativeHandle(ref, () => ({ commit, revert, dirty }), [commit, revert, dirty]);
 
   const handleFileSelect = (e) => {
     const file = e.target.files[0];
@@ -71,84 +123,56 @@ export default function LogoSection({ t, title, hidden }) {
     }
   };
 
-  const handleAddLogo = async () => {
-    try {
-      if (uploadMode === 'url') {
-        if (!logoInput.trim()) {
-          message.error(t('config_system.error_enter_url'));
-          return;
-        }
-        const response = await axios.post(API, { url: logoInput, position: logos.length });
-        if (response.data.success) {
-          await fetchLogos();
-          setLogoInput('');
-        }
-      } else {
-        if (!selectedFile) {
-          message.error(t('config_system.error_select_file'));
-          return;
-        }
-        const formData = new FormData();
-        formData.append('logo', selectedFile);
-        formData.append('position', logos.length);
-        const response = await axios.post(`${API}/upload`, formData, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
-        if (response.data.success) {
-          await fetchLogos();
-          setSelectedFile(null);
-          if (fileInputRef.current) fileInputRef.current.value = '';
-        }
+  const handleAddLogo = () => {
+    tmpSeq += 1;
+    if (uploadMode === 'url') {
+      if (!logoInput.trim()) {
+        message.error(t('config_system.error_enter_url'));
+        return;
       }
-    } catch (error) {
-      console.error(t('config_system.error_add_logo'), error);
-      message.error(error.response?.data?.message || t('config_system.error_add_logo'));
+      setLogos((prev) => [...prev, { key: `new-${tmpSeq}`, url: logoInput.trim() }]);
+      setLogoInput('');
+    } else {
+      if (!selectedFile) {
+        message.error(t('config_system.error_select_file'));
+        return;
+      }
+      const preview = URL.createObjectURL(selectedFile);
+      setLogos((prev) => [...prev, { key: `new-${tmpSeq}`, url: selectedFile.name, file: selectedFile, preview }]);
+      setSelectedFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
-  const handleUpdateLogo = async (id, newUrl) => {
-    try {
-      const response = await axios.put(`${API}/${id}`, { url: newUrl });
-      if (response.data.success) {
-        await fetchLogos();
-        setEditingIndex(null);
-        setLogoInput('');
-      }
-    } catch (error) {
-      console.error(t('config_system.error_update_logo'), error);
-      message.error(t('config_system.error_update_logo'));
-    }
+  const handleUpdateLogo = (index, newUrl) => {
+    const v = String(newUrl || '').trim();
+    if (v) setLogos((prev) => prev.map((l, i) => (i === index ? { ...l, url: v } : l)));
+    setEditingIndex(null);
   };
 
-  const handleDeleteLogo = async (id) => {
+  const handleDeleteLogo = async (index) => {
     // Figma M7: hộp xác nhận chung thay cho confirm() của trình duyệt
     if (!(await showDanger(t('config_system.confirm_delete_logo'), { confirmText: t('common.delete', 'Xoá') }))) return;
-    try {
-      const response = await axios.delete(`${API}/${id}`);
-      if (response.data.success) {
-        await fetchLogos();
-      }
-    } catch (error) {
-      console.error(t('config_system.error_delete_logo'), error);
-      message.error(t('config_system.error_delete_logo'));
-    }
+    setLogos((prev) => {
+      const l = prev[index];
+      if (l?.preview) URL.revokeObjectURL(l.preview);
+      return prev.filter((_, i) => i !== index);
+    });
+    setEditingIndex(null);
   };
 
-  const handleReorderLogos = async (fromIndex, toIndex) => {
-    const newLogos = [...logos];
-    const [movedItem] = newLogos.splice(fromIndex, 1);
-    newLogos.splice(toIndex, 0, movedItem);
-    // Cập nhật giao diện ngay (optimistic)
-    setLogos(newLogos.map((logo, index) => ({ ...logo, position: index })));
-    try {
-      const updates = newLogos.map((logo, index) => ({ id: logo.id, position: index }));
-      await axios.put(`${API}/reorder`, { logos: updates });
-    } catch (error) {
-      console.error(' Lỗi khi sắp xếp logos:', error);
-      await fetchLogos();
-      message.error(t('config_system.error_reorder_logo') + ': ' + (error.response?.data?.message || error.message));
-    }
+  const handleReorderLogos = (fromIndex, toIndex) => {
+    setLogos((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, moved);
+      return next;
+    });
   };
+
+  const isNew = (l) => !l.id;
+  const isChanged = (l) => l.id && serverLogos.find((x) => x.id === l.id)?.url !== l.url;
+  const srcOf = (l) => l.preview || logoSrc(l.url);
 
   return (
     <>
@@ -156,7 +180,7 @@ export default function LogoSection({ t, title, hidden }) {
     <SettingSection
       id="logo"
       title={title}
-      description={t('ui.config.logo_desc', 'Logo hiển thị trên đầu các bảng điểm theo thứ tự. Thay đổi logo được lưu ngay.')}
+      description={t('ui.config.logo_desc', 'Logo hiển thị trên đầu các bảng điểm theo thứ tự. Thay đổi logo được lưu cùng nút "Lưu cấu hình".')}
       hidden={hidden}
     >
       {/* Thêm logo */}
@@ -231,15 +255,23 @@ export default function LogoSection({ t, title, hidden }) {
           {t('ui.config.loading', 'Đang tải…')}
         </div>
       ) : logos.length === 0 ? (
-        <EmptyState icon={PhotoIcon} title={t('config_system.no_logos')} className="py-8" />
+        <div className="flex items-center gap-3 rounded-lg border border-dashed border-slate-300 p-3 dark:border-slate-600" data-testid="cfg-logo-default">
+          <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-600 dark:bg-slate-900">
+            <img src={DEFAULT_LOGO.url} alt="DigiSports" className="max-h-full max-w-full object-contain" />
+          </div>
+          <div className="min-w-0">
+            <div className={cx('text-sm font-semibold', ui.text)}>{t('ui.config.logo_default_title', 'Đang dùng logo DigiSports mặc định')}</div>
+            <div className={cx('text-xs', ui.muted)}>{t('ui.config.logo_default_desc', 'Thêm logo giải hoặc BTC để thay thế trên bảng điểm và màn hình phụ.')}</div>
+          </div>
+        </div>
       ) : (
         <ol className="divide-y divide-slate-100 rounded-lg border border-slate-200 dark:divide-slate-700 dark:border-slate-700">
           {logos.map((logo, index) => (
-            <li key={logo.id} className="flex flex-wrap items-center gap-3 p-3">
+            <li key={logo.id ?? logo.key} className="flex flex-wrap items-center gap-3 p-3" data-testid="cfg-logo-item">
               <span className="w-6 text-center text-sm font-bold text-slate-500 dark:text-slate-400">{index + 1}</span>
               <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-600 dark:bg-slate-900">
                 <img
-                  src={logoSrc(logo.url)}
+                  src={srcOf(logo)}
                   alt={`Logo ${index + 1}`}
                   className="max-h-full max-w-full object-contain"
                   onError={(e) => {
@@ -254,11 +286,11 @@ export default function LogoSection({ t, title, hidden }) {
                   type="text"
                   aria-label={t('config_system.edit')}
                   defaultValue={logo.url}
-                  onBlur={(e) => handleUpdateLogo(logo.id, e.target.value)}
+                  onBlur={(e) => handleUpdateLogo(index, e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
-                      handleUpdateLogo(logo.id, e.target.value);
+                      handleUpdateLogo(index, e.target.value);
                     }
                   }}
                   className={cx(ui.input, 'min-w-[180px] flex-1')}
@@ -267,58 +299,68 @@ export default function LogoSection({ t, title, hidden }) {
               ) : (
                 <span className={cx('min-w-[180px] flex-1 truncate font-mono text-xs', ui.muted)} title={logo.url}>
                   {logo.url}
+                  {(isNew(logo) || isChanged(logo)) && (
+                    <span className="ml-2 font-sans font-semibold text-status-warning">
+                      {isNew(logo) ? t('ui.config.logo_new', 'Mới · chưa lưu') : t('ui.config.logo_changed', 'Đã sửa · chưa lưu')}
+                    </span>
+                  )}
                 </span>
               )}
 
-              <div className="flex items-center gap-1">
-                <IconBtn
-                  icon={ArrowUpIcon}
-                  size="sm"
-                  variant="ghost"
-                  label={t('config_system.move_up')}
-                  disabled={index === 0}
-                  onClick={() => index > 0 && handleReorderLogos(index, index - 1)}
-                />
-                <IconBtn
-                  icon={ArrowDownIcon}
-                  size="sm"
-                  variant="ghost"
-                  label={t('config_system.move_down')}
-                  disabled={index === logos.length - 1}
-                  onClick={() => index < logos.length - 1 && handleReorderLogos(index, index + 1)}
-                />
-                <IconBtn
-                  icon={editingIndex === index ? XMarkIcon : PencilSquareIcon}
-                  size="sm"
-                  variant="ghost"
-                  label={editingIndex === index ? t('config_system.cancel') : t('config_system.edit')}
-                  onMouseDown={(e) => editingIndex === index && e.preventDefault()}
-                  onClick={() => setEditingIndex(editingIndex === index ? null : index)}
-                />
-                <IconBtn
-                  icon={TrashIcon}
-                  size="sm"
-                  variant="danger-outline"
-                  label={t('config_system.delete')}
-                  onClick={() => handleDeleteLogo(logo.id)}
-                />
-              </div>
+              {/* Chuẩn ERP: thao tác có nhãn chữ + icon; nút bị khoá nói rõ lý do; Xoá màu đỏ (hộp xác nhận ở handleDeleteLogo) */}
+              <RowActions
+                max={4}
+                actions={[
+                  {
+                    key: 'up',
+                    label: t('ui.config.move_up_short', 'Lên'),
+                    icon: ArrowUpIcon,
+                    disabled: index === 0,
+                    disabledReason: t('ui.config.at_top', 'Logo đã ở đầu dải'),
+                    onClick: () => index > 0 && handleReorderLogos(index, index - 1),
+                    props: { title: t('config_system.move_up') },
+                  },
+                  {
+                    key: 'down',
+                    label: t('ui.config.move_down_short', 'Xuống'),
+                    icon: ArrowDownIcon,
+                    disabled: index === logos.length - 1,
+                    disabledReason: t('ui.config.at_bottom', 'Logo đã ở cuối dải'),
+                    onClick: () => index < logos.length - 1 && handleReorderLogos(index, index + 1),
+                    props: { title: t('config_system.move_down') },
+                  },
+                  {
+                    key: 'edit',
+                    label: editingIndex === index ? t('config_system.cancel') : t('config_system.edit'),
+                    icon: editingIndex === index ? XMarkIcon : PencilSquareIcon,
+                    onClick: () => setEditingIndex(editingIndex === index ? null : index),
+                    props: { onMouseDown: (e) => editingIndex === index && e.preventDefault() },
+                  },
+                  {
+                    key: 'delete',
+                    label: t('config_system.delete'),
+                    icon: TrashIcon,
+                    danger: true,
+                    onClick: () => handleDeleteLogo(index),
+                  },
+                ]}
+              />
             </li>
           ))}
         </ol>
       )}
 
       {/* Xem trước dải logo */}
-      {logos.length > 0 && (
+      {!loadingLogos && (
         <div className="mt-4">
           <div className={cx('mb-2 text-sm font-semibold', ui.text)}>
-            {t('config_system.preview')} · {logos.length} logo
+            {t('config_system.preview')} · {logos.length ? `${logos.length} logo` : t('ui.config.logo_default_short', 'mặc định')}
           </div>
           <div className="flex flex-wrap items-center gap-3 rounded-lg bg-arena-bg p-3">
-            {logos.map((logo, index) => (
+            {(logos.length ? logos : [DEFAULT_LOGO]).map((logo, index) => (
               <img
-                key={logo.id}
-                src={logoSrc(logo.url)}
+                key={logo.id ?? logo.key}
+                src={logo.isDefault ? logo.url : srcOf(logo)}
                 alt={`Logo ${index + 1}`}
                 className="h-12 w-12 object-contain"
                 onError={(e) => {
@@ -333,4 +375,6 @@ export default function LogoSection({ t, title, hidden }) {
     </SettingSection>
     </>
   );
-}
+});
+
+export default LogoSection;

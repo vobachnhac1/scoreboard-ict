@@ -144,7 +144,7 @@ export default function AboutUs() {
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
         {/* Liên hệ */}
         <Card className="!px-5 !pb-3 !pt-5" aria-labelledby="about-contact">
-          <h2 id="about-contact" className={cx("mb-2 text-lg font-semibold", ui.text)}>
+          <h2 id="about-contact" className={cx("mb-2 text-base font-semibold", ui.text)}>
             {t("ui.about.contact_title", "Liên hệ hỗ trợ")}
           </h2>
           <InfoList
@@ -167,7 +167,7 @@ export default function AboutUs() {
         {/* Thông tin gửi kèm khi cần hỗ trợ */}
         <Card className="!px-5 !pb-3 !pt-5" aria-labelledby="about-sys">
           <div className="mb-2 flex items-center justify-between gap-3">
-            <h2 id="about-sys" className={cx("text-lg font-semibold", ui.text)}>
+            <h2 id="about-sys" className={cx("text-base font-semibold", ui.text)}>
               {t("ui.about.support_info_title", "Thông tin gửi kèm khi cần hỗ trợ")}
             </h2>
             <Btn size="sm" onClick={handleCopy}>

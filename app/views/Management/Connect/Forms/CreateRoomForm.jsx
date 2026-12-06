@@ -118,7 +118,7 @@ export default function CreateRoomForm({ onSubmit, onClose, existingRoom }) {
           </p>
         </div>
 
-        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-slate-200 p-5 dark:border-slate-700">
+        <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-slate-200 p-5 dark:border-slate-700">
           {qrCodeUrl ? (
             <>
               <img
@@ -143,7 +143,7 @@ export default function CreateRoomForm({ onSubmit, onClose, existingRoom }) {
         </div>
       </div>
 
-      <div className="-mx-5 -mb-4 mt-2 flex flex-wrap items-center gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3 dark:border-slate-700 dark:bg-slate-900/40">
+      <div className="-mx-5 -mb-4 mt-2 flex flex-wrap items-center gap-2 border-t border-ws-line bg-[var(--erp-footer-bg)] px-5 py-3">
         <Btn icon={ArrowPathIcon} onClick={handleGenerateNew}>
           {t("ui.connect.regenerate", { defaultValue: "Tạo mã mới" })}
         </Btn>

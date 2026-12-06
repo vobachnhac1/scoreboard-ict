@@ -46,12 +46,12 @@ export default function SendProgress({ t, job, onStop, onResume, onDismiss }) {
       aria-live="polite"
       data-testid="lan-send-progress"
       className={cx(
-        "fixed bottom-6 right-6 z-[70] w-[380px] rounded-xl border bg-ws-surface p-4 shadow-xl",
+        "fixed bottom-6 right-6 z-[70] w-[min(400px,calc(100vw-3rem))] rounded-lg border bg-ws-surface p-4 shadow-xl",
         failed ? "border-status-danger" : "border-ws-line"
       )}
     >
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className={cx("text-sm font-semibold", failed ? "text-status-danger" : ui.text)}>
+        <h2 className={cx("min-w-0 break-words text-sm font-semibold", failed ? "text-status-danger" : ui.text)}>
           {failed
             ? t("ui.lan.lost_title", { name: job.target, defaultValue: "Mất kết nối với {{name}}" })
             : stopped
@@ -78,6 +78,12 @@ export default function SendProgress({ t, job, onStop, onResume, onDismiss }) {
           {failed && t("ui.lan.check_other", "Kiểm tra máy đó còn mở và cùng mạng, rồi gửi tiếp.")}
         </p>
       )}
+      {/* Chuẩn ERP: lý do lỗi đọc được (trước: chữ đều nhỏ ở góc dưới) */}
+      {failed && job.error ? (
+        <p className="mt-2 break-words text-sm text-status-danger">
+          {t("ui.lan.fail_reason", { reason: job.error, defaultValue: "Lý do: {{reason}}" })}
+        </p>
+      ) : null}
 
       <div className="mt-3 flex flex-col gap-3">
         {(failed || stopped ? (current ? [current] : []) : groups).map((g) => {
@@ -93,7 +99,7 @@ export default function SendProgress({ t, job, onStop, onResume, onDismiss }) {
                     {t("ui.lan.group_done", "Xong")}
                   </span>
                 ) : (
-                  <span className={cx("shrink-0 font-mono text-xs tabular-nums", ui.muted)}>
+                  <span className={cx("shrink-0 text-xs tabular-nums", ui.muted)}>
                     {g.sent}/{g.total}
                     {!failed && !stopped && ` · ${pct}%`}
                   </span>
@@ -109,10 +115,9 @@ export default function SendProgress({ t, job, onStop, onResume, onDismiss }) {
         })}
       </div>
 
-      <div className="mt-4 flex items-center justify-between gap-3">
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <span className={cx("text-xs", ui.muted)}>
           {job.status === "sending" && left != null ? t("ui.lan.time_left", { s: left, defaultValue: "Còn khoảng {{s}} giây" }) : ""}
-          {job.error && failed ? <span className="font-mono">{job.error}</span> : null}
         </span>
         <div className="flex shrink-0 gap-2">
           {job.status === "sending" && (

@@ -290,7 +290,7 @@ export default defineSuite({ id: 'online-event', area: '86-registration', title:
     const solTeams = JSON.parse(JSON.stringify(S.teams.SOL));
     solTeams[0].members[1] = 'Đổi VĐV đội đã thi';
     solTeams[1].members[1] = 'VĐV mới đội 2';
-    solTeams.push({ unit: 'CLB Mới', members: ['SOL 4.1', 'SOL 4.2'], entryId: uuid() });
+    solTeams.push({ unit: 'CLB BTA Mới', members: ['SOL 4.1', 'SOL 4.2'], entryId: uuid() });
     const sol2 = teamDivision('SOL', { id: S.div.SOL.id, name: S.div.SOL.name, teams: solTeams });
     const divs2 = Object.values(S.div).map((d) => (d.id === S.div.dk.id ? dk2 : d.id === S.div.SOL.id ? sol2 : d));
     S.pkg2 = buildPackage({ event: { ...S.event, packageVersion: 2 }, courtNo: 1, divisions: divs2 });
@@ -348,7 +348,7 @@ export default defineSuite({ id: 'online-event', area: '86-registration', title:
     steps: ['Gói v3: HC thêm 1 VĐV (7 VĐV), DOL bỏ 1 VĐV', 'Nạp v3'],
     expected: 'HC mode=replace, giữ competition_dk_id, 6 trận đúng bộ tạo; DOL mode=replace còn 3 bài; online_link_rows khớp; nội dung đã thi (DK, SOL) không bị đụng (DK vẫn báo bỏ qua trận 1 đã FIN)',
   }, async (c) => {
-    const hcAth3 = [...S.hcAth, { name: 'Nữ HC 7', unit: 'CLB D', entryId: uuid(), birthYear: 2012, priority: null }];
+    const hcAth3 = [...S.hcAth, { name: 'Nữ HC 7', unit: 'CLB BTA D', entryId: uuid(), birthYear: 2012, priority: null }];
     const hc3 = hcDivision({ id: S.div.hc.id, name: S.div.hc.name, athletes: hcAth3 });
     const dol3 = teamDivision('DOL', { id: S.div.DOL.id, name: S.div.DOL.name, teams: S.teams.DOL.slice(0, 3) });
     const solNow = (await teamsOfDk(S.m1, S.dkId[S.div.SOL.id])).length;
@@ -518,7 +518,7 @@ export default defineSuite({ id: 'online-event', area: '86-registration', title:
     steps: ['Gói DAL: đội 1 có 3 người, đội 2 có 5 người, đội 3 có 4 người', 'Nạp từ file'],
     expected: '3 đội, mỗi đội đúng VĐV của mình (3/5/4), online_link_rows.entry_id theo thứ tự thi',
   }, async (c) => {
-    const teams = [3, 5, 4].map((n, i) => ({ unit: `CLB ĐL${i + 1}`, members: Array.from({ length: n }, (_, k) => `ĐL ${i + 1}.${k + 1}`), entryId: uuid() }));
+    const teams = [3, 5, 4].map((n, i) => ({ unit: `CLB BTA ĐL${i + 1}`, members: Array.from({ length: n }, (_, k) => `ĐL ${i + 1}.${k + 1}`), entryId: uuid() }));
     const dal = teamDivision('DAL', { name: `Đa luyện lệch ${S.tag}`, teams });
     const pkg = buildPackage({ event: { id: uuid(), name: `Giải ĐL ${S.tag}`, slug: 'giai-dl', packageVersion: 1 }, courtNo: 1, divisions: [dal] });
     const r = await importFile(S.m1, { package: pkg });
@@ -572,8 +572,8 @@ export default defineSuite({ id: 'online-event', area: '86-registration', title:
     P.sol = await mk({ kind: 'SOL', name: `Song luyện ${S.tag}`, gender: 'MIXED', teamSizeMin: 2, teamSizeMax: 2, courtNo: 1, sortOrder: 3 });
     P.dol = await mk({ kind: 'DOL', name: `Đơn luyện ${S.tag}`, gender: 'MIXED', teamSizeMin: 1, teamSizeMax: 1, courtNo: 2, sortOrder: 4 });
     const units = [
-      { name: `CLB Rồng ${S.tag}`, men: 3, women: 2 },
-      { name: `CLB Hổ ${S.tag}`, men: 2, women: 1 },
+      { name: `CLB BTA Rồng ${S.tag}`, men: 3, women: 2 },
+      { name: `CLB BTA Hổ ${S.tag}`, men: 2, women: 1 },
     ];
     P.names = {};
     for (const [ui, u] of units.entries()) {
@@ -788,7 +788,7 @@ export default defineSuite({ id: 'online-event', area: '86-registration', title:
     if (!P.m) return 'skip';
     const sheet = `DK-Excel ${S.tag}`;
     const header = ['DK', 'Hạng Cân', 'Loại Trận', 'VĐV Giáp Đỏ', 'Tên CLB Đỏ', 'Quốc kỳ Đỏ', 'VĐV Giáp Xanh', 'Tên CLB Xanh', 'Quốc kỳ Xanh', 'CẤP BẬC'];
-    const ins = need(await P.m.api.post('/competition-dk', { sheet_name: sheet, file_name: 'excel-e2e.xlsx', data: [header, [1, '48kg - Nam', 'CK', `Lê Excel ${S.tag}`, 'CLB Excel', 'vietnam', `Trần Excel ${S.tag}`, 'CLB Sheet', 'vietnam', '']] }), 'Nhập nội dung');
+    const ins = need(await P.m.api.post('/competition-dk', { sheet_name: sheet, file_name: 'excel-e2e.xlsx', data: [header, [1, '48kg - Nam', 'CK', `Lê Excel ${S.tag}`, 'CLB BTA Excel', 'vietnam', `Trần Excel ${S.tag}`, 'CLB BTA Sheet', 'vietnam', '']] }), 'Nhập nội dung');
     const dkId = Number(ins.data?.id ?? ins.data?.lastInsertRowid ?? ins.data);
     c.check(dkId > 0, 'id nội dung ' + JSON.stringify(ins).slice(0, 120));
     need(await P.m.api.put('/court/split', { assignments: [{ competition_dk_id: dkId, match_no: 1, court: null }] }), 'Tạo trận');
@@ -820,7 +820,7 @@ export default defineSuite({ id: 'online-event', area: '86-registration', title:
     }, { timeout: 60000, interval: 1000, label: 'kết quả công khai giải Excel' });
     c.eq(res.winner, 'red', 'winner');
     c.eq(res.redName, `Lê Excel ${S.tag}`, 'Tên VĐV đỏ');
-    c.eq(res.redUnit, 'CLB Excel', 'Đơn vị VĐV đỏ');
+    c.eq(res.redUnit, 'CLB BTA Excel', 'Đơn vị VĐV đỏ');
     const st = (await P.m.api.get('/court/web/status')).body.data;
     c.eq(st.event?.id, ev.id, 'N10: giải đang gắn');
     c.check(st.last?.count >= 1, 'N10: số kết quả đã lên web');

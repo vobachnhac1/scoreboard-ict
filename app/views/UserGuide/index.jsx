@@ -38,7 +38,7 @@ const GuideSection = ({ section, defaultOpen }) => (
 const SectionCard = ({ id, title, actions, children }) => (
   <Card padded={false} id={id} aria-labelledby={`${id}-title`} className="scroll-mt-4 px-5 pb-5 pt-6">
     <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-      <h2 id={`${id}-title`} className={cx("text-[20px] font-semibold leading-7", ui.text)}>
+      <h2 id={`${id}-title`} className={cx("text-base font-semibold leading-6", ui.text)}>
         {title}
       </h2>
       {actions}

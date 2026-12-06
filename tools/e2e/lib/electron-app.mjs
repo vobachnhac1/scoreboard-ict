@@ -100,6 +100,12 @@ export async function launchDesktopApp(o = {}) {
   await page.waitForLoadState('domcontentloaded');
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  // Chẩn đoán "Target page closed": ghi lại renderer sập / cửa sổ đóng / tiến trình thoát vào app.log
+  const stamp = (m) => log.write(`\n[e2e ${new Date().toISOString()}] ${m}\n`);
+  page.on('crash', () => stamp('RENDERER CRASH (page crash)'));
+  page.on('close', () => stamp('MAIN WINDOW CLOSED'));
+  app.on('window', (w) => stamp(`WINDOW OPENED ${w.url()}`));
+  app.process().on('exit', (code, sig) => stamp(`ELECTRON EXIT code=${code} signal=${sig}`));
   return {
     app, page, dataDir, deviceUuid, errors, logFile,
     dbPath: path.join(dataDir, 'database.sqlite'),

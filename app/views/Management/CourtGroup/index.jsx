@@ -114,7 +114,7 @@ export default function CourtGroup() {
         <PageHeader breadcrumb={breadcrumb} title={t("ui.group.title_short", "Nhóm sân")} subtitle={t("ui.group.subtitle", "Ghép các máy thư ký trong cùng mạng LAN: mỗi máy chấm trận của sân mình, kết quả dùng chung.")} />
         <div className="grid gap-4 md:grid-cols-2">
           <Card className="flex flex-col gap-3">
-            <h2 className={cx("text-lg font-bold", ui.text)}>{t("ui.group.create_title", "Tạo nhóm sân")}</h2>
+            <h2 className={cx("text-base font-semibold", ui.text)}>{t("ui.group.create_title", "Tạo nhóm sân")}</h2>
             <p className={cx("text-sm", ui.muted)}>
               {t("ui.group.create_desc", "Máy này là máy chủ nhóm ({{self}}). Máy khác nhập mã 6 số để nhận toàn bộ giải và chấm trận của sân mình.", { self: st?.self || "Sân A" })}
             </p>
@@ -140,7 +140,7 @@ export default function CourtGroup() {
             </div>
           </Card>
           <Card className="flex flex-col gap-3">
-            <h2 className={cx("text-lg font-bold", ui.text)}>{t("ui.group.join_title", "Tham gia giải")}</h2>
+            <h2 className={cx("text-base font-semibold", ui.text)}>{t("ui.group.join_title", "Tham gia giải")}</h2>
             <p className={cx("text-sm", ui.muted)}>
               {t("ui.group.join_desc", "Máy thứ hai (Sân B, Sân C…): tìm nhóm trong mạng, nhập mã 6 số trên máy chủ nhóm, chọn sân của máy này. Nhận đủ giải rồi vào thẳng danh sách trận của sân mình.")}
             </p>
@@ -203,7 +203,7 @@ export default function CourtGroup() {
           </Card>
         ) : null}
         <Card className="flex flex-col gap-2">
-          <h2 className={cx("text-lg font-bold", ui.text)}>{t("ui.group.machines", "Máy trong nhóm")}</h2>
+          <h2 className={cx("text-base font-semibold", ui.text)}>{t("ui.group.machines", "Máy trong nhóm")}</h2>
           {g.role === "member" && !st.host_reachable ? (
             <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
               {t("ui.group.host_lost", "Mất kết nối với máy chủ nhóm {{host}} ({{ip}}). Máy này vẫn chấm bình thường; kiểm tra dây mạng / Wi-Fi.", { host: g.host?.label, ip: g.host?.ip })}

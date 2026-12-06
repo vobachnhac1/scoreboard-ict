@@ -11,6 +11,7 @@
  *
  * KHÔNG import thư viện ngoài, KHÔNG dùng API trình duyệt/Node.
  */
+const { roundName: resultRoundName } = require("./bracket-result");
 const bracket = require("./bracket");
 
 /* ------------------------------------------------------------------ */
@@ -317,12 +318,12 @@ function bracketScale(n) {
     return { n, slots: S, byes: S - n, matches: n - 1, rounds };
 }
 
-/** Tên vòng giống generateKnockoutMatches */
+/**
+ * Tên vòng giống generateKnockoutMatches – thống nhất với sơ đồ nhánh màn Kết quả và bảng điểm
+ * (khoảng cách tới chung kết: Chung kết, Bán kết, Tứ kết, Vòng 1/8, Vòng 1/16…; Figma 11:2)
+ */
 function roundName(r, R) {
-    const d = R - r;
-    if (d === 0) return "Chung kết";
-    if (d === 1) return "Bán kết";
-    return `Vòng loại ${r}`;
+    return resultRoundName(r, R);
 }
 
 /**

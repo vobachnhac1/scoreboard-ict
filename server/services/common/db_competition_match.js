@@ -226,7 +226,11 @@ class DBCompetitionMatchService {
     // Lấy match theo competition_dk_id
     getMatchesByCompetitionDKId(competition_dk_id) {
         return new Promise((resolve, reject) => {
-            const query = `SELECT * FROM competition_match WHERE competition_dk_id = ? ORDER BY CAST(match_no AS INTEGER), row_index`;
+            // Figma A4: danh sách trận ghi "Đỏ thắng 7–5" → kèm điểm cuối (bản ghi lịch sử mới nhất, như results/index.js)
+            const query = `SELECT m.*, h.red_score AS final_red_score, h.blue_score AS final_blue_score
+                FROM competition_match m
+                LEFT JOIN competition_match_history h ON h.id = (SELECT MAX(id) FROM competition_match_history WHERE match_id = m.id)
+                WHERE m.competition_dk_id = ? ORDER BY CAST(m.match_no AS INTEGER), m.row_index`;
             this.db.all(query, [competition_dk_id], (err, rows) => {
                 if (err) return reject(err);
                 const parsedRows = rows.map(row => ({

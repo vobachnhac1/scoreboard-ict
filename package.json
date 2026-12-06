@@ -1,7 +1,7 @@
 {
   "name": "digisports",
   "author": "NhacVB",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "license": "DIGISPORTS-NHACVB",
   "description": "Phần mềm thi đấu DigiSports",
   "main": "electron.js",
@@ -125,9 +125,15 @@
       "include": "build/installer.nsh"
     },
     "portable": {
-      "artifactName": "VHDScoreBoard-Portable.exe"
+      "artifactName": "${productName}-${version}-Portable.${ext}"
     },
-    "npmRebuild": true
+    "npmRebuild": true,
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://digisports.com.vn/downloads/"
+      }
+    ]
   },
   "scripts": {
     "start": "electron .",

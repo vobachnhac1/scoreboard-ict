@@ -17,6 +17,7 @@ import LicenseActivationForm from "./LicenseActivationForm";
 import LicenseStatusLines from "./LicenseStatusLines";
 import { PLAN_TIERS, fmtDate, getPlanFeatures, maskKey, remainingPercent, tierLabel } from "./licenseUtils";
 import { cloudApi, fmtDateTime, openCustomerPortal } from "../../common/cloudApi";
+import { IS_MAS } from '../../common/storeBuild';
 
 export default function LicenseActivation() {
   const dispatch = useDispatch();
@@ -215,8 +216,10 @@ export default function LicenseActivation() {
       key: "expiry",
       tone: daysRemaining <= 7 ? "danger" : "warning",
       title: t("ui.license.expiry_soon", { days: daysRemaining, date: fmtDate(expirationDate), defaultValue: "Bản quyền chỉ còn {{days}} ngày (đến {{date}})" }),
-      hint: t("ui.license.expiry_hint", { phone: SUPPORT_PHONE, defaultValue: "Gia hạn trước khi hết hạn để không bị khoá giữa giải. Gọi {{phone}} hoặc liên hệ đại lý." }),
-      actions: [{ key: "renew", label: t("ui.license.contact_renew", "Liên hệ gia hạn"), onClick: () => navigate("/about-us") }],
+      hint: IS_MAS
+        ? t("ui.license.expiry_hint_mas", "Liên hệ quản trị viên đơn vị trước ngày hết hạn để không bị khoá giữa giải.")
+        : t("ui.license.expiry_hint", { phone: SUPPORT_PHONE, defaultValue: "Gia hạn trước khi hết hạn để không bị khoá giữa giải. Gọi {{phone}} hoặc liên hệ đại lý." }),
+      actions: IS_MAS ? [] : [{ key: "renew", label: t("ui.license.contact_renew", "Liên hệ gia hạn"), onClick: () => navigate("/about-us") }],
     },
     portalError && {
       key: "portal",
@@ -312,9 +315,11 @@ export default function LicenseActivation() {
               />
               <div className="mt-4 flex flex-wrap gap-2">
                 {/* Chuẩn ERP: một nút chính mỗi trạng thái – gia hạn là nút phụ (nút chính: Cổng khách hàng / xử lý sự cố) */}
-                <Btn onClick={() => navigate("/about-us")} title={t("ui.license.renew_hint", { phone: SUPPORT_PHONE, defaultValue: "Liên hệ nhà cung cấp hoặc gọi {{phone}} để gia hạn, nâng gói" })}>
-                  {t("ui.license.renew", "Gia hạn / nâng gói")}
-                </Btn>
+                {!IS_MAS && (
+                  <Btn onClick={() => navigate("/about-us")} title={t("ui.license.renew_hint", { phone: SUPPORT_PHONE, defaultValue: "Liên hệ nhà cung cấp hoặc gọi {{phone}} để gia hạn, nâng gói" })}>
+                    {t("ui.license.renew", "Gia hạn / nâng gói")}
+                  </Btn>
+                )}
                 <Btn variant="ghost" onClick={handleChangeKey} disabled={showActivationForm}>
                   {t("ui.license.change_key", "Nhập key khác")}
                 </Btn>

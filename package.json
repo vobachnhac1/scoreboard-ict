@@ -36,7 +36,8 @@
       "!**/{.DS_Store,.git,.hg,.svn,CVS,RCS,SCCS,.gitignore,.gitattributes}",
       "!**/{__pycache__,thumbs.db,.flowconfig,.idea,.vs,.nyc_output}",
       "!**/{appveyor.yml,.travis.yml,circle.yml}",
-      "!**/{npm-debug.log,yarn.lock,.yarn-integrity,.yarn-metadata.json}"
+      "!**/{npm-debug.log,yarn.lock,.yarn-integrity,.yarn-metadata.json}",
+      "!node_modules/better-sqlite3/build/Release/test_extension.node"
     ],
     "asarUnpack": [
       "node_modules/better-sqlite3/**/*",
@@ -141,7 +142,31 @@
         "provider": "generic",
         "url": "https://digisports.com.vn/downloads/"
       }
-    ]
+    ],
+    "mas": {
+      "appId": "com.digisports.desktop",
+      "target": [
+        {
+          "target": "mas",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "type": "distribution",
+      "identity": "Nhac Vo Bach (9594ARL667)",
+      "hardenedRuntime": false,
+      "entitlements": "build/entitlements.mas.plist",
+      "entitlementsInherit": "build/entitlements.mas.inherit.plist",
+      "provisioningProfile": "build/mas.provisionprofile",
+      "category": "public.app-category.sports",
+      "icon": "build/icon.icns",
+      "extendInfo": {
+        "ElectronTeamID": "9594ARL667",
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSLocalNetworkUsageDescription": "DigiSports dùng mạng nội bộ để kết nối điện thoại giám định và màn hình phụ với máy chấm điểm tại sân."
+      }
+    }
   },
   "scripts": {
     "start": "electron .",
@@ -182,7 +207,8 @@
     "mac:secure": "yarn dist:mac:secure",
     "win:secure": "yarn dist:win:nsis:secure",
     "win:portable:secure": "yarn dist:win:portable:secure",
-    "win:nsis:secure": "yarn dist:win:nsis:secure"
+    "win:nsis:secure": "yarn dist:win:nsis:secure",
+    "dist:mas": "npm run prebuild:mac:universal && electron-builder --mac mas --universal"
   },
   "devDependencies": {
     "@babel/core": "7.24.5",

@@ -10,6 +10,7 @@ import { SUPPORT_PHONE, SUPPORT_PHONE_TEL } from "../../common/contact";
 import LicenseActivationForm, { Notice } from "../LicenseActivation/LicenseActivationForm";
 import LicenseStatusLines from "../LicenseActivation/LicenseStatusLines";
 import { tierLabel } from "../LicenseActivation/licenseUtils";
+import { IS_MAS } from '../../common/storeBuild';
 
 const COMPETITION_PATH = "/management/general-setting/competition-management";
 const API = "http://localhost:6789/api/overview";
@@ -149,8 +150,10 @@ export default function Dashboard() {
         key: "expired",
         tone: "danger",
         title: t("ui.dashboard.expired_title", "Bản quyền đã hết hạn"),
-        hint: t("ui.dashboard.expired_hint", { phone: SUPPORT_PHONE, defaultValue: "Gia hạn hoặc nhập mã mới. Gọi {{phone}} hoặc liên hệ đại lý." }),
-        actions: [{ key: "renew", label: t("ui.license.contact_renew", "Liên hệ gia hạn"), onClick: () => navigate("/about-us") }],
+        hint: IS_MAS
+          ? t("ui.dashboard.expired_hint_mas", "Liên hệ quản trị viên đơn vị để được cấp mã mới, rồi nhập mã vào ô dưới.")
+          : t("ui.dashboard.expired_hint", { phone: SUPPORT_PHONE, defaultValue: "Gia hạn hoặc nhập mã mới. Gọi {{phone}} hoặc liên hệ đại lý." }),
+        actions: IS_MAS ? [] : [{ key: "renew", label: t("ui.license.contact_renew", "Liên hệ gia hạn"), onClick: () => navigate("/about-us") }],
       },
     ];
     return (

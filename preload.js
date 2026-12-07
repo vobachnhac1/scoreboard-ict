@@ -1,6 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('electron', {
+  // true khi chạy bản Mac App Store (sandbox, cập nhật qua App Store)
+  isMas: process.mas === true,
   // File system APIs
   openFolder: () => ipcRenderer.invoke('dialog:openFolder'),
   getFiles: (folderPath) => ipcRenderer.invoke('folder:getFiles', folderPath),

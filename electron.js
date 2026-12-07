@@ -55,6 +55,9 @@ if (!gotTheLock) {
   autoUpdater.logger = log;
   autoUpdater.logger.transports.file.level = 'info';
 
+  // Bản Mac App Store: Apple cấm app tự tải và cài bản mới, App Store lo việc cập nhật
+  const IS_MAS = process.mas === true;
+
   // Configure auto-updater
   autoUpdater.autoDownload = false; // Không tự động download, để user quyết định
   autoUpdater.autoInstallOnAppQuit = true; // Tự động install khi quit app
@@ -176,6 +179,7 @@ if (!gotTheLock) {
   // Auto-Update IPC Handlers
   ipcMain.handle('check-for-updates', async () => {
     try {
+      if (IS_MAS) return { unsupported: true };
       log.info('Manual check for updates triggered');
       if (updateState.status === 'downloading') return { busy: true };
       setUpdateState({ status: 'checking', error: null });
@@ -190,6 +194,7 @@ if (!gotTheLock) {
 
   ipcMain.handle('download-update', async () => {
     try {
+      if (IS_MAS) return { unsupported: true };
       log.info('Download update triggered');
       const { CancellationToken } = require('electron-updater');
       updateCancelToken = new CancellationToken();
@@ -228,6 +233,7 @@ if (!gotTheLock) {
   });
 
   ipcMain.handle('quit-and-install', () => {
+    if (IS_MAS) return;
     log.info('Quit and install triggered');
     autoUpdater.quitAndInstall();
   });
@@ -399,6 +405,7 @@ if (!gotTheLock) {
 
   // Setup Auto-Updater
   function setupAutoUpdater() {
+    if (IS_MAS) return;
     // Figma S4a: kiểm tra 3 giây sau khi mở và mỗi 6 giờ
     setTimeout(() => {
       log.info('Checking for updates...');

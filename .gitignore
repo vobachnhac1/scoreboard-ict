@@ -51,3 +51,4 @@ public/fonts/
 server/google-api/*.json
 !server/google-api/ftp_config.json
 !server/google-api/google_drive_config.json
+build/*.provisionprofile

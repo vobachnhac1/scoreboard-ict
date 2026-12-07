@@ -23,6 +23,7 @@ import UpdateToast from './UpdateToast';
 import PageErrorBoundary from '../ErrorBoundary/PageErrorBoundary';
 import { usePackageAccess, PACKAGE_TIERS } from '../FeatureLock';
 import ErpScope from '../ui/ErpScope';
+import { IS_MAS } from '../../common/storeBuild';
 
 const COLLAPSE_KEY = 'ui.sidebarCollapsed';
 const COMPETITION_PATH = '/management/general-setting/competition-management';
@@ -128,7 +129,7 @@ const AdminLayout = ({ children }) => {
       key: 'system',
       label: t('ui.nav.group_system', 'Hệ thống'),
       items: [
-        { name: t('ui.nav.update', 'Cập nhật phần mềm'), href: '/update-manager', icon: ArrowDownTrayIcon },
+        ...(IS_MAS ? [] : [{ name: t('ui.nav.update', 'Cập nhật phần mềm'), href: '/update-manager', icon: ArrowDownTrayIcon }]),
         { name: t('ui.nav.guide', 'Hướng dẫn'), href: '/user-guide', icon: QuestionMarkCircleIcon },
         { name: t('ui.nav.about', 'Giới thiệu & liên hệ'), href: '/about-us', icon: InformationCircleIcon },
       ],

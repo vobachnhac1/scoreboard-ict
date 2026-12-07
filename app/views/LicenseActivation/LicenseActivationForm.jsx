@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { ExclamationTriangleIcon, XCircleIcon, KeyIcon } from "@heroicons/react/24/outline";
 import { activateLicense, clearErrors } from "../../config/redux/controller/licenseSlice";
 import { Btn, Field, Kbd, cx, ui } from "../../components/ui";
+import { IS_MAS } from '../../common/storeBuild';
 
 /** Hộp thông báo nhỏ dùng trong các màn license */
 export const Notice = ({ tone = "info", icon: Icon, title, children, className = "" }) => {
@@ -50,7 +51,9 @@ export const activationHint = (t, msg, code) => {
   if (/hết số máy|tối đa \d+ máy|đủ .*máy/i.test(m))
     return t("ui.license.hint_seats", "Gỡ một máy cũ trên cổng khách hàng rồi kích hoạt lại.");
   if (/hết hạn|thu hồi/i.test(m))
-    return t("ui.license.hint_expired", "Gia hạn trên cổng khách hàng hoặc liên hệ 0815 192 759.");
+    return IS_MAS
+      ? t("ui.license.hint_expired_mas", "Liên hệ quản trị viên đơn vị để được cấp mã mới.")
+      : t("ui.license.hint_expired", "Gia hạn trên cổng khách hàng hoặc liên hệ 0815 192 759.");
   if (/không tồn tại|không tìm thấy|không đúng|không hợp lệ/i.test(m) || /404/.test(c))
     return t("ui.license.hint_not_found", "Kiểm tra lại từng ký tự, dễ nhầm 0 và O, 1 và I.");
   return null;

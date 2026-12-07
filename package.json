@@ -50,6 +50,13 @@
             "x64",
             "arm64"
           ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
         }
       ],
       "icon": "build/icon.icns",
@@ -58,7 +65,8 @@
       "gatekeeperAssess": false,
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
-      "type": "distribution"
+      "type": "distribution",
+      "identity": "Nhac Vo Bach (9594ARL667)"
     },
     "dmg": {
       "title": "${productName} ${version}",
@@ -165,6 +173,7 @@
     "dist:mac": "npm run prebuild:mac && electron-builder --mac",
     "dist:mac:x64": "npm run prebuild:mac && electron-builder --mac --x64",
     "dist:mac:arm64": "npm run prebuild:mac && electron-builder --mac --arm64",
+    "dist:mac:release": "npm run prebuild:mac && APPLE_KEYCHAIN_PROFILE=notary electron-builder --mac",
     "dist:mac:universal": "npm run prebuild:mac:universal && electron-builder --mac --universal",
     "dist:mac:secure": "npm run prebuild:mac:secure && electron-builder --mac && npm run obfuscate:restore",
     "fix-install": "./node_modules/.bin/electron-rebuild && node node_modules/java/postInstall.js",

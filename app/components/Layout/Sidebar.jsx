@@ -26,6 +26,14 @@ export const BrandWordmark = ({ className = 'h-[21px] w-[102px]' }) => (
 
 export const BrandMark = ({ className = 'h-8 w-8' }) => <img src={brandMark} alt="" className={cx('shrink-0 object-contain', className)} />;
 
+/** Logo sản phẩm theo hệ logo ứng dụng: "DigiSports" nhỏ ở trên, tên công cụ "Bảng Điểm" màu xanh thương hiệu ở dưới */
+export const BrandProduct = () => (
+  <span className="flex flex-col gap-0.5">
+    <BrandWordmark className="h-[13px] w-[63px]" />
+    <span className="whitespace-nowrap text-lg font-extrabold leading-5 tracking-[-0.01em] text-[#0A5CFF] dark:text-[#38B6FF]">Bảng Điểm</span>
+  </span>
+);
+
 /**
  * Thanh bên 260px chia theo quy trình (Figma Sidebar): Tổng quan · 1 Chuẩn bị giải · 2 Thi đấu · 3 Sau giải · Hệ thống.
  * groups: [{ key, label, step?, items: [{ name, href, icon, locked?, lockLabel?, isActive?: (location) => bool, match?: string[] }] }]
@@ -50,12 +58,12 @@ const Sidebar = ({ groups, collapsed = false, onToggle, tournamentName }) => {
       )}
     >
       <div className={cx('shrink-0 pb-5 pt-6', collapsed ? 'flex justify-center px-2' : 'pl-7 pr-4')}>
-        <Link to="/" className="flex items-center gap-2" aria-label="DigiSports – Tổng quan">
-          <BrandMark />
-          {!collapsed && <BrandWordmark />}
+        <Link to="/" className="flex items-center gap-2.5" aria-label="DigiSports Bảng Điểm – Tổng quan">
+          <BrandMark className="h-9 w-9" />
+          {!collapsed && <BrandProduct />}
         </Link>
         {!collapsed && tournamentName && (
-          <div className="mt-0.5 truncate text-xs font-medium leading-4 text-ws-muted" title={tournamentName}>
+          <div className="mt-2 truncate text-xs font-medium leading-4 text-ws-muted" title={tournamentName}>
             {tournamentName}
           </div>
         )}

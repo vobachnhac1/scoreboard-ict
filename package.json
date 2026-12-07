@@ -67,7 +67,11 @@
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
       "type": "distribution",
-      "identity": "Nhac Vo Bach (9594ARL667)"
+      "identity": "Nhac Vo Bach (9594ARL667)",
+      "extendInfo": {
+        "ITSAppUsesNonExemptEncryption": true,
+        "NSLocalNetworkUsageDescription": "DigiSports dùng mạng nội bộ để kết nối điện thoại giám định và màn hình phụ với máy chấm điểm tại sân."
+      }
     },
     "dmg": {
       "title": "${productName} ${version}",
@@ -160,13 +164,9 @@
       "entitlementsInherit": "build/entitlements.mas.inherit.plist",
       "provisioningProfile": "build/mas.provisionprofile",
       "category": "public.app-category.sports",
-      "icon": "build/icon.icns",
-      "extendInfo": {
-        "ElectronTeamID": "9594ARL667",
-        "ITSAppUsesNonExemptEncryption": false,
-        "NSLocalNetworkUsageDescription": "DigiSports dùng mạng nội bộ để kết nối điện thoại giám định và màn hình phụ với máy chấm điểm tại sân."
-      }
-    }
+      "icon": "build/icon.icns"
+    },
+    "buildVersion": "2.0.1"
   },
   "scripts": {
     "start": "electron .",

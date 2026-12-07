@@ -69,7 +69,6 @@
       "type": "distribution",
       "identity": "Nhac Vo Bach (9594ARL667)",
       "extendInfo": {
-        "ITSAppUsesNonExemptEncryption": true,
         "NSLocalNetworkUsageDescription": "DigiSports dùng mạng nội bộ để kết nối điện thoại giám định và màn hình phụ với máy chấm điểm tại sân."
       }
     },

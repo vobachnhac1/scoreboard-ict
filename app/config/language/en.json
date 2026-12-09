@@ -3052,7 +3052,7 @@
       "invalid": "{{count}} required field(s) are empty.",
       "loading": "Loading…",
       "locked": "Locked by the current license plan",
-      "logo_desc": "Logos shown at the top of scoreboards, in order. Logo changes are saved immediately.",
+      "logo_desc": "Logos shown at the top of scoreboards, in order. Without any logo, the DigiSports logo is used. Changes are saved with Save configuration.",
       "mode_rules": "Scoring rules",
       "nav": "Setting groups",
       "no_changes": "No unsaved changes",

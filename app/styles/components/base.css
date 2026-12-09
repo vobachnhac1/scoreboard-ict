@@ -38,9 +38,3 @@ img {
 	max-width: 100%;
 }
 
-.bg-test {
-	background: url(../assets/apple-icon.png) center;
-    background-size: cover;
-	width: 100px;
-	height: 100px;
-}

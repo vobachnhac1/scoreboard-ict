@@ -25,7 +25,7 @@ export async function createPortalEvent(api, tag) {
   need(await pt('post', `/portal/events/${ev.id}/open`), 'Mở đăng ký');
   const dk = need(await pt('post', `/portal/events/${ev.id}/divisions`, { kind: 'DK', name: `Nam 45kg UI ${tag}`, gender: 'M', weightFrom: 40, weightTo: 45, courtNo: 1, sortOrder: 1 }), 'Nội dung ĐK');
   const dol = need(await pt('post', `/portal/events/${ev.id}/divisions`, { kind: 'DOL', name: `Đơn luyện UI ${tag}`, gender: 'MIXED', teamSizeMin: 1, teamSizeMax: 1, courtNo: 2, sortOrder: 2 }), 'Nội dung DOL');
-  const added = need(await pt('post', `/portal/events/${ev.id}/units`, { name: `CLB UI ${tag}` }), 'Thêm đơn vị');
+  const added = need(await pt('post', `/portal/events/${ev.id}/units`, { name: `CLB BTA UI ${tag}` }), 'Thêm đơn vị');
   const ut = need(await be.post('/auth/unit/redeem', { code: added.account.inviteCode, password: 'DonVi@12345' }), 'Đổi mã mời').access_token;
   const ath = [1, 2, 3].map((i) => ({ fullName: `VĐV UI ${i} ${tag}`, gender: 'M', birthDate: '2010-05-01', weightKg: 43 }));
   const items = need(await be.post('/unit/athletes/bulk', { athletes: ath }, { token: ut }), 'Thêm VĐV').items;

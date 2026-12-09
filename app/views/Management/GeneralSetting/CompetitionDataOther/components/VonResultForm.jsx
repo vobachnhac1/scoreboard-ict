@@ -39,7 +39,7 @@ export default function VonResultForm({ row, referrers = [] }) {
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {sections.map((sec) => (
-          <div key={sec.label} className="flex flex-col gap-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+          <div key={sec.label} className="flex flex-col gap-2 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
             <div className="flex items-center justify-between gap-2">
               <span className={cx("text-sm font-semibold", ui.text)}>{sec.label}</span>
               <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-semibold text-blue-800 dark:bg-blue-950 dark:text-blue-300">
@@ -62,7 +62,7 @@ export default function VonResultForm({ row, referrers = [] }) {
         ))}
       </div>
 
-      <div className="flex items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4 dark:border-blue-900 dark:bg-blue-950/40">
+      <div className="flex items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 p-4 dark:border-blue-900 dark:bg-blue-950/40">
         <span className="text-sm font-semibold text-blue-800 dark:text-blue-300">{t("competition_data_other.official_final_result")}</span>
         <span className="font-score text-5xl font-bold tabular-nums text-blue-700 dark:text-blue-300">
           {Number(scores.total || totalCalc).toFixed(2)}

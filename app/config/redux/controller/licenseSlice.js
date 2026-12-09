@@ -123,7 +123,13 @@ const licenseSlice = createSlice({
   reducers: {
     // Manual update license status (từ Electron event)
     setLicenseStatus: (state, action) => {
-      const { valid, data, requireActivation, error, online, revoked } = action.payload;
+      const { valid, data, requireActivation, error, online, revoked } = action.payload || {};
+
+      // Bản tin chỉ báo lỗi kiểm tra (không có valid rõ ràng) → ghi lỗi, giữ trạng thái bản quyền hiện có
+      if (typeof valid !== 'boolean') {
+        state.error = error || state.error;
+        return;
+      }
 
       state.valid = valid;
       state.requireActivation = requireActivation || !valid;
@@ -198,8 +204,13 @@ const licenseSlice = createSlice({
       .addCase(checkLicenseStatus.rejected, (state, action) => {
         state.loading = false;
         state.error = action.payload?.error || action.payload || 'Failed to check license';
-        state.valid = false;
-        state.requireActivation = true;
+        // Lỗi tạm thời (server local bận khi nhập Excel / đồng bộ, IPC chậm, 500) không phải là mất bản quyền:
+        // giữ nguyên trạng thái đã xác thực, nếu không FeatureLock sẽ đá người dùng sang License giữa chừng.
+        // Chỉ huỷ khi chưa từng hợp lệ hoặc máy chủ từ chối hẳn (403 bên dưới).
+        if (!state.valid || action.payload?.status === 403) {
+          state.valid = false;
+          state.requireActivation = true;
+        }
 
         // Nếu lỗi 403 (Forbidden) thì reset license vì server đã huỷ/không chấp nhận
         if (action.payload?.status === 403) {

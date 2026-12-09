@@ -2,6 +2,67 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Token giao diện làm việc (Figma DigiSports Design System – Workspace).
+ * Sáng / tối đổi qua lớp .dark trên <html>; mọi màn quản lý dùng các biến này
+ * qua lớp tailwind ws-* (xem tailwind.config.js).
+ * Khai báo trên `html` (không dùng :root) vì postcss-cssnext trong package.json gộp biến :root
+ * thành giá trị cố định và xoá khối :root → mất chế độ tối.
+ */
+html {
+  --ws-bg: #f8fafc;
+  --ws-surface: #ffffff;
+  --ws-subtle: #f1f5f9;
+  --ws-line: #cbd5e1;
+  --ws-control-border: #64748b;
+  --ws-text: #0f172a;
+  --ws-text-muted: #475569;
+  --ws-primary: #1847c2;
+  --ws-primary-hover: #12379a;
+  --ws-on-primary: #ffffff;
+  --status-success: #16a34a;
+  --status-warning: #eab308;
+  --status-info: #3b82f6;
+  --status-danger: #dc2626;
+}
+/*
+ * Chuẩn ERP: kích thước control / bo góc thẻ của bộ thành phần app/components/ui đọc qua biến.
+ * Mặc định giữ kích thước cũ (bảng điểm); khu quản lý (html.erp, app/styles/erp.css) đặt control 32px,
+ * bo 6px, thẻ 8px. Đặt trong @layer components để lớp tiện ích (h-8, rounded-2xl…) của từng màn vẫn đè được.
+ */
+html {
+  --ws-ctl-h: 2.5rem;
+  --ws-ctl-r: 0.5rem;
+  --ws-card-r: 0.75rem;
+  --erp-footer-bg: var(--ws-subtle);
+}
+@layer components {
+  .ws-ctl {
+    height: var(--ws-ctl-h);
+    border-radius: var(--ws-ctl-r);
+    /* @tailwindcss/forms đặt py-2 cho input/select → ô 32px bị cắt chữ; căn giữa theo chiều cao */
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+  .ws-card {
+    border-radius: var(--ws-card-r);
+  }
+}
+
+html.dark {
+  --ws-bg: #0f172a;
+  --ws-surface: #1e293b;
+  --ws-subtle: #334155;
+  --ws-line: #334155;
+  --ws-control-border: #64748b;
+  --ws-text: #f1f5f9;
+  --ws-text-muted: #94a3b8;
+  --ws-primary: #7aa2f7;
+  --ws-primary-hover: #9db9f9;
+  --ws-on-primary: #0f172a;
+  --status-danger: #f87171;
+}
+
 .sc-gEvEer,
 .sc-aXZVg {
   display: none;
@@ -72,14 +133,22 @@
 }
 
 /* Custom AntD Message (Toast) Styling */
+/* Figma C4: một kiểu thông báo cho cả 3 môn – vạch màu bên trái theo loại (xanh lá thành công, vàng cảnh báo,
+   đỏ lỗi, xanh dương thông tin). Có border-l-4 thì không bo góc. */
 .ant-message-notice-content {
-  @apply !rounded-xl !shadow-2xl !border !border-slate-100 !bg-white/90 !backdrop-blur-md !py-3 !px-6 !font-bold !text-sm !tracking-tight;
+  @apply !rounded-none !shadow-2xl !border !border-l-4 !border-slate-100 !bg-white/95 !backdrop-blur-md !py-3 !pl-5 !pr-6 !font-bold !text-sm !tracking-tight;
 }
 
 /* Dark mode overrides for Toast */
 .dark .ant-message-notice-content {
   @apply !border-slate-700 !bg-slate-800/90;
 }
+/* Figma C4: vạch màu theo loại – đặt sau phần tối để không bị màu viền chung đè */
+:is(.dark, html) .ant-message-notice-content:has(.ant-message-success) { @apply !border-l-emerald-500; }
+:is(.dark, html) .ant-message-notice-content:has(.ant-message-warning) { @apply !border-l-amber-500; }
+:is(.dark, html) .ant-message-notice-content:has(.ant-message-error) { @apply !border-l-red-500; }
+:is(.dark, html) .ant-message-notice-content:has(.ant-message-info),
+:is(.dark, html) .ant-message-notice-content:has(.ant-message-loading) { @apply !border-l-blue-500; }
 
 .ant-message-custom-content.ant-message-success {
   @apply !text-emerald-600;
@@ -107,4 +176,29 @@
 
 .ant-message-custom-content span[aria-label="check-circle"] {
   @apply !text-emerald-500;
+}
+/*
+ * Bản in (Figma D6 – sơ đồ thi đấu, thứ tự lượt): chỉ in phần .ds-print-root, luôn nền sáng
+ * kể cả khi app đang ở chế độ tối. Mỗi trang là một .ds-print-page.
+ */
+.ds-print-root { display: none; }
+html .ds-print-root,
+html.dark .ds-print-root {
+  --ws-bg: #ffffff;
+  --ws-surface: #ffffff;
+  --ws-subtle: #f1f5f9;
+  --ws-line: #cbd5e1;
+  --ws-control-border: #64748b;
+  --ws-text: #0f172a;
+  --ws-text-muted: #475569;
+  --ws-primary: #1847c2;
+  --status-danger: #dc2626;
+  color: #0f172a;
+  background: #ffffff;
+}
+@media print {
+  body > *:not(.ds-print-root) { display: none !important; }
+  .ds-print-root { display: block !important; }
+  .ds-print-page { break-after: page; page-break-after: always; }
+  .ds-print-page:last-child { break-after: auto; page-break-after: auto; }
 }

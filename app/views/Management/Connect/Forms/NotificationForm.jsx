@@ -65,7 +65,7 @@ export default function NotificationForm({ data, onAgree, onGoBack }) {
         </div>
       </fieldset>
 
-      <div className="-mx-5 -mb-4 mt-2 flex justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3 dark:border-slate-700 dark:bg-slate-900/40">
+      <div className="-mx-5 -mb-4 mt-2 flex flex-wrap justify-end gap-2 border-t border-ws-line bg-[var(--erp-footer-bg)] px-5 py-3">
         <Btn disabled={loading} onClick={() => onGoBack()}>
           {t("common.cancel")}
         </Btn>

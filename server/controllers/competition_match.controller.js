@@ -1,6 +1,8 @@
 const dbCompetitionMatchService = require('../services/common/db_competition_match');
 // Trận của nội dung Giải trực tuyến chuyển FIN → hẹn sao lưu kết quả lên cổng (không chặn phản hồi)
 const onlineResults = require('../services/online/result-backup');
+// Nhóm sân (Figma N5): báo thay đổi để tự đồng bộ sang máy khác
+const courtSync = () => require('../services/court/sync');
 
 class CompetitionMatchController {
 
@@ -187,6 +189,7 @@ class CompetitionMatchController {
                 return res.status(404).json({ success: false, message: "Không tìm thấy trận đấu." });
             }
             if (status === 'FIN') onlineResults.notifyFinished('match', id);
+            courtSync().markMatch(id);
 
             res.json({
                 success: true,
@@ -223,11 +226,15 @@ class CompetitionMatchController {
                 });
             }
 
+            const before = await dbCompetitionMatchService.getMatchById(id);
             const result = await dbCompetitionMatchService.updateWinner(id, winnerNorm);
             if (!result) {
                 return res.status(404).json({ success: false, message: "Không tìm thấy trận đấu." });
             }
             onlineResults.notifyFinished('match', id);
+            // Đổi người thắng của trận đã có kết quả = bản sửa (edit_rev + 1, "bản sửa mới hơn thắng")
+            const prev = String(before?.winner || '').toLowerCase();
+            courtSync().markMatch(id, { edited: !!prev && prev !== winnerNorm, reason: req.body?.reason || null });
 
             res.json({
                 success: true,
@@ -315,6 +322,7 @@ class CompetitionMatchController {
             const historyData = { ...req.body, match_id: id };
 
             const historyId = await dbCompetitionMatchService.addHistory(historyData);
+            courtSync().markMatch(id);
 
             res.json({
                 success: true,

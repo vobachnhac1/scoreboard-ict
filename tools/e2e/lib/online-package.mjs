@@ -35,7 +35,7 @@ const DK_HEADER = ['DK', 'Hạng Cân', 'Loại Trận', 'VĐV Giáp Đỏ', 'T�
 const HC_HEADER = ['STT', 'HẠNG CÂN', 'NHÓM THI', 'HỌ TÊN', 'ĐƠN VỊ', 'NĂM SINH', 'THỨ TỰ ƯU TIÊN'];
 
 /** VĐV mẫu: [{ name, unit, entryId }] */
-export const athletesOf = (n, prefix, units = ['CLB A', 'CLB B', 'CLB C']) =>
+export const athletesOf = (n, prefix, units = ['CLB BTA A', 'CLB BTA B', 'CLB BTA C']) =>
   Array.from({ length: n }, (_, i) => ({ name: `${prefix} ${i + 1}`, unit: units[i % units.length], entryId: uuid() }));
 
 /**
@@ -96,7 +96,7 @@ export function teamDivision(kind, { id = uuid(), name, teams, courtNo = 1 }) {
 }
 
 /** Đội mẫu: n đội, mỗi đội `size` người */
-export const teamsOf = (n, size, prefix, units = ['CLB Q1', 'CLB Q7', 'CLB TB']) =>
+export const teamsOf = (n, size, prefix, units = ['CLB BTA 1', 'CLB BTA 7', 'CLB BTA 3']) =>
   Array.from({ length: n }, (_, i) => ({
     unit: units[i % units.length],
     members: Array.from({ length: size }, (_, k) => `${prefix} ${i + 1}.${k + 1}`),

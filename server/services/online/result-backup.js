@@ -125,4 +125,20 @@ function status() {
     };
 }
 
-module.exports = { notifyFinished, status };
+/**
+ * Nhóm sân N10 "Đưa kết quả lên web": gửi ngay (không chờ hẹn), chờ xong rồi trả trạng thái.
+ * Máy nào trong nhóm cũng có kết quả của mọi sân, nên một bản sao lưu là đủ.
+ */
+async function uploadNow() {
+    const reason = eligibility();
+    if (reason) throw Object.assign(new Error(reason), { status: 409, code: 'NOT_ELIGIBLE' });
+    if (state.timer) { clearTimeout(state.timer); state.timer = null; state.dueAt = null; }
+    for (let i = 0; i < 40 && (backup.busy || state.running); i++) await new Promise((r) => setTimeout(r, 500));
+    if (backup.busy || state.running) throw Object.assign(new Error('Đang sao lưu – thử lại sau ít phút'), { status: 409, code: 'BUSY' });
+    state.attempts = 0;
+    await run();
+    if (state.lastError) throw Object.assign(new Error(state.lastError), { status: 502, code: 'UPLOAD_FAILED' });
+    return status();
+}
+
+module.exports = { notifyFinished, status, eligibility, uploadNow };

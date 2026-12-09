@@ -8,11 +8,14 @@ import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import axios from 'axios';
 import { message } from 'antd';
-import { ArrowPathIcon, MagnifyingGlassIcon } from '@heroicons/react/24/outline';
+import useConfirmModal from '../../../../hooks/useConfirmModal';
+import ConfirmModal from '../../../../components/ConfirmModal';
+import { ChevronDownIcon, ChevronRightIcon, MagnifyingGlassIcon, XCircleIcon } from '@heroicons/react/24/outline';
+import useLeaveGuard from '../../Draw/components/useLeaveGuard';
 import { useAppDispatch, useAppSelector } from '../../../../config/redux/store';
 import { fetchConfigSystem, updateConfigSystem } from '../../../../config/redux/controller/configSystemSlice';
 import { KEYBOARD_MODES, getConfigPresetsByTier } from '../../../BangDiemDoiKhang/keyboardConfig';
-import { cx, ui, Btn, IconBtn, PageHeader, StickyActionBar, EmptyState, Field } from '../../../../components/ui';
+import { cx, ui, Btn, PageHeader, EmptyState, Field, Kbd, SearchField, WithReason, WsDialog } from '../../../../components/ui';
 import {
   norm,
   getInfoFields,
@@ -43,6 +46,27 @@ const parseStoreConfig = (value) => {
 
 // Khoảng hợp lệ của các ô số – GIỐNG ràng buộc server (server/controllers/admin.controller.js CONFIG_RULES)
 // để báo lỗi ngay dưới ô thay vì gửi lên rồi mới bị từ chối.
+// Figma M7: thời gian nhập phút:giây (lưu vẫn bằng giây). Nhập số trơn vẫn hiểu là giây.
+const TIME_FIELDS = ['thoi_gian_thi_dau', 'thoi_gian_nghi', 'thoi_gian_hiep_phu', 'thoi_gian_y_te'];
+const secToMinSec = (v) => {
+  if (v === '' || v === null || v === undefined) return '';
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0) return String(v);
+  const sec = Math.round(n);
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+};
+const parseMinSec = (raw) => {
+  const v = String(raw ?? '').trim();
+  if (/^\d+$/.test(v)) return Number(v);
+  const m = /^(\d+):([0-5]\d)$/.exec(v);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
+};
+const timesToForm = (obj) => {
+  const o = { ...obj };
+  TIME_FIELDS.forEach((k) => { if (k in o) o[k] = secToMinSec(o[k]); });
+  return o;
+};
+
 const NUMBER_RULES = {
   thoi_gian_tinh_diem: { int: true, min: 100, max: 10000 },
   thoi_gian_thi_dau: { min: 0 },
@@ -60,6 +84,7 @@ const NUMBER_RULES = {
 const valueKey = (v) => (v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
 export default function ConfigSystem() {
+  const { modalProps } = useConfirmModal();
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   // @ts-ignore
@@ -96,6 +121,10 @@ export default function ConfigSystem() {
   const [query, setQuery] = useState('');
   const [activeSection, setActiveSection] = useState('info');
   const [submitError, setSubmitError] = useState('');
+  // Chuẩn ERP: nhóm ít dùng (nút bảng điểm, hình nền) thu gọn mặc định – mở khi bấm mục lục / tìm kiếm
+  const [openAdvanced, setOpenAdvanced] = useState({ buttons: false, background: false });
+  const isOpen = (id) => !(id in openAdvanced) || openAdvanced[id] || !!query;
+  const toggleSection = (id) => setOpenAdvanced((m) => ({ ...m, [id]: !m[id] }));
 
   useEffect(() => {
     dispatch(fetchConfigSystem());
@@ -122,17 +151,20 @@ export default function ConfigSystem() {
       if (features?.forced_keyboard_mode) {
         mergedData.keyboard_mode = features.forced_keyboard_mode;
       }
-      reset(mergedData);
+      reset(timesToForm(mergedData));
 
       // Áp dụng preset lần đầu
       if (!initialPresetApplied.current) {
         const preset = getConfigPresetsByTier(packageName, 'default', features);
         Object.entries(preset).forEach(([key, value]) => {
-          if (!PRESET_META_KEYS.includes(key)) setValue(key, value);
+          if (!PRESET_META_KEYS.includes(key)) setValue(key, TIME_FIELDS.includes(key) ? secToMinSec(value) : value);
         });
         initialPresetApplied.current = true;
       }
+      // Chụp mốc sau khi ô màu (input type=color) đồng bộ giá trị DOM (rỗng → #000000) – nếu chụp ngay,
+      // vừa mở màn đã báo "6 thay đổi chưa lưu" dù người dùng chưa sửa gì
       setBaseline(getValues());
+      requestAnimationFrame(() => requestAnimationFrame(() => setBaseline(getValues())));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, reset, packageName, features]);
@@ -144,7 +176,7 @@ export default function ConfigSystem() {
     if (selectedKeyboardMode && prevKeyboardMode.current !== selectedKeyboardMode) {
       const preset = getConfigPresetsByTier(packageName, selectedKeyboardMode, features);
       Object.entries(preset).forEach(([key, value]) => {
-        if (!PRESET_META_KEYS.includes(key)) setValue(key, value);
+        if (!PRESET_META_KEYS.includes(key)) setValue(key, TIME_FIELDS.includes(key) ? secToMinSec(value) : value);
       });
     }
     prevKeyboardMode.current = selectedKeyboardMode;
@@ -167,7 +199,8 @@ export default function ConfigSystem() {
         ...(typeof data?.allowedOptions === 'object' ? data.allowedOptions : {}),
       };
 
-  const lockText = t('ui.config.locked', 'Bị khoá theo gói license hiện tại');
+  // Figma M7: nói rõ gói cần thiết
+  const lockText = t('ui.config.locked_plan', 'Cần gói Nâng cao');
 
   /* ---------------- Định nghĩa trường ---------------- */
   const infoFields = getInfoFields(t);
@@ -224,17 +257,24 @@ export default function ConfigSystem() {
     const keys = new Set([...Object.keys(baseline), ...Object.keys(values || {})]);
     return [...keys].filter((k) => valueKey(baseline[k]) !== valueKey(values?.[k]));
   }, [baseline, values]);
-  const changedLabels = [...new Set(changedKeys.map((k) => labelMap[k] || k))];
-  const dirty = changedKeys.length > 0;
+  // Figma M7: logo là bản nháp, lưu cùng nút "Lưu cấu hình"
+  const logoRef = useRef(null);
+  const [logoDirty, setLogoDirty] = useState(false);
+  const changedLabels = [
+    ...new Set([...changedKeys.map((k) => labelMap[k] || k), ...(logoDirty ? [sectionTitle('logo')] : [])]),
+  ];
+  const dirty = changedKeys.length > 0 || logoDirty;
 
   const revertChanges = () => {
     if (baseline) reset(baseline);
+    logoRef.current?.revert();
     setSubmitError('');
   };
 
   /* ---------------- Mục lục: cuộn tới mục & theo dõi mục đang xem ---------------- */
   const goToSection = (id) => {
     setActiveSection(id);
+    if (id in openAdvanced) setOpenAdvanced((m) => ({ ...m, [id]: true }));
     document.getElementById(`cfg-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
@@ -260,10 +300,19 @@ export default function ConfigSystem() {
     if (!formData.keyboard_mode) {
       formData.keyboard_mode = 'vovinam';
     }
-    dispatch(updateConfigSystem(formData))
-      .unwrap()
+    TIME_FIELDS.forEach((k) => { if (k in formData) formData[k] = parseMinSec(formData[k]); });
+    // Chuẩn ERP: thông báo thành công nói rõ đã đổi gì
+    const savedLabels = changedLabels.slice();
+    const saveConfig = changedKeys.length > 0 || !logoDirty
+      ? dispatch(updateConfigSystem(formData)).unwrap()
+      : Promise.resolve();
+    saveConfig
+      .then(() => logoRef.current?.commit())
       .then(() => {
-        message.success(t('ui.config.saved', 'Đã lưu cấu hình.'));
+        const what = savedLabels.length
+          ? ` ${t('ui.config.saved_what', 'Đã đổi')}: ${savedLabels.slice(0, 4).join(', ')}${savedLabels.length > 4 ? ` +${savedLabels.length - 4}` : ''}.`
+          : '';
+        message.success(`${t('ui.config.saved', 'Đã lưu cấu hình.')}${what}`);
         dispatch(fetchConfigSystem());
       })
       .catch((error) => {
@@ -295,16 +344,35 @@ export default function ConfigSystem() {
   };
 
   const save = handleSubmit(onSubmit, onInvalid);
-
-  const handleReload = () => {
-    if (dirty && !window.confirm(t('ui.config.confirm_reload', 'Tải lại sẽ bỏ các thay đổi chưa lưu. Tiếp tục?'))) return;
-    setSubmitError('');
-    dispatch(fetchConfigSystem())
-      .unwrap()
-      .catch((error) => {
-        console.error(t('config_system.error_reload'), error);
-      });
+  const invalidCount = Object.keys(errors || {}).length;
+  const goToFirstError = () => {
+    const first = Object.keys(errors || {})[0];
+    if (!first) return;
+    setQuery('');
+    setTimeout(() => {
+      const el = document.getElementById(first);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el?.focus?.({ preventScroll: true });
+    }, 0);
   };
+
+  // Rời màn khi còn thay đổi chưa lưu → hỏi lại (menu trái, liên kết nội bộ)
+  const guard = useLeaveGuard(dirty && !loading);
+
+  // Ctrl/⌘ S → lưu cấu hình
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 's' || e.key === 'S')) {
+        if (document.querySelector('[role="dialog"]')) return;
+        e.preventDefault();
+        saveRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   /* ---------------- Ảnh nền ---------------- */
   const handleUploadBackgroundImage = async (screenKey, file) => {
@@ -322,7 +390,7 @@ export default function ConfigSystem() {
       }
     } catch (error) {
       console.error(` Lỗi khi upload background ${screenKey}:`, error);
-      alert(`${t('config_system.error_upload_bg')}: ${error.response?.data?.message || error.message}`);
+      message.error(`${t('config_system.error_upload_bg')}: ${error.response?.data?.message || error.message}`);
     } finally {
       setUploadingBg(null);
     }
@@ -334,11 +402,11 @@ export default function ConfigSystem() {
     if (!file) return;
     const validTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp'];
     if (!validTypes.includes(file.type)) {
-      alert(t('config_system.error_image_format'));
+      message.error(t('config_system.error_image_format'));
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
-      alert(t('config_system.error_file_size'));
+      message.error(t('config_system.error_file_size'));
       return;
     }
     handleUploadBackgroundImage(screenKey, file);
@@ -348,6 +416,16 @@ export default function ConfigSystem() {
   const requiredRule = (label, name) => {
     const rule = { required: `${label} ${t('config_system.required')}` };
     const num = NUMBER_RULES[name];
+    if (TIME_FIELDS.includes(name)) {
+      rule.validate = (raw) => {
+        if (raw === '' || raw == null) return true;
+        return Number.isFinite(parseMinSec(raw)) || t('ui.config.invalid_minsec', {
+          defaultValue: '{{label}} không hợp lệ (nhập phút:giây, ví dụ 2:00)',
+          label,
+        });
+      };
+      return rule;
+    }
     if (num) {
       rule.validate = (raw) => {
         if (raw === '' || raw == null) return true; // để "required" báo
@@ -374,9 +452,10 @@ export default function ConfigSystem() {
         key={f.name}
         id={f.name}
         label={f.label}
-        unit={f.unit}
-        type={type}
-        placeholder={f.placeholder}
+        unit={TIME_FIELDS.includes(f.name) ? t('ui.config.unit_minsec', 'phút:giây') : NUMBER_RULES[f.name]?.min !== undefined && NUMBER_RULES[f.name]?.max !== undefined
+          ? `${f.unit}, ${NUMBER_RULES[f.name].min}–${NUMBER_RULES[f.name].max}` : f.unit}
+        type={TIME_FIELDS.includes(f.name) ? 'text' : type}
+        placeholder={TIME_FIELDS.includes(f.name) ? '3:00' : f.placeholder}
         readOnly={loading || locked}
         locked={locked}
         lockText={lockText}
@@ -393,33 +472,25 @@ export default function ConfigSystem() {
 
   return (
     <div>
+      <ConfirmModal {...modalProps} />
       <PageHeader
+        eyebrow={t('ui.nav.group_prepare', 'Chuẩn bị giải')}
         title={t('ui.config.title', 'Cấu hình thi đấu')}
-        subtitle={t('ui.config.subtitle', 'Thiết lập mặc định cho giải đấu, luật tính điểm và giao diện bảng điểm.')}
         actions={
-          <>
-            <div className="relative w-full sm:w-80">
-              <label htmlFor="cfg-search" className="sr-only">
-                {t('ui.config.search', 'Tìm cài đặt')}
-              </label>
-              <MagnifyingGlassIcon className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-              <input
-                id="cfg-search"
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={t('ui.config.search_placeholder', 'Tìm cài đặt (vd: hiệp phụ, cảnh cáo)…')}
-                className={cx(ui.input, 'pl-8')}
-              />
-            </div>
-            <IconBtn icon={ArrowPathIcon} label={t('config_system.reload')} onClick={handleReload} disabled={loading} />
-          </>
+          <SearchField
+            id="cfg-search"
+            label={t('ui.config.search', 'Tìm cài đặt')}
+            value={query}
+            onChange={setQuery}
+            placeholder={t('ui.config.search_placeholder', 'Tìm cài đặt (vd: hiệp phụ, cảnh cáo)')}
+            className="w-[300px]"
+          />
         }
       />
 
       <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
         {/* Mục lục */}
-        <nav aria-label={t('ui.config.nav', 'Nhóm cài đặt')} className="lg:sticky lg:top-0 lg:w-56 lg:shrink-0">
+        <nav aria-label={t('ui.config.nav', 'Nhóm cài đặt')} className="lg:sticky lg:top-0 lg:w-[200px] lg:shrink-0">
           <ul className="flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible">
             {visibleSections.map((s) => (
               <li key={s.id}>
@@ -430,8 +501,8 @@ export default function ConfigSystem() {
                   className={cx(
                     'w-full whitespace-nowrap rounded-lg px-3 py-2 text-left text-sm transition-colors',
                     activeSection === s.id
-                      ? 'bg-blue-100 font-bold text-blue-900 dark:bg-blue-950 dark:text-blue-200'
-                      : 'font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                      ? 'bg-ws-subtle font-medium text-ws-text'
+                      : 'text-ws-muted hover:bg-ws-subtle hover:text-ws-text'
                   )}
                 >
                   {s.title}
@@ -508,13 +579,13 @@ export default function ConfigSystem() {
                 const allowed = Array.isArray(allowedOptions[name]) ? allowedOptions[name].map(String) : null;
                 return (
                   <div key={name} className={cx('flex flex-col gap-1', itemHidden('scoring', label) && 'hidden')}>
-                    <label htmlFor={name} className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+                    <label htmlFor={name} className={cx('text-sm font-medium', ui.text)}>
                       {label}
                     </label>
                     <select
                       id={name}
                       disabled={loading || locked}
-                      className={cx(ui.select, locked && 'cursor-not-allowed bg-slate-100 dark:bg-slate-800')}
+                      className={cx(ui.select, errors[name] && '!border-status-danger', locked && 'cursor-not-allowed bg-ws-subtle')}
                       {...register(name, requiredRule(label))}
                     >
                       <option value="">
@@ -529,7 +600,7 @@ export default function ConfigSystem() {
                         ))}
                     </select>
                     {errors[name] ? (
-                      <span className="text-xs font-medium text-red-600 dark:text-red-400">{errors[name].message}</span>
+                      <span className="text-xs font-medium text-status-danger">{errors[name].message}</span>
                     ) : locked ? (
                       <LockNote>{lockText}</LockNote>
                     ) : allowed ? (
@@ -541,8 +612,8 @@ export default function ConfigSystem() {
                 );
               })}
             </div>
-            <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-700">
-              <h3 className={cx('mb-3 text-sm font-semibold', ui.text)}>{t('ui.config.score_values', 'Giá trị điểm')}</h3>
+            <div className="mt-4">
+              <h3 className="sr-only">{t('ui.config.score_values', 'Giá trị điểm')}</h3>
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 {scoreFields.filter(notHidden).map((f) => renderUnitInput('scoring', f))}
               </div>
@@ -551,15 +622,15 @@ export default function ConfigSystem() {
 
           {/* 4. Chế độ áp dụng */}
           <SettingSection id="modes" title={sectionTitle('modes')} hidden={!sectionVisible('modes')}>
-            <div className="grid gap-x-8 gap-y-4 xl:grid-cols-2">
+            <div className="flex flex-wrap gap-x-12 gap-y-4">
               {modeGroups.map((g) => {
                 const items = g.items.filter(notHidden);
                 const groupHit = matches(g.title);
                 const allHidden = items.every((f) => itemHidden('modes', f.label) && !groupHit);
                 return (
                   <div key={g.key} className={cx(allHidden && 'hidden')}>
-                    <h3 className={cx('mb-1 text-sm font-semibold', ui.text)}>{g.title}</h3>
-                    <div className="divide-y divide-slate-100 dark:divide-slate-700/70">
+                    <h3 className={cx('mb-1.5 text-xs', ui.muted)}>{g.title}</h3>
+                    <div className="flex flex-col">
                       {items.map((f) => {
                         const locked = disabledFields.includes(f.name);
                         return (
@@ -591,8 +662,9 @@ export default function ConfigSystem() {
             title={sectionTitle('buttons')}
             description={t('ui.config.sec_buttons_desc', 'Bấm để bật / tắt. Nút tắt sẽ không hiện trên bảng điểm.')}
             hidden={!sectionVisible('buttons')}
+            actions={<CollapseBtn id="buttons" open={isOpen('buttons')} onToggle={toggleSection} t={t} />}
           >
-            <div className="flex flex-col gap-4">
+            <div id="cfg-body-buttons" className={cx('flex flex-col gap-4', !isOpen('buttons') && 'hidden')}>
               {buttonGroups.map((g) => {
                 const items = g.items.filter(notHidden);
                 const groupHit = matches(g.title);
@@ -603,7 +675,7 @@ export default function ConfigSystem() {
                 return (
                   <div key={g.key} className="flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-4">
                     <div className="flex items-center justify-between gap-2 sm:w-40 sm:shrink-0 sm:flex-col sm:items-start sm:pt-1">
-                      <span className="text-sm font-semibold text-slate-600 dark:text-slate-300">{g.title}</span>
+                      <span className={cx('text-sm font-medium', ui.text)}>{g.title}</span>
                       <Btn
                         size="xs"
                         variant="ghost"
@@ -645,8 +717,9 @@ export default function ConfigSystem() {
             title={sectionTitle('background')}
             description={t('ui.config.sec_background_desc', 'Nền và màu chữ tiêu đề cho từng bảng điểm.')}
             hidden={!sectionVisible('background')}
+            actions={<CollapseBtn id="background" open={isOpen('background')} onToggle={toggleSection} t={t} />}
           >
-            <div className="flex flex-col gap-4">
+            <div id="cfg-body-background" className={cx('flex flex-col gap-4', !isOpen('background') && 'hidden')}>
               {backgroundScreens.map((screen) => (
                 <BackgroundCard
                   key={screen.key}
@@ -664,35 +737,87 @@ export default function ConfigSystem() {
           </SettingSection>
 
           {/* 7. Logo (lưu ngay qua API riêng) */}
-          <LogoSection t={t} title={sectionTitle('logo')} hidden={!sectionVisible('logo')} />
+          <LogoSection ref={logoRef} onDirtyChange={setLogoDirty} t={t} title={sectionTitle('logo')} hidden={!sectionVisible('logo')} />
 
-          {/* Thanh lưu */}
-          <StickyActionBar>
-            <span className="min-w-[200px] flex-1 text-sm">
+          {/* Thanh lưu (Figma M7: thẻ nổi sáng ở đáy) – luôn thấy, lỗi lưu hiện thành 1 dòng nổi bật */}
+          <div
+            role="status"
+            className={cx(ui.card, 'sticky bottom-4 z-20 mt-2 flex flex-wrap items-center gap-3 px-4 py-3 shadow-[0_8px_24px_rgba(0,0,0,0.08)]', submitError && '!border-status-danger')}
+          >
+            <div className="min-w-[240px] flex-1 text-sm">
               {submitError ? (
-                <b className="text-red-300">{submitError}</b>
+                // Chuẩn ERP: dải nhấn viền trái → không bo góc
+                <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-l-4 border-l-status-danger bg-red-50 px-3 py-2 text-red-900 dark:bg-red-950/40 dark:text-red-100">
+                  <XCircleIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
+                  <p className="min-w-0 flex-1 break-words">
+                    <b className="font-semibold">{t('ui.config.not_saved', 'Chưa lưu được cấu hình')}</b>
+                    {' · '}
+                    <span>{submitError}</span>
+                  </p>
+                  {invalidCount > 0 && (
+                    <Btn size="sm" onClick={goToFirstError}>
+                      {t('ui.config.go_first_error', 'Tới ô lỗi')}
+                    </Btn>
+                  )}
+                </div>
               ) : dirty ? (
-                <>
-                  <b>{t('ui.config.unsaved', { defaultValue: '{{count}} thay đổi chưa lưu', count: changedLabels.length })}</b>
-                  <span className="text-slate-300">
+                <span className={cx('font-medium', ui.text)}>
+                  {t('ui.config.unsaved', { defaultValue: '{{count}} thay đổi chưa lưu', count: changedLabels.length })}
+                  <span className="font-normal">
                     {' · '}
                     {changedLabels.slice(0, 3).join(', ')}
                     {changedLabels.length > 3 ? ` +${changedLabels.length - 3}` : ''}
                   </span>
-                </>
+                </span>
               ) : (
-                <span className="text-slate-300">{t('ui.config.no_changes', 'Không có thay đổi chưa lưu')}</span>
+                <span className={ui.muted}>{t('ui.config.no_changes', 'Không có thay đổi chưa lưu')}</span>
               )}
-            </span>
+            </div>
             <Btn variant="secondary" onClick={revertChanges} disabled={!dirty || loading}>
               {t('ui.config.revert', 'Huỷ thay đổi')}
             </Btn>
-            <Btn variant="primary" onClick={save} loading={loading}>
-              {loading ? t('config_system.saving') : t('config_system.save_config')}
-            </Btn>
-          </StickyActionBar>
+            {/* Chuẩn ERP: nút chính khoá khi chưa có gì để lưu – có lý do */}
+            <WithReason reason={!dirty && !submitError && !loading ? t('ui.config.save_disabled', 'Chưa có thay đổi nào để lưu') : null}>
+              <Btn variant="primary" onClick={save} loading={loading} disabled={!dirty && !submitError}>
+                {loading ? t('config_system.saving') : t('config_system.save_config')}
+                <span aria-hidden="true">
+                  <Kbd className="border-ws-on-primary text-ws-on-primary">Ctrl S</Kbd>
+                </span>
+              </Btn>
+            </WithReason>
+          </div>
         </form>
       </div>
+
+      {/* Rời màn khi chưa lưu */}
+      <WsDialog
+        open={!!guard.pending}
+        onClose={guard.stay}
+        width={480}
+        title={t('ui.config.leave_title', 'Rời màn khi chưa lưu cấu hình?')}
+        footer={
+          <>
+            <Btn onClick={guard.stay}>{t('ui.config.stay', 'Ở lại')}</Btn>
+            <Btn variant="danger" onClick={guard.leave} data-testid="cfg-leave-confirm">
+              {t('ui.config.leave', 'Rời màn, bỏ thay đổi')}
+            </Btn>
+          </>
+        }
+      >
+        <p className={cx('text-sm', ui.text)}>
+          {t('ui.config.leave_desc', { defaultValue: '{{count}} thay đổi chưa lưu sẽ mất: {{list}}.', count: changedLabels.length, list: changedLabels.slice(0, 5).join(', ') })}
+        </p>
+      </WsDialog>
     </div>
+  );
+}
+
+/** Nút thu gọn / mở một nhóm cài đặt ít dùng */
+function CollapseBtn({ id, open, onToggle, t }) {
+  return (
+    <Btn size="sm" variant="ghost" aria-expanded={open} aria-controls={`cfg-body-${id}`} onClick={() => onToggle(id)}>
+      {open ? <ChevronDownIcon className="h-4 w-4" aria-hidden="true" /> : <ChevronRightIcon className="h-4 w-4" aria-hidden="true" />}
+      {open ? t('ui.config.collapse', 'Thu gọn') : t('ui.config.expand', 'Mở')}
+    </Btn>
   );
 }

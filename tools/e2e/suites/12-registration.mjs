@@ -107,7 +107,7 @@ export default defineSuite({ id: 'registration', area: '86-registration', title:
   t.test(R({ id: 'REG-10', title: 'Mời đơn vị theo tên → tài khoản UNIT + mã mời một lần (7 ngày); DB chỉ lưu hash', priority: 'P0',
     steps: ['POST /portal/events/:id/units { name, email, phone }', 'GET /portal/events/:id/units'],
     expected: 'account.username, inviteCode dạng XXXXX-XXXXX, hạn ≈ 7 ngày; danh sách không chứa mã; unit_accounts.invite_code_hash = sha256(mã chuẩn hoá)' }), async (c) => {
-    const r = await be.post(`/portal/events/${S.E.id}/units`, { name: `CLB Quận 1 ${tag}`, email: `dv1-${tag}@test.local`, phone: '0909123456', contactName: 'Thầy Một' }, pt());
+    const r = await be.post(`/portal/events/${S.E.id}/units`, { name: `CLB BTA 1 ${tag}`, email: `dv1-${tag}@test.local`, phone: '0909123456', contactName: 'Thầy Một' }, pt());
     c.eq(r.status, 201, `HTTP ${JSON.stringify(r.body).slice(0, 150)}`);
     const acc = r.body.account;
     c.check(/^[A-Z2-9]{5}-[A-Z2-9]{5}$/.test(acc.inviteCode), `mã ${acc.inviteCode}`);
@@ -125,9 +125,9 @@ export default defineSuite({ id: 'registration', area: '86-registration', title:
 
   t.test(R({ id: 'REG-11', title: 'Tạo đơn vị riêng rồi mời theo unitId; đơn vị trùng tên / mời trùng → 409', kind: 'happy',
     expected: 'POST /portal/units 201; trùng tên 409; mời theo unitId 201; mời lại 409' }), async (c) => {
-    const unit = await be.post('/portal/units', { name: `CLB Quận 7 ${tag}`, shortName: 'Q7', province: 'TP.HCM' }, pt());
+    const unit = await be.post('/portal/units', { name: `CLB BTA 7 ${tag}`, shortName: 'Q7', province: 'TP.HCM' }, pt());
     c.eq(unit.status, 201, 'tạo đơn vị');
-    c.eq((await be.post('/portal/units', { name: `CLB Quận 7 ${tag}` }, pt())).status, 409, 'trùng tên');
+    c.eq((await be.post('/portal/units', { name: `CLB BTA 7 ${tag}` }, pt())).status, 409, 'trùng tên');
     const r = await be.post(`/portal/events/${S.E.id}/units`, { unitId: unit.body.id }, pt());
     c.eq(r.status, 201, 'mời');
     c.eq((await be.post(`/portal/events/${S.E.id}/units`, { unitId: unit.body.id }, pt())).status, 409, 'mời trùng');
@@ -186,7 +186,7 @@ export default defineSuite({ id: 'registration', area: '86-registration', title:
     const me = await be.get('/unit/me', { token: tok });
     c.eq(me.status, 200, 'me');
     c.eq(me.body.event?.id, S.E.id, 'event');
-    c.eq(me.body.unit?.name, `CLB Quận 1 ${tag}`, 'unit');
+    c.eq(me.body.unit?.name, `CLB BTA 1 ${tag}`, 'unit');
     c.eq(me.body.eventUnit?.status, 'DRAFT', 'eventUnit');
     c.eq(me.body.divisions?.length, 4, 'divisions');
     c.eq(me.body.consentRequired, true, 'consentRequired');
@@ -772,13 +772,13 @@ export default defineSuite({ id: 'registration', area: '86-registration', title:
     c.eq(first?.totalScore, 260, 'hạng 1 tổng điểm');
     c.eq(first?.entryId, S.e.sol_u2, 'hạng 1 là đội Q7');
     c.eq(second?.totalScore, 250.5, 'hạng 2 = tổng điểm giám định');
-    c.check(first.redName.includes('Lý Mai') && first.redUnit === `CLB Quận 7 ${tag}`, `tên/đơn vị đội: ${first.redName} / ${first.redUnit}`);
+    c.check(first.redName.includes('Lý Mai') && first.redUnit === `CLB BTA 7 ${tag}`, `tên/đơn vị đội: ${first.redName} / ${first.redUnit}`);
     c.check(!JSON.stringify(res).includes('BÍ MẬT'), 'đọc bảng không được phép');
     // Huy chương
     const exp = {};
     const add = (unit, k) => { exp[unit] = exp[unit] || { gold: 0, silver: 0, bronze: 0 }; exp[unit][k]++; };
     add(sim.gold.unit, 'gold'); add(sim.silver.unit, 'silver'); sim.bronze.forEach((b) => add(b.unit, 'bronze'));
-    add(`CLB Quận 7 ${tag}`, 'gold'); add(`CLB Quận 1 ${tag}`, 'silver');
+    add(`CLB BTA 7 ${tag}`, 'gold'); add(`CLB BTA 1 ${tag}`, 'silver');
     for (const [unit, m] of Object.entries(exp)) {
       const row = res.medals.find((x) => x.unit === unit);
       c.check(row && row.gold === m.gold && row.silver === m.silver && row.bronze === m.bronze, `huy chương ${unit}: ${JSON.stringify(row)} ≠ ${JSON.stringify(m)}`);

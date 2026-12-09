@@ -50,11 +50,11 @@ export default defineSuite({ id: 'sync', area: '70-sync', title: 'Đồng bộ d
     matches: sampleDK(3, S.dk).slice(1).map((r, i) => ({ competition_dk_id: dk.id, match_no: r[0], row_index: i, red_name: r[3], red_team: r[4], blue_name: r[6], blue_team: r[7], match_name: r[1], match_type: r[2] })),
   });
   if (!m.body?.success) throw new Error('Tạo trận lỗi ' + JSON.stringify(m.body).slice(0, 100));
-  const dolData = [['DOL', 'STT', 'Tên', 'Đơn vị', 'Nội dung'], [1, '', `VĐV Q1 ${tag}`, 'CLB Q1', 'Đơn luyện nam'], [2, '', `VĐV Q2 ${tag}`, 'CLB Q2', 'Đơn luyện nam']];
+  const dolData = [['DOL', 'STT', 'Tên', 'Đơn vị', 'Nội dung'], [1, '', `VĐV Q1 ${tag}`, 'CLB BTA 1', 'Đơn luyện nam'], [2, '', `VĐV Q2 ${tag}`, 'CLB BTA 2', 'Đơn luyện nam']];
   const dol = await S.A.api.post('/competition-dk', { sheet_name: S.dol, file_name: 'quyen.xlsx', data: dolData });
   S.aDolId = dol.body.data.id;
   const tm = await S.A.api.post('/competition-match-team/bulk', {
-    teams: [1, 2].map((i) => ({ competition_dk_id: S.aDolId, match_no: String(i), row_index: i - 1, match_name: 'Đơn luyện nam', match_type: 'DOL', team_name: `CLB Q${i}`, athletes: [{ name: `VĐV Q${i} ${tag}`, unit: `CLB Q${i}` }] })),
+    teams: [1, 2].map((i) => ({ competition_dk_id: S.aDolId, match_no: String(i), row_index: i - 1, match_name: 'Đơn luyện nam', match_type: 'DOL', team_name: `CLB BTA ${i}`, athletes: [{ name: `VĐV Q${i} ${tag}`, unit: `CLB BTA ${i}` }] })),
   });
   if (!tm.body?.success) throw new Error('Tạo đội quyền lỗi ' + JSON.stringify(tm.body).slice(0, 100));
 
@@ -178,7 +178,7 @@ export default defineSuite({ id: 'sync', area: '70-sync', title: 'Đồng bộ d
     const full = await send(S.A, S.B, 'competition_dk', (r) => r.sheet_name === S.dk);
     await applyAll(S.B, full.sessions);
     const rec = (await bySheet(S.A, S.dk))[0];
-    const row = [2, 'Nam 42kg', 'Vòng loại', `ĐỎ SỬA ${tag}`, 'CLB A2', '', `${S.dk} Xanh 2`, 'CLB B2'];
+    const row = [2, 'Nam 42kg', 'Vòng loại', `ĐỎ SỬA ${tag}`, 'CLB BTA A2', '', `${S.dk} Xanh 2`, 'CLB BTA B2'];
     const md = (await matchesOf(S.A, rec.id)).filter((x) => x.row_index + 1 === 2);
     const session_id = `sync_rows_${Date.now()}_${rec.id}`;
     const payload = { sheet_name: rec.sheet_name, file_name: rec.file_name, file_type: 'DK', items: [row], match_detail: md };

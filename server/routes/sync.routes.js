@@ -8,6 +8,12 @@ const os = require('os');
 
 const upload = multer({ dest: os.tmpdir() });
 
+/** Tên máy hiển thị cho máy khác (bỏ đuôi .local; máy chỉ có tên dạng IP thì coi như không có tên) */
+const machineName = () => {
+    const h = String(os.hostname() || '').replace(/\.local(domain)?$/i, '').trim();
+    return h && !/^\d{1,3}([.-]\d{1,3}){3}$/.test(h) ? h.slice(0, 64) : null;
+};
+
 // GET /api/sync/local-ip - Lấy IP của máy hiện tại
 router.get('/local-ip', async (req, res) => {
     try {
@@ -15,7 +21,8 @@ router.get('/local-ip', async (req, res) => {
         return res.json({
             success: true,
             message: 'Lấy IP thành công',
-            data: { ip: ip || 'Không xác định' }
+            // Figma S1a/S1e: tên máy để máy kia hiển thị thay cho chỉ có IP
+            data: { ip: ip || 'Không xác định', name: machineName() }
         });
     } catch (error) {
         console.error('Error getting local IP:', error);
@@ -95,6 +102,7 @@ router.get('/scan-network', async (req, res) => {
                                 ip: targetIP,
                                 url: `http://${targetIP}:6789`,
                                 remoteIP: response.data.data.ip,
+                                name: response.data.data.name || null,
                                 status: 'online'
                             };
                         }
@@ -192,6 +200,9 @@ router.delete('/staging/:sessionId', SyncController.deleteStagingSession);
 
 // GET /api/sync/backup - Tải về bản sao lưu database SQLite
 router.get('/backup', SyncController.backupDatabase);
+
+// POST /api/sync/restore/inspect - Figma S2a: đọc thông tin tệp sao lưu (không ghi gì)
+router.post('/restore/inspect', upload.single('db_file'), SyncController.inspectRestoreFile);
 
 // POST /api/sync/restore - Tải lên bản sao lưu và khôi phục
 router.post('/restore', upload.single('db_file'), SyncController.restoreDatabase);

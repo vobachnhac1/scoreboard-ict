@@ -12,6 +12,8 @@ export const SUPPORT_EMAIL = 'digisports.ict@gmail.com';
 
 export const WEBSITE_URL = 'https://digisports.com.vn';
 export const WEBSITE_LABEL = 'digisports.com.vn';
+// Trang đăng nhập cổng khách hàng (dùng khi máy chưa kích hoạt nên chưa lấy được link đăng nhập sẵn)
+export const PORTAL_LOGIN_URL = WEBSITE_URL + '/khach-hang/dang-nhap';
 
 // Zalo hỗ trợ dùng chung số điện thoại hỗ trợ (theo Dashboard cũ: "Liên hệ Zalo trực tiếp").
 export const ZALO_PHONE = SUPPORT_PHONE;

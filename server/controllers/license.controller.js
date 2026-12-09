@@ -220,3 +220,24 @@ exports.revokeDeviceKey = async (req, res) => {
     }
 };
 
+
+/**
+ * GET /api/license/device
+ * Figma S3a: thẻ "Mã máy này · Phiên bản · Hệ điều hành" – để khách đọc cho bộ phận hỗ trợ.
+ * Mã máy rút gọn từ UUID phần cứng (không lộ toàn bộ).
+ */
+exports.getDeviceSummary = async (req, res) => {
+    try {
+        const raw = String((await getUUID()) || getMacAddress() || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+        const machine_id = raw.length >= 8 ? `${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(-4)}` : (raw || null);
+        let version = null;
+        try { version = require('../../package.json').version; } catch (e) { version = null; }
+        const plat = { win32: 'Windows', darwin: 'macOS', linux: 'Linux' }[os.platform()] || os.platform();
+        return res.json({
+            success: true,
+            data: { machine_id, version, os: `${plat} ${os.release()} (${os.arch()})`, hostname: os.hostname() }
+        });
+    } catch (error) {
+        return res.status(500).json({ success: false, error: error.message });
+    }
+};

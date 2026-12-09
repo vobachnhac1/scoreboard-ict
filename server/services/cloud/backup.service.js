@@ -77,6 +77,9 @@ const stamp = () => new Date().toISOString().replace(/[:.]/g, '-');
 class CloudBackupService {
     constructor() {
         this.busy = null; // 'BACKUP' | 'RESTORE'
+        // Figma S2b/S2d: bước đang chạy khi khôi phục – màn hình hỏi /api/cloud/status để hiện tiến độ thật
+        // download | verify | pre_backup | safety | apply | null
+        this.stage = null;
     }
 
     _db() {
@@ -283,7 +286,12 @@ class CloudBackupService {
         const rawPath = gzPath.replace(/\.gz$/, '');
         try {
             const res = await axios({ method: 'GET', url: info.url, responseType: 'stream', timeout: 10 * 60 * 1000 });
+            // Figma S2d: báo dung lượng đã tải cho hộp tiến độ
+            const total = Number(res.headers?.['content-length']) || Number(info.sizeBytes) || null;
+            this.download = { done: 0, total };
+            res.data.on('data', (chunk) => { if (this.download) this.download.done += chunk.length; });
             await pipeline(res.data, fs.createWriteStream(gzPath));
+            if (this.busy === 'RESTORE') this.stage = 'verify';
         } catch (err) {
             rm(gzPath);
             throw new Error(`Tải bản sao lưu về thất bại: ${err.response?.status ? `HTTP ${err.response.status}` : err.message}`);
@@ -357,6 +365,63 @@ class CloudBackupService {
     }
 
     /**
+     * Figma S2a: đọc thông tin tệp sao lưu (không ghi gì) để người dùng xem trước khi khôi phục.
+     */
+    inspectBackupFile(file, originalName = '') {
+        this.validateBackupFile(file);
+        const db = new Database(file, { readonly: true, fileMustExist: true });
+        try {
+            const tables = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((x) => x.name));
+            const one = (sql, ...a) => {
+                try {
+                    return db.prepare(sql).get(...a);
+                } catch (e) {
+                    return null;
+                }
+            };
+            const count = (t, where = '') => (tables.has(t) ? one(`SELECT COUNT(*) AS n FROM ${qi(t)} ${where}`)?.n || 0 : 0);
+            let tournamentName = null;
+            if (tables.has('config_values')) {
+                const row = one("SELECT value FROM config_values WHERE key='system' AND child_key='ten_giai_dau'");
+                tournamentName = row?.value || null;
+                if (tournamentName && /^".*"$/.test(tournamentName)) {
+                    try {
+                        tournamentName = JSON.parse(tournamentName);
+                    } catch (e) {
+                        /* giữ nguyên */
+                    }
+                }
+            }
+            // Đối kháng = competition_dk có trận đối kháng; Quyền/Võ nhạc = có lượt đội
+            const dk = tables.has('competition_match') ? one('SELECT COUNT(DISTINCT competition_dk_id) AS n FROM competition_match')?.n || 0 : 0;
+            const quyen = tables.has('competition_match_team') ? one('SELECT COUNT(DISTINCT competition_dk_id) AS n FROM competition_match_team')?.n || 0 : 0;
+            const latest = [
+                tables.has('competition_match') && one('SELECT MAX(updated_at) AS t FROM competition_match')?.t,
+                tables.has('competition_match_team') && one('SELECT MAX(updated_at) AS t FROM competition_match_team')?.t,
+                tables.has('competition_dk') && one('SELECT MAX(updated_at) AS t FROM competition_dk')?.t,
+            ]
+                .filter(Boolean)
+                .sort()
+                .pop();
+            const m = String(originalName).match(/(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})/);
+            const createdAt = m ? new Date(`${m[1]}T${m[2]}:${m[3]}:${m[4]}Z`).toISOString() : null;
+            return {
+                fileName: originalName || path.basename(file),
+                sizeBytes: fs.statSync(file).size,
+                tournamentName,
+                contents: count('competition_dk'),
+                dkContents: dk,
+                teamContents: quyen,
+                matches: count('competition_match') + count('competition_match_team'),
+                createdAt,
+                latestChangeAt: latest || null,
+            };
+        } finally {
+            db.close();
+        }
+    }
+
+    /**
      * Khôi phục từ file .sqlite tại máy (người dùng chọn file).
      * Cùng quy tắc với khôi phục đám mây: kiểm tra file trước, giữ 1 bản sao tại máy,
      * chép dữ liệu giải đấu trong 1 transaction, GIỮ NGUYÊN bản quyền / phiên đám mây của máy này.
@@ -366,12 +431,15 @@ class CloudBackupService {
         this.validateBackupFile(filePath);
         this.busy = 'RESTORE';
         try {
+            this.stage = 'safety';
             const localCopy = await this._localSafetyCopy();
+            this.stage = 'apply';
             const stats = this._applyRestore(filePath);
             store.set('lastRestoreAt', new Date().toISOString());
             return { localSafetyCopy: localCopy, ...stats };
         } finally {
             this.busy = null;
+            this.stage = null;
         }
     }
 
@@ -404,7 +472,9 @@ class CloudBackupService {
         this.busy = 'RESTORE';
         let srcPath = null;
         try {
+            this.stage = 'download';
             srcPath = await this.downloadBackup(id);
+            this.stage = 'pre_backup';
             const localCopy = await this._localSafetyCopy();
             let preRestore = null;
             try {
@@ -415,12 +485,15 @@ class CloudBackupService {
             } finally {
                 this.busy = 'RESTORE';
             }
+            this.stage = 'apply';
             const stats = this._applyRestore(srcPath);
             store.set('lastRestoreAt', new Date().toISOString());
             return { restoredFrom: id, preRestoreBackupId: preRestore?.id || null, localSafetyCopy: localCopy, ...stats };
         } finally {
             rm(srcPath);
             this.busy = null;
+            this.stage = null;
+            this.download = null;
         }
     }
 

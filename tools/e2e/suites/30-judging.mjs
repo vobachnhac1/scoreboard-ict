@@ -702,7 +702,7 @@ export default defineSuite({ id: 'judging', area: '30-connect', title: 'Kết n�
     const match = ((await d.api.get('/competition-match/by-dk/' + S.dk.dkId)).body?.data || []).find((m) => Number(m.match_no) === 1);
     c.check(match, 'Không thấy trận 1');
     c.check(ok(await d.api.put(`/competition-match/${match.id}/status`, { status: 'IN' })), 'Bắt đầu trận lỗi');
-    board.sendDkInfo({ match_id: match.id, red: { name: match.red_name, unit: 'CLB A' }, blue: { name: match.blue_name, unit: 'CLB B' } });
+    board.sendDkInfo({ match_id: match.id, red: { name: match.red_name, unit: 'CLB BTA A' }, blue: { name: match.blue_name, unit: 'CLB BTA B' } });
     const logs = []; let red = 0, blue = 0;
     for (const [team, pt, judges] of [['red', 2, [1, 2]], ['blue', 1, [2, 3]], ['red', 1, [1, 3]]]) {
       const rs = await results(() => press(judges.map((i) => [J[i], team === 'red' ? R : B, pt])), 400);

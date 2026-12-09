@@ -10,6 +10,7 @@ import {
 } from "@heroicons/react/24/outline";
 import IpMasker from "../../../common/IpMasker";
 import { Btn, Pill, EmptyState, cx, ui } from "../../../components/ui";
+import { withBodyPortal } from "../../../components/scoreboard";
 
 /**
  * ConnectionManagerModal Component
@@ -25,7 +26,7 @@ import { Btn, Pill, EmptyState, cx, ui } from "../../../components/ui";
  * @param {function} onGenegrateQR - Tạo QR kết nối () => {}
  * @param {function} onSetPermissionRef - Chọn quyền giám định () => {}
  */
-export default function ConnectionManagerModal({
+function ConnectionManagerModal({
   isOpen = false,
   onClose,
   devices = [],
@@ -42,6 +43,8 @@ export default function ConnectionManagerModal({
   const so_giam_dinh = configSystem.so_giam_dinh || 3;
   const [qrCodeUrl, setQrCodeUrl] = useState("");
   const [isLoadingQR, setIsLoadingQR] = useState(false);
+  // Chi tiết kỹ thuật (mã máy / IP) mặc định thu gọn – yêu cầu bớt thông tin thừa
+  const [showTech, setShowTech] = useState(false);
 
   // Auto generate QR when modal opens
   useEffect(() => {
@@ -105,12 +108,7 @@ export default function ConnectionManagerModal({
       const check = devices.find(
         (ele) => ele.referrer == refNum && ele.socket_id != device.socket_id,
       );
-      if (check) {
-        alert(
-          t("scoreboard.connection_manager.referee_exists", { number: refNum }),
-        );
-        return;
-      }
+      if (check) return; // Figma A1: ghế đã có máy thì nút bị khoá (không còn window.alert – BUG-22)
       onSetPermissionRef({ referrer: refNum, socket_id, room_id });
     }
   };
@@ -121,6 +119,21 @@ export default function ConnectionManagerModal({
   const setPermissionCount = devices.filter(
     (d) => d.referrer != 0 && d.connected,
   ).length;
+  // Trạng thái từng ghế giám định + việc cần làm (yêu cầu "lỗi phải rõ", Figma A1)
+  const waitingCount = devices.filter((d) => d.connected && !Number(d.referrer)).length;
+  const seats = Array.from({ length: so_giam_dinh }, (_, i) => {
+    const no = i + 1;
+    const d = devices.find((x) => Number(x.referrer) === no);
+    if (d && d.connected) return { no, tone: "ok", status: t("ui.conn.seat_ok", "đã kết nối"), todo: d.device_name || "" };
+    if (d) return { no, tone: "lost", status: t("ui.conn.seat_lost", "mất kết nối"), todo: t("ui.conn.todo_lost", { n: no, defaultValue: "Mở lại app trên điện thoại GĐ{{n}}; khi máy hiện ở bảng dưới, bấm Cấp quyền" }) };
+    return { no, tone: "empty", status: t("ui.conn.seat_empty", "chưa có điện thoại"), todo: t("ui.conn.todo_empty", { n: no, defaultValue: "Quét mã QR rồi bấm số {{n}} ở hàng máy đó" }) };
+  });
+  const SEAT_TONE = {
+    ok: "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-100",
+    lost: "border-rose-400 bg-rose-50 text-rose-900 dark:border-rose-600 dark:bg-rose-950/50 dark:text-rose-100",
+    empty: "border-amber-400 bg-amber-50 text-amber-900 dark:border-amber-600 dark:bg-amber-950/40 dark:text-amber-100",
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 font-sans"
@@ -214,6 +227,21 @@ export default function ConnectionManagerModal({
 
           {/* Thiết bị */}
           <section aria-label={t("scoreboard.connection_manager.title")} className="flex min-w-0 flex-col gap-3">
+            <ul aria-label={t("ui.conn.seats", "Ghế giám định")} className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))" }} data-testid="conn-seat-status">
+              {seats.map((st) => (
+                <li key={st.no} className={cx("rounded-xl border px-3 py-2", SEAT_TONE[st.tone])}>
+                  <div className="text-[15px] font-bold">
+                    {t("ui.quyen.conn_judge_short", "GĐ{{number}}", { number: st.no })} · {st.status}
+                  </div>
+                  {st.todo && <div className="text-[13px] leading-snug opacity-90">{st.todo}</div>}
+                </li>
+              ))}
+            </ul>
+            {waitingCount > 0 && (
+              <p className="text-sm font-semibold text-amber-700 dark:text-amber-300">
+                {t("ui.conn.waiting", { n: waitingCount, defaultValue: "{{n}} máy đang chờ xếp ghế (hàng nền vàng) – bấm số ghế để duyệt" })}
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
               <div>
                 <div className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400">{connectedCount}</div>
@@ -228,6 +256,9 @@ export default function ConnectionManagerModal({
                 <div className={cx("text-[13px]", ui.muted)}>{t("ui.quyen.conn_total_devices", "Tổng thiết bị")}</div>
               </div>
               <span className="flex-1" />
+              <Btn variant="ghost" size="sm" aria-pressed={showTech} onClick={() => setShowTech((v) => !v)}>
+                {showTech ? t("ui.conn.hide_tech", "Ẩn chi tiết kỹ thuật") : t("ui.conn.show_tech", "Chi tiết kỹ thuật")}
+              </Btn>
               <Btn variant="soft" icon={ArrowPathIcon} disabled={disconnectedCount === 0} onClick={handleReconnectAll}>
                 {t("ui.quyen.conn_reconnect_all", "Kết nối lại ({{count}})", { count: disconnectedCount })}
               </Btn>
@@ -240,7 +271,7 @@ export default function ConnectionManagerModal({
                     <th scope="col" className={ui.th}>{t("scoreboard.connection_manager.stt")}</th>
                     <th scope="col" className={ui.th}>{t("scoreboard.connection_manager.device_name")}</th>
                     <th scope="col" className={cx(ui.th, "text-center")}>{t("scoreboard.connection_manager.referee_short")}</th>
-                    <th scope="col" className={ui.th}>{t("scoreboard.connection_manager.device_code")}</th>
+                    {showTech && <th scope="col" className={ui.th}>{t("scoreboard.connection_manager.device_code")}</th>}
                     <th scope="col" className={cx(ui.th, "text-center")}>{t("scoreboard.connection_manager.status")}</th>
                     <th scope="col" className={cx(ui.th, "text-center")}>{t("scoreboard.connection_manager.referee_permission")}</th>
                     <th scope="col" className={cx(ui.th, "text-center")}>{t("scoreboard.connection_manager.actions")}</th>
@@ -249,7 +280,7 @@ export default function ConnectionManagerModal({
                 <tbody>
                   {devices.length === 0 ? (
                     <tr>
-                      <td colSpan="7">
+                      <td colSpan={showTech ? 7 : 6}>
                         <EmptyState
                           title={t("scoreboard.connection_manager.no_devices")}
                           description={t("scoreboard.connection_manager.scan_qr_left")}
@@ -257,10 +288,18 @@ export default function ConnectionManagerModal({
                       </td>
                     </tr>
                   ) : (
-                    devices.map((device, index) => {
+                    // Figma A1: máy đã kết nối nhưng chưa xếp ghế nổi lên đầu bảng, nền vàng nhạt
+                    [...devices]
+                      .sort((a, b) => Number(!(b.connected && !Number(b.referrer))) - Number(!(a.connected && !Number(a.referrer))))
+                      .map((device, index) => {
                       const maskedIp = IpMasker.mask(device.device_ip, "hash", index, device.device_name);
+                      const waiting = device.connected && !Number(device.referrer);
                       return (
-                        <tr key={index} className={ui.tr}>
+                        <tr
+                          key={device.socket_id || index}
+                          className={cx(ui.tr, waiting && "bg-amber-50 outline outline-1 -outline-offset-1 outline-amber-400 dark:bg-amber-950/30")}
+                          data-testid={waiting ? "conn-waiting" : undefined}
+                        >
                           <td className={cx(ui.td, "tabular-nums")}>{index + 1}</td>
                           <td className={cx(ui.td, "font-medium")}>{device.device_name}</td>
                           <td className={cx(ui.td, "text-center")}>
@@ -268,9 +307,11 @@ export default function ConnectionManagerModal({
                               {Number(device.referrer) ? t("ui.quyen.conn_judge_short", "GĐ{{number}}", { number: device.referrer }) : "—"}
                             </span>
                           </td>
-                          <td className={cx(ui.td, "font-mono text-xs")} title={maskedIp.tooltip}>
-                            <span className="rounded bg-slate-100 px-2 py-1 font-semibold dark:bg-slate-700">{maskedIp.display}</span>
-                          </td>
+                          {showTech && (
+                            <td className={cx(ui.td, "font-mono text-xs")} title={maskedIp.tooltip}>
+                              <span className="rounded bg-slate-100 px-2 py-1 font-semibold dark:bg-slate-700">{maskedIp.display}</span>
+                            </td>
+                          )}
                           <td className={cx(ui.td, "text-center")}>
                             {device.connected ? (
                               <Pill tone="green" dot>{t("scoreboard.connection_manager.online")}</Pill>
@@ -285,16 +326,24 @@ export default function ConnectionManagerModal({
                               {Array.from({ length: so_giam_dinh }, (_, i) => {
                                 const refNum = i + 1;
                                 const isActive = device.referrer != 0 && device.referrer == refNum;
+                                const holder = devices.find((d) => d.referrer == refNum && d.socket_id != device.socket_id);
                                 return (
                                   <button
                                     key={refNum}
                                     type="button"
                                     aria-pressed={isActive}
-                                    title={t("ui.quyen.conn_assign_to", "Xếp vào GĐ{{number}}", { number: refNum })}
+                                    disabled={!!holder}
+                                    title={
+                                      holder
+                                        ? t("ui.quyen.conn_seat_taken", { defaultValue: "GĐ{{number}} đang do {{name}} giữ – thu hồi ghế ở máy đó trước", number: refNum, name: holder.device_name || "máy khác" })
+                                        : t("ui.quyen.conn_assign_to", "Xếp vào GĐ{{number}}", { number: refNum })
+                                    }
                                     onClick={() => handleSetPermissionRef(device, refNum)}
                                     className={cx(
                                       "h-8 min-w-[2rem] rounded-md px-2 text-sm font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                                      isActive
+                                      holder
+                                        ? "cursor-not-allowed border border-dashed border-slate-300 bg-slate-100 text-slate-400 dark:border-slate-600 dark:bg-slate-800/40 dark:text-slate-500"
+                                        : isActive
                                         ? "bg-blue-600 text-white"
                                         : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                                     )}
@@ -329,7 +378,20 @@ export default function ConnectionManagerModal({
             </div>
           </section>
         </div>
+
+        {/* Chân hộp thoại luôn thấy được – thân hộp thoại tự cuộn bên trong */}
+        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-slate-200 px-5 py-3 dark:border-slate-700">
+          <span className={cx("text-sm", ui.muted)}>
+            {t("ui.conn.footer_hint", "Nhấn F1 để đóng hộp này")}
+          </span>
+          <Btn variant="secondary" onClick={onClose}>
+            {t("ui.conn.close", "Đóng")} (F1)
+          </Btn>
+        </div>
       </div>
     </div>
   );
 }
+
+// Render vào <body>: không co theo khung bảng điểm (yêu cầu không tràn layout)
+export default withBodyPortal(ConnectionManagerModal);

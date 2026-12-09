@@ -5,7 +5,7 @@
  */
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { StatPairRow, StatusBanner } from "../../../components/scoreboard";
+import { StatPairRow, StatusBanner, FitText } from "../../../components/scoreboard";
 import { getFlagImage, getDefaultFlag } from "../../../utils/flagManager";
 
 const cx = (...c) => c.filter(Boolean).join(" ");
@@ -136,7 +136,7 @@ export const SidePanel = ({
       aria-label={isBlue ? t("ui.doikhang.side_blue", "Giáp xanh") : t("ui.doikhang.side_red", "Giáp đỏ")}
       className={cx(
         "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden text-white",
-        lg ? "rounded-3xl" : "rounded-[20px]",
+        "rounded-lg",
         s.panel,
         isWinner && "ring-[6px] ring-arena-accent"
       )}
@@ -144,8 +144,9 @@ export const SidePanel = ({
       <div className={cx("flex shrink-0 items-center", lg ? "gap-5 px-7 py-6" : "gap-[18px] px-6 py-5", s.head, isBlue && "flex-row-reverse text-right")}>
         {flag}
         <div className="min-w-0 flex-1">
-          <div className={cx("truncate font-extrabold uppercase leading-tight", lg ? "text-[52px]" : "text-[44px]")}>{name}</div>
-          <div className={cx("truncate font-medium", lg ? "text-[28px]" : "text-2xl", s.unit)}>{unit || " "}</div>
+          {/* Tên VĐV đầy đủ: tự co, xuống 2 dòng trước khi phải cắt "…" (yêu cầu không tràn layout) */}
+          <FitText className="font-extrabold uppercase" text={name} max={lg ? 52 : 44} min={lg ? 30 : 26} lines={2} lineHeight={1.08} />
+          <FitText className={cx("font-medium", s.unit)} text={unit || "\u00a0"} max={lg ? 28 : 24} min={16} lines={1} lineHeight={1.25} />
         </div>
         {winnerChip}
       </div>
@@ -197,7 +198,7 @@ export const PenaltyPanel = ({ buttonPermissions = {}, values, className = "" })
   if (rows.length === 0) return <div className={cx("flex-1", className)} aria-hidden="true" />;
 
   return (
-    <div className={cx("flex min-h-0 flex-1 flex-col justify-around rounded-2xl border border-arena-line bg-arena-panel/90 px-5 py-2", className)}>
+    <div className={cx("flex min-h-0 flex-1 flex-col justify-around rounded-lg border border-arena-line bg-arena-panel/90 px-5 py-2", className)}>
       {rows.map((r) => (
         <StatPairRow key={r.key} label={r.label} red={r.red} blue={r.blue} />
       ))}
@@ -245,7 +246,7 @@ export const DoiKhangStatusBanner = ({
       <StatusBanner title={t("scoreboard.doikhang.medical_time")} subtitle={getRoundLabel(t, currentRound, soHiep)} time={fmt(medicalTimeLeft)}>
         <div
           className={cx(
-            "flex max-w-[640px] flex-col items-center rounded-2xl px-8 py-3 text-white",
+            "flex max-w-[640px] flex-col items-center rounded-lg px-8 py-3 text-white",
             isRed ? "bg-side-red" : "bg-side-blue"
           )}
         >

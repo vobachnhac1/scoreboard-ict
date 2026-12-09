@@ -79,6 +79,8 @@ class Client {
                 phones_in_use: inUse.length,
                 seat_granted: seatGranted,
                 message,
+                // Figma app giám định 9C: bản app tối thiểu + APK tải qua LAN
+                ...require('../../config/judge-app').judgeAppRequirement(body?.app_version),
             }
         } catch (error) {
             console.log('[verify_active] error: ', error);
@@ -93,6 +95,7 @@ class Client {
                 max_phones: null,
                 phones_in_use: 0,
                 seat_granted: false,
+                ...require('../../config/judge-app').judgeAppRequirement(body?.app_version),
             }
         }
     }

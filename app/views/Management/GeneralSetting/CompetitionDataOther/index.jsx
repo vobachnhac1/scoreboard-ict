@@ -18,9 +18,9 @@ import { useAppDispatch, useAppSelector } from "../../../../config/redux/store";
 import { fetchConfigSystem } from "../../../../config/redux/controller/configSystemSlice";
 import useConfirmModal from "../../../../hooks/useConfirmModal";
 import ConfirmModal from "../../../../components/ConfirmModal";
-import { Btn, Card, cx, EmptyState, PageHeader, Pagination, Pill, Tabs, ui } from "../../../../components/ui";
+import { Btn, Card, cx, EmptyState, Kbd, PageHeader, Pagination, Pill, RowActions as KitRowActions, Tabs, ui } from "../../../../components/ui";
 
-import TeamCard, { TypePill, TYPE_LABEL_KEYS } from "./components/TeamCard";
+import TeamCard, { TYPE_LABEL_KEYS } from "./components/TeamCard";
 import DeleteConfirm from "./components/DeleteConfirm";
 import DataFormOther from "./components/DataFormOther";
 import VonResultForm from "./components/VonResultForm";
@@ -102,6 +102,23 @@ export default function CompetitionDataOther() {
   const [availableReferees, setAvailableReferees] = useState([]);
 
   const configSystem = useAppSelector((state) => state.configSystem);
+  // Phím tắt trang (Figma M6): Enter = Vào lượt tiếp theo, Ctrl/⌘+P = In
+  const hotkeyRef = React.useRef({});
+  useEffect(() => {
+    const onKey = (e) => {
+      const el = document.activeElement;
+      const typing = el && (["input", "textarea", "select", "button", "a"].includes(el.tagName.toLowerCase()) || el.isContentEditable);
+      if (document.querySelector('[role="dialog"], .ant-modal-wrap')) return;
+      if ((e.ctrlKey || e.metaKey) && (e.key === "p" || e.key === "P")) {
+        e.preventDefault();
+        hotkeyRef.current.print?.();
+      } else if (e.key === "Enter" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (hotkeyRef.current.enter) { e.preventDefault(); hotkeyRef.current.enter(); }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   useEffect(() => {
     dispatch(fetchConfigSystem());
@@ -174,7 +191,7 @@ export default function CompetitionDataOther() {
   const openAction = (key, row) => setOpenActions({ isOpen: true, key, row });
 
   const ACTION_DEFS = {
-    [Constants.ACTION_MATCH_START]: { label: t("ui.matches.enter", "Vào trận"), icon: PlayIcon, run: (row) => handleMatchStart(row) },
+    [Constants.ACTION_MATCH_START]: { label: t("ui.matches.enter_turn", "Vào lượt"), icon: PlayIcon, run: (row) => handleMatchStart(row) },
     [Constants.ACTION_MATCH_RESULT]: { label: t("competition_data_other.action_result"), icon: ChartBarIcon },
     [Constants.ACTION_MATCH_REPORT]: { label: t("competition_data_other.action_report"), icon: DocumentTextIcon },
     [Constants.ACTION_UPDATE]: { label: t("competition_data_other.action_update"), icon: PencilSquareIcon },
@@ -214,10 +231,13 @@ export default function CompetitionDataOther() {
       : allowed.includes(Constants.ACTION_MATCH_REPORT)
         ? Constants.ACTION_MATCH_REPORT
         : null;
-    const primaryVariant = primaryKey === Constants.ACTION_MATCH_START
-      ? (status === "IN" ? "primary" : "soft")
-      : "secondary";
-    return { actions, primaryKey, primaryVariant };
+    // Figma M6: lượt đang thi = nút Chính "Vào lại"; còn lại nút Phụ
+    const resume = primaryKey === Constants.ACTION_MATCH_START && status === "IN";
+    if (resume) {
+      const i = actions.findIndex((a) => a.key === primaryKey);
+      actions[i] = { ...actions[i], label: t("ui.matches.resume", "Vào lại") };
+    }
+    return { actions, primaryKey, primaryVariant: resume ? "primary" : "secondary" };
   };
 
   const tableData = rows.map((row, index) => ({ key: index, id: index, ...row }));
@@ -401,12 +421,13 @@ export default function CompetitionDataOther() {
         return (
           <ModalShell
             size="xl"
-            title={`${t("competition_data_other.modal_update_info")} · ${label}`}
+            // Chuẩn ERP: tiêu đề gọi tên đối tượng, chân = Huỷ + MỘT nút chính gọi tên hành động
+            title={t("ui.matches.edit_turn_title", "Sửa lượt thi – {{label}}", { label: [label, (row?.athletes || []).map((a) => a.athlete_name).filter(Boolean).join(", ") || row?.team_name].filter(Boolean).join(" · ") })}
             onClose={closeModal}
             closeOnBackdrop={false}
             footer={<>
-              <Btn onClick={closeModal}>{t("competition_data_other.form_cancel_changes")}</Btn>
-              <Btn variant="primary" type="submit" form={DATA_FORM_ID}>{t("competition_data_other.form_update_profile")}</Btn>
+              <Btn onClick={closeModal}>{t("ui.common.cancel", "Huỷ")}</Btn>
+              <Btn variant="primary" type="submit" form={DATA_FORM_ID}>{t("ui.common.save_changes", "Lưu thay đổi")}</Btn>
             </>}
           >
             <DataFormOther
@@ -510,19 +531,28 @@ export default function CompetitionDataOther() {
   }
 
   const finishedRows = tableData.filter((r) => r.match_status === "FIN");
+  const liveRows = tableData.filter((r) => r.match_status === "IN");
+  const byNo = (a, b) => Number(a.match_no || 0) - Number(b.match_no || 0);
+  const nextRow = [...liveRows].sort(byNo)[0] || tableData.filter((r) => (r.match_status || "WAI") === "WAI").sort(byNo)[0] || null;
+  const goNext = () => nextRow && handleMatchStart(nextRow);
+  hotkeyRef.current = { enter: activeTab === "matches" && nextRow ? goNext : null, print: () => window.print() };
+  const judgeCount = formatType === "VON" ? 7 : parseInt(configSystem?.data?.so_giam_dinh || 5);
+  const hasCancelled = tableData.some((r) => r.match_status === "CAN");
+  const pad2 = (v) => (v == null || v === "" ? "—" : /^\d$/.test(String(v)) ? `0${v}` : String(v));
   const showScore = (row) =>
     row.scores?.total != null && row.scores?.total !== "" ? (
-      <span className={cx("font-bold tabular-nums", ui.text)}>{row.scores.total}</span>
+      <span className={cx("tabular-nums font-semibold", ui.text)}>{row.scores.total}</span>
     ) : (
       <span className={ui.muted}>—</span>
     );
 
+  /** Figma M6: tên VĐV (đậm vừa) + đơn vị (chú thích) */
   const unitAndAthletes = (row) => (
     <div className="min-w-0">
-      <div className={cx("truncate font-semibold", ui.text)}>{row.team_name || "—"}</div>
-      <div className={cx("truncate text-xs", ui.muted)}>
+      <div className={cx("truncate font-medium", ui.text)}>
         {(row.athletes || []).map((a) => a.athlete_name).filter(Boolean).join(", ") || t("competition_data_other.no_athletes")}
       </div>
+      <div className={cx("truncate text-xs", ui.muted)}>{row.team_name || "—"}</div>
     </div>
   );
 
@@ -585,7 +615,30 @@ export default function CompetitionDataOther() {
       <PageHeader
         breadcrumb={breadcrumb}
         title={sheetData.sheet_name}
-        subtitle={t("ui.matches.count_other", "{{count}} lượt thi", { count: tableData.length })}
+        subtitle={
+          <span data-testid="other-summary">
+            {[
+              t("ui.matches.count_turns", "{{count}} lượt", { count: tableData.length }),
+              t("ui.matches.count_done", "{{count}} đã xong", { count: finishedRows.length }),
+              t("ui.matches.count_live_turn", "{{count}} đang thi", { count: liveRows.length }),
+              t("ui.matches.alloc.count", "{{count}} giám định", { count: judgeCount }),
+            ].join(" · ")}
+          </span>
+        }
+        actions={
+          <>
+            <Btn aria-pressed={viewMode === "rank"} onClick={() => { setActiveTab("matches"); setViewMode(viewMode === "rank" ? "table" : "rank"); }}>
+              {t("ui.matches.view_rank", "Xếp hạng")}
+            </Btn>
+            <Btn onClick={() => window.print()}>
+              {t("ui.matches.print", "In")} <Kbd>Ctrl P</Kbd>
+            </Btn>
+            <Btn variant="primary" onClick={goNext} disabled={!nextRow}>
+              {t("ui.matches.next_turn", "Vào lượt tiếp theo")}
+              <Kbd className="border-ws-on-primary text-ws-on-primary">Enter</Kbd>
+            </Btn>
+          </>
+        }
         tabs={
           <Tabs
             value={activeTab}
@@ -607,7 +660,9 @@ export default function CompetitionDataOther() {
             onStatus={setFilterStatus}
             search={search}
             onSearch={setSearch}
-            searchPlaceholder={t("competition_data_other.search_placeholder")}
+            searchPlaceholder={t("ui.matches.search_turn_ph", "Tìm mã lượt, VĐV, đơn vị")}
+            kind="turn"
+            statuses={hasCancelled ? ["WAI", "IN", "FIN", "CAN"] : ["WAI", "IN", "FIN"]}
             extra={
               <>
                 <label htmlFor="matches-type-filter" className="sr-only">
@@ -631,7 +686,6 @@ export default function CompetitionDataOther() {
                   items={[
                     { key: "table", label: t("ui.matches.view_table", "Bảng"), icon: TableCellsIcon },
                     { key: "grid", label: t("ui.matches.view_grid", "Lưới"), icon: Squares2X2Icon },
-                    { key: "rank", label: t("ui.matches.view_rank", "Xếp hạng"), icon: TrophyIcon },
                   ]}
                 />
               </>
@@ -667,31 +721,36 @@ export default function CompetitionDataOther() {
                     <thead>
                       <tr>
                         <th scope="col" className={cx(ui.th, "w-20")}>{t("ui.matches.code", "Mã")}</th>
-                        <th scope="col" className={ui.th}>{t("ui.matches.col_content_type", "Nội dung / Loại")}</th>
-                        <th scope="col" className={ui.th}>{t("ui.matches.col_unit_athletes", "Đơn vị · VĐV")}</th>
-                        <th scope="col" className={ui.th}>{t("ui.matches.col_status", "Trạng thái")}</th>
-                        <th scope="col" className={cx(ui.th, "text-right")}>{t("ui.matches.col_score", "Điểm")}</th>
-                        <th scope="col" className={cx(ui.th, "text-right")}>{t("ui.matches.col_actions", "Thao tác")}</th>
+                        <th scope="col" className={ui.th}>{t("ui.matches.col_athlete", "Vận động viên")}</th>
+                        <th scope="col" className={ui.th}>{t("ui.matches.col_form", "Bài")}</th>
+                        <th scope="col" className={cx(ui.th, "w-48")}>{t("ui.matches.col_status", "Trạng thái")}</th>
+                        <th scope="col" className={cx(ui.th, "w-28 text-right")}>{t("ui.matches.col_total", "Tổng")}</th>
+                        <th scope="col" className={cx(ui.th, "w-[1%] text-right")}>
+                          {t("ui.matches.col_actions", "Thao tác")}
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
-                      {paginatedData.map((row, index) => (
+                      {paginatedData.map((row, index) => {
+                        const live = row.match_status === "IN";
+                        return (
                         <tr
                           key={row.match_id ? `match-id-${row.match_id}` : `row-index-${index}`}
-                          className={cx(ui.tr, "hover:bg-slate-50 dark:hover:bg-slate-700/40")}
+                          className={cx(ui.tr, live ? "bg-ws-subtle" : "hover:bg-ws-subtle")}
                           onDoubleClick={() => openAction(Constants.ACTION_UPDATE, row)}
                         >
-                          <td className={cx(ui.td, "font-bold tabular-nums", ui.text)}>{row.match_no ?? "—"}</td>
+                          <td className={cx(ui.td, "tabular-nums", ui.text, live && "shadow-[inset_4px_0_0_var(--ws-primary)]")}>{pad2(row.match_no)}</td>
+                          <td className={cx(ui.td, "max-w-[340px]")}>{unitAndAthletes(row)}</td>
                           <td className={cx(ui.td, "max-w-[260px]")}>
-                            <div className={cx("truncate font-medium", ui.text)}>{row.match_name || "—"}</div>
-                            <div className="mt-1"><TypePill type={row.match_type} /></div>
+                            <div className={cx("truncate", ui.text)}>{row.match_name || "—"}</div>
+                            <div className={cx("truncate text-xs", ui.muted)}>{TYPE_LABEL_KEYS[row.match_type] ? t(TYPE_LABEL_KEYS[row.match_type]) : row.match_type || ""}</div>
                           </td>
-                          <td className={cx(ui.td, "max-w-[300px]")}>{unitAndAthletes(row)}</td>
-                          <td className={ui.td}><StatusPill status={row.match_status || "WAI"} /></td>
+                          <td className={ui.td}><StatusPill status={row.match_status || "WAI"} kind="turn" /></td>
                           <td className={cx(ui.td, "text-right")}>{row.match_status === "FIN" ? showScore(row) : <span className={ui.muted}>—</span>}</td>
                           <td className={cx(ui.td, "whitespace-nowrap")}><RowActions {...rowActionProps(row)} /></td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -721,6 +780,7 @@ export default function CompetitionDataOther() {
           onSave={handleSaveReferrers}
           configSystem={configSystem}
           formatType={formatType}
+          itemCount={rows.length}
         />
       )}
 
@@ -753,9 +813,8 @@ export default function CompetitionDataOther() {
                     <td className={cx(ui.td, "max-w-[300px]")}>{unitAndAthletes(row)}</td>
                     <td className={cx(ui.td, "text-right")}>{showScore(row)}</td>
                     <td className={cx(ui.td, "whitespace-nowrap text-right")}>
-                      <Btn size="sm" variant="soft" icon={DocumentTextIcon} onClick={() => openAction(Constants.ACTION_MATCH_REPORT, row)}>
-                        {t("competition_data_other.action_report")}
-                      </Btn>
+                      {/* Chuẩn ERP: thao tác trên dòng dạng liên kết có nhãn + icon */}
+                      <KitRowActions actions={[{ key: "report", label: t("competition_data_other.action_report"), icon: DocumentTextIcon, onClick: () => openAction(Constants.ACTION_MATCH_REPORT, row) }]} />
                     </td>
                   </tr>
                 ))}

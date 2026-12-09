@@ -75,7 +75,8 @@ export default function SecondaryDisplay() {
     if (window.electron && window.electron.onUpdateScoreData) {
       console.log(" Setting up onUpdateScoreData listener");
 
-      window.electron.onUpdateScoreData((data) => {
+      const onScoreData = (data) => {
+        if (!data) return;
         console.log(" Received score data:", data);
         console.log(" screenType:", data?.screenType);
         console.log(" scores:", data?.scores);
@@ -124,7 +125,10 @@ export default function SecondaryDisplay() {
         // Trigger re-render
         setUpdateTrigger((prev) => prev + 1);
         console.log(" Data updated, triggering re-render");
-      });
+      };
+      window.electron.onUpdateScoreData(onScoreData);
+      // Gói đầu tiên có thể đến trước khi đăng ký listener (did-finish-load) → lấy lại gói gần nhất từ main
+      window.electron.getSecondaryDisplayData?.().then(onScoreData).catch(() => { });
 
       // Cleanup
       return () => {
@@ -167,17 +171,15 @@ export default function SecondaryDisplay() {
     medicalBlue,
     buttonPermissions,
     announcedWinner,
+    secondaryView,
+    actionHistory,
+    roundHistory,
   } = scoreDataRef.current;
 
   // Không cần tính toán - nhận điểm đã tính từ màn hình chính
   // scores.total và scores.hidden (maxIndex, minIndex) đã được tính sẵn
 
-  // Watermark bản quyền – giữ, thu nhỏ ở góc
-  const watermark = (
-    <div className="pointer-events-none fixed bottom-2 right-3 z-50 text-xs text-white/30" aria-hidden="true">
-      DigiSports
-    </div>
-  );
+  // Figma A7: bỏ chữ in chìm trên màn hình phụ (khán giả nhìn thấy, không mang thông tin)
 
   if (screenType === "doikhang") {
     // DoiKhangDisplay tự dựng khung toàn màn hình (ScoreboardFrame + nền bg_doikhang_*)
@@ -210,8 +212,11 @@ export default function SecondaryDisplay() {
           buttonPermissions={buttonPermissions}
           announcedWinner={announcedWinner}
           configSystem={configSystem}
+          // Figma A7g/A7j: ⇧F2 trên bảng thư ký xoay Trực tiếp → Lịch sử → Sơ đồ nhánh
+          view={secondaryView || "live"}
+          actionHistory={actionHistory || []}
+          roundHistory={roundHistory || []}
         />
-        {watermark}
       </>
     );
   }
@@ -257,17 +262,16 @@ export default function SecondaryDisplay() {
               width="w-[560px]"
               showTimer={false}
               total={safeScores.total || 0}
-              note={
-                judgeCount == 5
-                  ? t("ui.quyen.total_note_drop", "Loại 1 cao nhất + 1 thấp nhất")
-                  : t("ui.quyen.total_note_sum", "Cộng điểm tất cả giám định")
-              }
+            // note={
+            //   judgeCount == 5
+            //     ? t("ui.quyen.total_note_drop", "Loại 1 cao nhất + 1 thấp nhất")
+            //     : t("ui.quyen.total_note_sum", "Cộng điểm tất cả giám định")
+            // }
             />
           </>
         )}
       </main>
 
-      {watermark}
     </ScoreboardFrame>
   );
 }

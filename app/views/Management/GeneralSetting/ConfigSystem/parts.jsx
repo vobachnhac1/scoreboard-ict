@@ -11,9 +11,9 @@ export const SettingSection = ({ id, title, description, actions, hidden, childr
     id={`cfg-${id}`}
     data-cfg-section={id}
     aria-label={title}
-    className={cx(ui.card, 'scroll-mt-4 p-5', hidden && 'hidden', className)}
+    className={cx(ui.card, 'scroll-mt-4 !px-5 !pb-5 !pt-6', hidden && 'hidden', className)}
   >
-    <SectionTitle title={title} description={description} actions={actions} className="mb-4" />
+    <SectionTitle title={title} description={description} actions={actions} className="mb-4 [&_p]:mt-2" />
     {children}
   </section>
 );
@@ -26,59 +26,40 @@ export const LockNote = ({ children }) => (
   </span>
 );
 
-/** Ô nhập có đơn vị (giây, ms, điểm…) */
+/** Ô nhập (Figma M7): nhãn · ô · chú thích đơn vị bên dưới (vd "giây", "ms, 100–10000") */
 export const UnitInput = ({ id, label, unit, inputProps, readOnly, locked, lockText, error, hidden, type = 'number', placeholder }) => (
   <div className={cx('flex flex-col gap-1', hidden && 'hidden')}>
-    <label htmlFor={id} className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+    <label htmlFor={id} className={cx('text-sm font-medium', ui.text)}>
       {label}
     </label>
-    <div
-      className={cx(
-        'flex h-9 overflow-hidden rounded-lg border focus-within:ring-2 focus-within:ring-blue-500/30',
-        error ? 'border-red-400 dark:border-red-500' : 'border-slate-300 focus-within:border-blue-500 dark:border-slate-600',
-        locked ? 'bg-slate-100 dark:bg-slate-800' : 'bg-white dark:bg-slate-900'
-      )}
-    >
-      <input
-        id={id}
-        type={type}
-        inputMode={type === 'number' ? 'decimal' : undefined}
-        readOnly={readOnly}
-        placeholder={placeholder}
-        aria-invalid={!!error}
-        className={cx(
-          'min-w-0 flex-1 border-0 bg-transparent px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-0 dark:text-slate-100',
-          locked && 'cursor-not-allowed'
-        )}
-        {...inputProps}
-      />
-      {unit && (
-        <span className="flex items-center border-l border-slate-200 bg-slate-50 px-2.5 text-xs text-slate-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-400">
-          {unit}
-        </span>
-      )}
-    </div>
-    {error ? (
-      <span className="text-xs font-medium text-red-600 dark:text-red-400">{error}</span>
-    ) : locked ? (
-      <LockNote>{lockText}</LockNote>
-    ) : null}
+    <input
+      id={id}
+      type={type}
+      inputMode={type === 'number' ? 'decimal' : undefined}
+      readOnly={readOnly}
+      placeholder={placeholder}
+      aria-invalid={!!error}
+      aria-describedby={unit || error || locked ? `${id}-hint` : undefined}
+      className={cx(ui.input, error && '!border-status-danger', locked && 'cursor-not-allowed bg-ws-subtle')}
+      {...inputProps}
+    />
+    {(error || locked || unit) && (
+    <span id={`${id}-hint`} className="text-xs">
+      {error ? (
+        <span className="font-medium text-status-danger">{error}</span>
+      ) : locked ? (
+        <LockNote>{lockText}</LockNote>
+      ) : unit ? (
+        <span className={ui.muted}>{unit}</span>
+      ) : null}
+    </span>
+    )}
   </div>
 );
 
-/** Hàng công tắc bật/tắt */
+/** Hàng công tắc bật/tắt (Figma M7: công tắc bên trái, nhãn bên phải) */
 export const ToggleRow = ({ id, label, checked, disabled, locked, lockText, onChange, hidden }) => (
-  <div className={cx('flex items-center justify-between gap-3 py-2.5', hidden && 'hidden')}>
-    <div className="min-w-0">
-      <span id={`${id}-label`} className="text-sm text-slate-700 dark:text-slate-200">
-        {label}
-      </span>
-      {locked && (
-        <div className="mt-0.5">
-          <LockNote>{lockText}</LockNote>
-        </div>
-      )}
-    </div>
+  <div className={cx('flex items-start gap-3 py-1.5', hidden && 'hidden')}>
     <button
       id={id}
       type="button"
@@ -88,15 +69,25 @@ export const ToggleRow = ({ id, label, checked, disabled, locked, lockText, onCh
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cx(
-        'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50 disabled:cursor-not-allowed disabled:opacity-50',
-        checked ? 'bg-blue-600 dark:bg-blue-500' : 'bg-slate-300 dark:bg-slate-600'
+        'relative mt-px inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ws-primary/50 disabled:cursor-not-allowed disabled:opacity-50',
+        checked ? 'bg-ws-primary' : 'bg-ws-control'
       )}
     >
       <span
         aria-hidden="true"
-        className={cx('inline-block h-4 w-4 rounded-full bg-white transition-transform', checked ? 'translate-x-6' : 'translate-x-1')}
+        className={cx('inline-block h-4 w-4 rounded-full bg-white shadow transition-transform', checked ? 'translate-x-[18px]' : 'translate-x-0.5')}
       />
     </button>
+    <div className="min-w-0">
+      <span id={`${id}-label`} className={cx('text-sm', ui.text)}>
+        {label}
+      </span>
+      {locked && (
+        <div className="mt-0.5">
+          <LockNote>{lockText}</LockNote>
+        </div>
+      )}
+    </div>
   </div>
 );
 
@@ -109,10 +100,10 @@ export const ToggleChip = ({ label, title, checked, disabled, locked, onChange, 
     disabled={disabled}
     onClick={() => onChange(!checked)}
     className={cx(
-      'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50 disabled:cursor-not-allowed disabled:opacity-60',
+      'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ws-primary/50 disabled:cursor-not-allowed disabled:opacity-60',
       checked
-        ? 'border-blue-600 bg-blue-600 text-white hover:bg-blue-700'
-        : 'border-dashed border-slate-400 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-500 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700',
+        ? 'border-ws-primary bg-ws-primary text-ws-on-primary hover:bg-ws-primary-hover'
+        : 'border-dashed border-ws-control bg-ws-surface text-ws-muted hover:bg-ws-subtle',
       hidden && 'hidden'
     )}
   >

@@ -95,9 +95,17 @@ export async function launchDesktopApp(o = {}) {
   app.process().stderr?.on('data', (d) => log.write(d));
   await waitFor(async () => !(await portFree(APP_PORT)), { timeout: 60000, label: 'server desktop :6789' });
   const page = await app.firstWindow();
+  // Cửa sổ hiện màn khởi động (data:) trước rồi mới chuyển sang app – chờ tới app thật (Figma M17)
+  await page.waitForURL(/^http:\/\/localhost:6789\//, { timeout: 30000 }).catch(() => {});
   await page.waitForLoadState('domcontentloaded');
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  // Chẩn đoán "Target page closed": ghi lại renderer sập / cửa sổ đóng / tiến trình thoát vào app.log
+  const stamp = (m) => log.write(`\n[e2e ${new Date().toISOString()}] ${m}\n`);
+  page.on('crash', () => stamp('RENDERER CRASH (page crash)'));
+  page.on('close', () => stamp('MAIN WINDOW CLOSED'));
+  app.on('window', (w) => stamp(`WINDOW OPENED ${w.url()}`));
+  app.process().on('exit', (code, sig) => stamp(`ELECTRON EXIT code=${code} signal=${sig}`));
   return {
     app, page, dataDir, deviceUuid, errors, logFile,
     dbPath: path.join(dataDir, 'database.sqlite'),

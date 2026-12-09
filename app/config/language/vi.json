@@ -3070,6 +3070,8 @@
       "revert": "Huỷ thay đổi"
     },
     "connect": {
+      "unregistered": "Chưa đăng ký",
+      "dis_missing": "Không xác định được thiết bị. Bấm Làm mới rồi thử lại.",
       "activate_room": "Kích hoạt phòng",
       "admin_code": "Mã máy quản trị",
       "admin_code_hint": "Định danh duy nhất cho máy điều khiển",

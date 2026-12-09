@@ -3085,6 +3085,8 @@
       "unsaved": "{{count}} unsaved change(s)"
     },
     "connect": {
+      "unregistered": "Not registered",
+      "dis_missing": "Could not identify the device. Click Refresh and try again.",
       "activate_room": "Activate room",
       "admin_code": "Admin machine code",
       "admin_code_hint": "Unique identifier of the control machine",

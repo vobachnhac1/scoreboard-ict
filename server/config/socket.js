@@ -105,6 +105,10 @@ InitSocket = async (io) => {
     let MapConn ={};
     let MapConnAll = {}
     let connAdmin = {}
+    // Ghế của giám định vừa rớt mạng, theo device_id: nối lại trong SEAT_RESTORE_MS thì tự trả ghế + quyền chấm.
+    // Bị thư ký chủ động Ngắt thì không lưu (token đã bị xoá trước khi socket đóng).
+    let LostSeats = {}
+    const SEAT_RESTORE_MS = 10 * 60 * 1000;
     // Chuyển trận giữa các máy (N6/N9): gửi MATCH_MOVED cho điện thoại trong phòng hiện tại (app giám định 8B)
     require('../services/court').init({
         notify: (event, data) => {
@@ -249,6 +253,9 @@ InitSocket = async (io) => {
                 device_id: device_id,
                 device_name: device_name
             }
+
+            // Điện thoại vừa rớt mạng nối lại → tự trả ghế cũ nếu còn hạn, cùng phòng và ghế chưa có máy khác
+            if (restoreLostSeat(socket, device_id)) return;
 
             // gửi thông tin thiết bị về cho admin
             io.to(client?.room_id).emit('RES_ROOM_ADMIN', {
@@ -471,7 +478,11 @@ InitSocket = async (io) => {
         socket.on(CONSTANT.DISCONNECT_CLIENT, safeSocketHandler('DISCONNECT_CLIENT', (input) => {
             if (!requireAdmin(CONSTANT.DISCONNECT_CLIENT)) return;
             console.log('|------ INPUT DISCONNECT_CLIENT: ', input);
+            // Điện thoại chưa đăng ký chưa có room_id → dùng phòng của bảng điểm để báo lại danh sách
+            input = { ...input, room_id: input?.room_id || connAdmin?.room_id || null };
             const client = MapConn[`${input.socket_id}`];
+            // Thư ký chủ động gỡ → không tự trả ghế khi máy này nối lại
+            if (client?.device_id) delete LostSeats[client.device_id];
             if(!client){
                 io.to(input?.room_id).emit('RES_ROOM_ADMIN', {
                     status: 400,
@@ -522,6 +533,69 @@ InitSocket = async (io) => {
                 data: upt_client
             });
         }));
+
+        // Trả ghế cho điện thoại nối lại sau khi rớt mạng (không cần app gửi gì thêm – chạy cả với app bản cũ)
+        function restoreLostSeat(sock, deviceId) {
+            if (!deviceId) return false;
+            let lost = LostSeats[deviceId];
+            // Máy chủ chưa kịp nhận ra kết nối cũ đã chết (ping timeout 20–45 giây) mà điện thoại đã nối lại:
+            // phiên cũ cùng device_id vẫn giữ ghế → coi như vừa rớt, gỡ phiên cũ để chuyển ghế sang phiên mới
+            const stale = Object.values(MapConn).find((c) => c && c.socket_id !== sock.id && c.device_id === deviceId &&
+                c.token && Number(c.referrer) > 0 && c.register_status_code === STATE_REG_CONN.CONNECTED.CODE);
+            if (stale) {
+                lost = { referrer: stale.referrer, room_id: stale.room_id, at: Date.now() };
+                delete MapConn[`${stale.socket_id}`];
+                disconnectBySocketId(stale.socket_id);
+            }
+            if (!lost) return false;
+            delete LostSeats[deviceId];
+            const referrer = Number(lost.referrer);
+            const roomId = connAdmin?.room_id;
+            const fresh = Date.now() - lost.at <= SEAT_RESTORE_MS;
+            const sameRoom = !!roomId && lost.room_id === roomId;
+            const taken = Object.values(MapConn).some((c) => c && c.socket_id !== sock.id && c.device_id !== deviceId &&
+                c.register_status_code === STATE_REG_CONN.CONNECTED.CODE && Number(c.referrer) === referrer);
+            if (!fresh || !sameRoom || taken || !(referrer > 0)) {
+                console.log(`[restore] Không trả ghế GĐ${referrer} cho ${deviceId}: fresh=${fresh} sameRoom=${sameRoom} taken=${taken}`);
+                return false;
+            }
+            sock.join(roomId);
+            MapConn[`${sock.id}`] = {
+                ...MapConn[`${sock.id}`],
+                room_id: roomId,
+                referrer: lost.referrer,
+                permission: 1,
+                connect_status_code: getConnectStatusCode('active'),
+                connect_status_name: getConnectStatusName('active'),
+                register_status_code: getRegisterStatusCode('approved'),
+                register_status_name: getRegisterStatusName('approved'),
+                token: crypto.randomBytes(32).toString('hex'),
+            };
+            const upd = MapConn[`${sock.id}`];
+            console.log(`[restore] Trả lại ghế GĐ${referrer} cho ${deviceId} (${sock.id})`);
+            sock.emit('RES_MSG', {
+                status: 200,
+                message: 'Đã kết nối lại vị trí giám định',
+                type: RES_TYPE.APPROVE_CONNECT,
+                data: upd,
+            });
+            sock.emit(CONSTANT.INFO_REF, {
+                type: CONSTANT.INFO_REF,
+                status: 200,
+                message: 'Thực hiện thành công',
+                data: { referrer: upd.referrer },
+            });
+            io.to(ADMIN_ROOM).emit('RES_ROOM_ADMIN', {
+                status: 200,
+                message: `Giám định ${referrer} đã kết nối lại`,
+                path: CONSTANT.ADMIN_FETCH_CONN,
+                data: {
+                    ls_conn: publicConn(),
+                    restored: { socket_id: sock.id, device_id: deviceId, referrer: upd.referrer },
+                },
+            });
+            return true;
+        }
 
         // 5b. Admin "Kết nối lại" 1 giám định (F1 trên bảng điểm Quyền/Võ nhạc):
         //     làm mới phiên của điện thoại – gửi lại trạng thái (đã duyệt: APPROVE_CONNECT; chờ duyệt: REGISTER)
@@ -1466,9 +1540,15 @@ InitSocket = async (io) => {
                 console.log('Chủ host ngắt kết nối: ', socket.id);
                 disconnectRoom(client.room_id);
                 MapConn = {}
+                LostSeats = {}
             }else{
                 disconnectBySocketId(socket.id)
                 console.log('Mobile ngắt kết nối: ', socket.id);
+                // Đang giữ ghế và được duyệt mà rớt (không phải bị Ngắt) → nhớ ghế để trả lại khi nối lại
+                if (client.device_id && client.token && Number(client.referrer) > 0 &&
+                    client.register_status_code === STATE_REG_CONN.CONNECTED.CODE) {
+                    LostSeats[client.device_id] = { referrer: client.referrer, room_id: client.room_id, at: Date.now() };
+                }
                 delete  MapConn[`${socket.id}`];
                 // Báo ngay cho bảng điểm/màn Kết nối: giám định này đã mất kết nối
                 // (trước đây bảng điểm chỉ biết khi tự làm mới danh sách)

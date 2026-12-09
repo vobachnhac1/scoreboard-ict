@@ -78,6 +78,8 @@ const RES_TYPE = {
     REGISTER: 'REGISTER',
     APPROVE_CONNECT: 'APPROVE_CONNECT',
     REJECT_CONNECT: 'REJECT_CONNECT',
+    // Bảng điểm gỡ điện thoại khỏi phòng – app giám định dừng tự kết nối lại
+    DISCONNECT_CLIENT: 'DISCONNECT_CLIENT',
 }
 
 

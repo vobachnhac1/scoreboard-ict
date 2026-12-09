@@ -204,6 +204,9 @@ export default function ManagementConnectionSocket() {
           : conn.register_status_code === "ADMIN"
             ? "admin"
             : "rejected",
+    // Mới kết nối, chưa vào phòng: chỉ đổi nhãn hiển thị ("Chưa đăng ký" thay cho "Từ chối"),
+    // giữ nguyên accepted để các thao tác Đổi vị trí / Duyệt lại không đổi hành vi
+    unregistered: conn.register_status_code === "DISCONNECT" && !conn.room_id,
     // Lưu thêm thông tin gốc để sử dụng cho các action
     socket_id: conn.socket_id,
     room_id: conn.room_id,
@@ -252,6 +255,16 @@ export default function ManagementConnectionSocket() {
           }));
         }
       }
+    }
+
+    // Máy chủ tự trả ghế cho giám định vừa nối lại sau khi rớt mạng → bỏ cảnh báo mất kết nối của ghế đó
+    const restored = response.data?.restored;
+    if (restored && Number(restored.referrer) > 0) {
+      setLostSeats((m) => {
+        const n = { ...m };
+        delete n[Number(restored.referrer)];
+        return n;
+      });
     }
 
     if (response.status === 200 && response.data?.ls_conn) {
@@ -555,10 +568,11 @@ export default function ManagementConnectionSocket() {
       setLoading(true);
       // Ngắt kết nối từng thiết bị
       clientDevices.forEach((device) => {
-        if (device.socket_id && device.room_id) {
+        // Máy chưa đăng ký chưa có room_id – vẫn ngắt được (máy chủ tự lấy phòng của bảng điểm)
+        if (device.socket_id) {
           emitSocketEvent("DISCONNECT_CLIENT", {
             socket_id: device.socket_id,
-            room_id: device.room_id,
+            room_id: device.room_id ?? null,
           });
         }
       });
@@ -1074,7 +1088,7 @@ export default function ManagementConnectionSocket() {
                           <ConnectionPill status={row.status} />
                         </td>
                         <td className={ui.td}>
-                          <ApprovalPill accepted={row.accepted} />
+                          <ApprovalPill accepted={row.unregistered ? "unregistered" : row.accepted} />
                         </td>
                         {/* Cột thao tác ghim bên phải – không bị đẩy khuất khi bảng cuộn ngang */}
                         <td className={cx(ui.td, "sticky right-0 bg-ws-surface text-right shadow-[-1px_0_0_var(--ws-line)]")}>

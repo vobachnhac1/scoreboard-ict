@@ -1,20 +1,18 @@
 {
   "desktop": {
-    "version": "2.0.2",
+    "version": "2.0.3",
     "notes": {
       "vi": [
-        "Kết nối giám định ổn định hơn: điện thoại tự trở lại ghế khi rớt mạng",
-        "Điện thoại giám định mất Wi-Fi rồi kết nối lại trong vòng 10 phút sẽ tự về đúng ghế cũ và chấm tiếp, thư ký không cần xếp lại",
-        "Nút \"Ngắt\" hoạt động với cả điện thoại vừa quét mã, chưa được xếp ghế",
-        "Điện thoại chưa xếp ghế hiện nhãn \"Chưa đăng ký\" thay cho \"Từ chối\"",
-        "Nên cập nhật app Chấm Điểm 1.0.1 (12): khi bị ngắt, điện thoại báo rõ và không tự kết nối lại"
+        "Ghi chú phát hành hiện theo ngôn ngữ giao diện (Tiếng Việt hoặc English)",
+        "Đổi ngôn ngữ ở thanh trên cùng thì ghi chú ở màn Cập nhật phần mềm đổi theo ngay",
+        "Máy chấm gửi kèm ghi chú bản mới của app Chấm Điểm cho điện thoại qua mạng nội bộ, sân không cần internet",
+        "Gồm đầy đủ cải tiến kết nối giám định của bản 2.0.2: tự trở lại ghế khi rớt mạng, nút Ngắt hoạt động với mọi thiết bị"
       ],
       "en": [
-        "More reliable judge connections: phones return to their seat after a dropout",
-        "A judge's phone that loses Wi-Fi and reconnects within 10 minutes goes back to the same seat and keeps scoring, with no need to reassign it",
-        "\"Disconnect\" now also works for phones that scanned the code but have no seat yet",
-        "Phones without a seat are now labeled \"Not registered\" instead of \"Rejected\"",
-        "Update the Judge app to 1.0.1 (12): when disconnected, the phone shows a clear message and stops reconnecting"
+        "Release notes now follow the interface language (Vietnamese or English)",
+        "Switching the language in the top bar updates the notes on the Software update screen right away",
+        "The scoring computer passes the Judge app release notes to phones over the local network, no internet needed at the venue",
+        "Includes all judge connection improvements from 2.0.2: phones return to their seat after a dropout, Disconnect works for every device"
       ]
     }
   },

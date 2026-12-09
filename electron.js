@@ -87,6 +87,7 @@ if (!gotTheLock) {
     releaseDate: null,
     size: null,
     releaseNotes: null,
+    notes: null, // { vi: [...], en: [...] } – ghi chú theo ngôn ngữ (docs/release-notes.md)
     percent: 0,
     transferred: 0,
     total: 0,
@@ -423,6 +424,7 @@ if (!gotTheLock) {
         version: info.version,
         releaseDate: info.releaseDate || null,
         releaseNotes: info.releaseNotes || null,
+        notes: info.notes && typeof info.notes === 'object' ? info.notes : null,
         size,
         checkedAt: new Date().toISOString(),
         error: null,
@@ -433,6 +435,7 @@ if (!gotTheLock) {
           version: info.version,
           releaseDate: info.releaseDate,
           releaseNotes: info.releaseNotes,
+          notes: info.notes || null,
           files: (info.files || []).map((f) => ({ url: f.url, size: (f.size / 1024 / 1024).toFixed(2) + ' MB' })),
         });
       }

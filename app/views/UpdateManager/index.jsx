@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Btn, Card, InfoList, Kbd, PageHeader, ProgressBar, StatusChip, WsDialog, cx, ui } from "../../components/ui";
+import { useSelector } from "react-redux";
 import { updateApi, useUpdateState } from "../../common/updateStore";
+import { pickReleaseNotes } from "../../common/releaseNotes";
 
 const MB = 1024 * 1024;
 const fmtMB = (b) => (b ? `${Math.round(b / MB)} MB` : "");
@@ -24,24 +26,10 @@ const fmtDay = (iso) => {
 };
 const isToday = (iso) => iso && new Date(iso).toDateString() === new Date().toDateString();
 
-/** Ghi chú phát hành (chuỗi HTML/markdown hoặc mảng {version, note}) → danh sách dòng */
-const notesToLines = (notes) => {
-  if (!notes) return [];
-  if (Array.isArray(notes)) return notes.map((n) => (typeof n === "string" ? n : n?.note || "")).filter(Boolean);
-  return String(notes)
-    .replace(/<\/(li|p|h\d)>/gi, "\n")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .split("\n")
-    .map((l) => l.replace(/^[\s*\-•·]+/, "").trim())
-    .filter(Boolean);
-};
-
-const isNetworkError = (err) => /net::|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ERR_NETWORK|INTERNET|socket hang up/i.test(`${err?.code || ""} ${err?.message || ""}`);
-
 export default function UpdateManager() {
   const { t } = useTranslation();
   const upd = useUpdateState();
+  const language = useSelector((s) => s.language?.language);
   const [currentVersion, setCurrentVersion] = useState(upd.currentVersion || "—");
   const [installAsk, setInstallAsk] = useState(null); // Figma S4c: { title, desc, phones }
   const [asking, setAsking] = useState(false);
@@ -187,7 +175,8 @@ export default function UpdateManager() {
     );
   }
 
-  const notes = notesToLines(upd.releaseNotes);
+  // Ghi chú theo ngôn ngữ giao diện (VI/EN), thiếu thì lùi về tiếng Việt
+  const notes = pickReleaseNotes(upd, language);
   const showNotes = v && ["available", "downloading", "downloaded"].includes(s);
 
   return (

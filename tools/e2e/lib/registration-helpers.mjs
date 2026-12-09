@@ -11,7 +11,7 @@ import { be, activateDevice, createKey } from './be.mjs';
 const require = createRequire(import.meta.url);
 
 /** Khách hàng có tài khoản cổng (USER) + 1 máy desktop đã kích hoạt. Trả { pt, dev, deviceId, licenseKey, email } */
-export async function setupCustomer(adminToken, tag, { org = `CLB ${tag}` } = {}) {
+export async function setupCustomer(adminToken, tag, { org = `CLB BTA ${tag}` } = {}) {
   const email = `reg-${tag}@test.local`;
   const key = await createKey(adminToken, { maxComputers: 3, maxPhones: 3, durationDays: 60, userFullName: `Chủ ${tag}`, userOrganization: org, userEmail: email });
   const deviceId = `PC-REG-${tag}`;

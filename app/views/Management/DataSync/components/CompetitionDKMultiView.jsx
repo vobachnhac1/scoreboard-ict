@@ -1,7 +1,7 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDownIcon, XMarkIcon, ArrowsRightLeftIcon } from "@heroicons/react/24/outline";
-import { Btn, IconBtn, Pill, Card, cx, ui } from "../../../../components/ui";
+import { Btn, Pill, Card, cx, ui } from "../../../../components/ui";
 
 const CompetitionDKMultiView = ({
   tableRecords,
@@ -136,13 +136,10 @@ const CompetitionDKMultiView = ({
                         >
                           {selectedRows.length === rows.length && rows.length > 0 ? t("data_sync.deselect_all") : t("data_sync.select_all")}
                         </Btn>
-                        <IconBtn
-                          size="sm"
-                          variant="ghost"
-                          icon={XMarkIcon}
-                          label={t("data_sync.hide_this_record")}
-                          onClick={(e) => { e.stopPropagation(); toggleCompDKRecord(recordId); }}
-                        />
+                        {/* Chuẩn ERP: nút có nhãn chữ + icon */}
+                        <Btn size="sm" variant="ghost" icon={XMarkIcon} onClick={(e) => { e.stopPropagation(); toggleCompDKRecord(recordId); }}>
+                          {t("data_sync.hide_this_record")}
+                        </Btn>
                       </div>
                     </div>
 

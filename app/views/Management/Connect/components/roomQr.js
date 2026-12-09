@@ -13,6 +13,22 @@ export const fetchRoomQr = async (roomId) => {
   return null;
 };
 
+/**
+ * QR kèm mã phòng 6 số và số cuối IP máy chủ – giám định nhập tay khi không quét được (Figma app giám định 2B)
+ * Trả { qr, code, octet } hoặc null.
+ */
+export const fetchRoomInvite = async (roomId) => {
+  const response = await axios.request({
+    method: "get",
+    maxBodyLength: Infinity,
+    baseURL: "http://localhost:6789/api/config/get-qr-active",
+    params: { room_id: roomId },
+  });
+  const d = response.status == 200 ? response.data?.data : null;
+  if (!d?.base64QR) return null;
+  return { qr: d.base64QR, code: d.room_code || null, octet: d.server_octet || null };
+};
+
 /** Tải ảnh QR về máy */
 export const downloadRoomQr = (roomId, qrCodeUrl) => {
   if (!qrCodeUrl) return;

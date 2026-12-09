@@ -1,10 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useSelector } from "react-redux";
 import { useTranslation } from "react-i18next";
-import { CheckIcon, ClipboardDocumentIcon, EnvelopeIcon, GlobeAltIcon, PhoneIcon } from "@heroicons/react/24/outline";
-import { Btn, Card, Pill, SectionTitle, cx, ui } from "../../components/ui";
-import logoLight from "../../assets/logo_nhacvb_light.png";
-import logoDark from "../../assets/logo_nhacvb_dark.png";
+import { Btn, Card, InfoList, PageHeader, StatusChip, cx, ui } from "../../components/ui";
+import { BrandMark, BrandWordmark } from "../../components/Layout/Sidebar";
 import qrZalo from "../../assets/zalo.png";
 import qrAndroidApp from "../../assets/android_app.png";
 import qrWebsite from "../../assets/trangchu.png";
@@ -20,16 +18,19 @@ import {
 } from "../../common/contact";
 import { maskKey } from "../LicenseActivation/licenseUtils";
 
-const linkCls = "font-semibold text-blue-600 hover:underline dark:text-blue-400";
+const linkCls = "font-medium text-ws-primary hover:underline";
 
+/** Figma M12: mã QR nhỏ bên trái, tiêu đề · mô tả · liên kết bên phải */
 const QrCard = ({ img, alt, title, desc, children }) => (
-  <Card padded={false} className="flex flex-col items-center gap-2 p-5 text-center">
-    <div className="rounded-lg border border-slate-200 bg-white p-2 dark:border-slate-600">
-      <img src={img} alt={alt} className="h-36 w-36 object-contain" />
+  <Card className="flex items-center gap-3 !p-5">
+    <div className="shrink-0 rounded-lg border border-ws-line bg-white p-1.5">
+      <img src={img} alt={alt} className="h-[68px] w-[68px] object-contain" />
     </div>
-    <b className={cx("mt-1 text-[15px]", ui.text)}>{title}</b>
-    <span className={cx("text-sm", ui.muted)}>{desc}</span>
-    <div className="mt-auto pt-1 text-sm">{children}</div>
+    <div className="min-w-0 flex-1">
+      <div className={cx("text-sm font-medium", ui.text)}>{title}</div>
+      <div className={cx("mt-0.5 text-sm", ui.muted)}>{desc}</div>
+      <div className="mt-1 text-sm">{children}</div>
+    </div>
   </Card>
 );
 
@@ -102,20 +103,23 @@ export default function AboutUs() {
   };
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-4">
+    <div className="flex flex-col gap-4">
+      <PageHeader className="!mb-0" eyebrow={t("ui.nav.group_system", "Hệ thống")} title={t("ui.about.page_title", "Giới thiệu & liên hệ")} />
+
       {/* Sản phẩm */}
-      <Card padded={false} className="flex flex-wrap items-center gap-4 p-5" aria-label={t("ui.about.product", "Sản phẩm")}>
-        <img src={logoLight} alt="" className="h-12 w-auto dark:hidden" />
-        <img src={logoDark} alt="" className="hidden h-12 w-auto dark:block" />
-        <div className="min-w-[240px] flex-1">
-          <h2 className={cx("text-lg font-bold", ui.text)}>DigiSports</h2>
-          <p className={cx("mt-0.5 text-sm", ui.muted)}>{t("about_us.about_description")}</p>
+      <Card className="!px-7 !py-6" aria-label={t("ui.about.product", "Sản phẩm")}>
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="flex items-center gap-2">
+            <BrandMark className="h-9 w-9" />
+            <BrandWordmark className="h-[25px] w-[122px]" />
+          </span>
+          {version && <StatusChip tone="neutral">{t("ui.about.version", "Phiên bản {{version}}", { version })}</StatusChip>}
         </div>
-        {version && <Pill tone="blue">{t("ui.about.version", "Phiên bản {{version}}", { version })}</Pill>}
+        <p className={cx("mt-3 text-base", ui.text)}>{t("about_us.about_description")}</p>
       </Card>
 
       {/* Mã QR */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <QrCard img={qrWebsite} alt={t("ui.about.qr_website_alt", "Mã QR website DigiSports")} title={t("dashboard.features.contact_app.product_homepage")} desc={t("dashboard.features.contact_app.homepage_desc")}>
           <a href={WEBSITE_URL} target="_blank" rel="noopener noreferrer" className={linkCls}>
             {WEBSITE_LABEL}
@@ -137,60 +141,40 @@ export default function AboutUs() {
         </QrCard>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
         {/* Liên hệ */}
-        <Card padded={false} className="p-5" aria-labelledby="about-contact">
-          <SectionTitle title={<span id="about-contact">{t("ui.about.contact_title", "Liên hệ hỗ trợ")}</span>} className="mb-3" />
-          <dl className="flex flex-col gap-3 text-sm">
-            <div className="flex items-center gap-3">
-              <PhoneIcon className="h-5 w-5 shrink-0 text-slate-400" aria-hidden="true" />
-              <dt className={cx("w-28 shrink-0", ui.muted)}>{t("about_us.phone_contact")}</dt>
-              <dd>
-                <a href={SUPPORT_PHONE_TEL} className={linkCls}>
-                  {SUPPORT_PHONE}
-                </a>
-              </dd>
-            </div>
-            <div className="flex items-center gap-3">
-              <EnvelopeIcon className="h-5 w-5 shrink-0 text-slate-400" aria-hidden="true" />
-              <dt className={cx("w-28 shrink-0", ui.muted)}>{t("about_us.email_contact")}</dt>
-              <dd className="min-w-0 break-all">
-                <a href={`mailto:${SUPPORT_EMAIL}`} className={linkCls}>
-                  {SUPPORT_EMAIL}
-                </a>
-              </dd>
-            </div>
-            <div className="flex items-center gap-3">
-              <GlobeAltIcon className="h-5 w-5 shrink-0 text-slate-400" aria-hidden="true" />
-              <dt className={cx("w-28 shrink-0", ui.muted)}>{t("about_us.website")}</dt>
-              <dd>
-                <a href={WEBSITE_URL} target="_blank" rel="noopener noreferrer" className={linkCls}>
-                  {WEBSITE_LABEL}
-                </a>
-              </dd>
-            </div>
-          </dl>
+        <Card className="!px-5 !pb-3 !pt-5" aria-labelledby="about-contact">
+          <h2 id="about-contact" className={cx("mb-2 text-base font-semibold", ui.text)}>
+            {t("ui.about.contact_title", "Liên hệ hỗ trợ")}
+          </h2>
+          <InfoList
+            rows={[
+              { key: "ph", label: t("about_us.phone_contact"), value: <a href={SUPPORT_PHONE_TEL} className="hover:underline">{SUPPORT_PHONE}</a> },
+              { key: "em", label: t("about_us.email_contact"), value: <a href={`mailto:${SUPPORT_EMAIL}`} className="break-all hover:underline">{SUPPORT_EMAIL}</a> },
+              {
+                key: "web",
+                label: t("about_us.website"),
+                value: (
+                  <a href={WEBSITE_URL} target="_blank" rel="noopener noreferrer" className="hover:underline">
+                    {WEBSITE_LABEL}
+                  </a>
+                ),
+              },
+            ]}
+          />
         </Card>
 
         {/* Thông tin gửi kèm khi cần hỗ trợ */}
-        <Card padded={false} className="p-5" aria-labelledby="about-sys">
-          <SectionTitle
-            title={<span id="about-sys">{t("ui.about.support_info_title", "Thông tin gửi kèm khi cần hỗ trợ")}</span>}
-            actions={
-              <Btn size="sm" icon={copied ? CheckIcon : ClipboardDocumentIcon} onClick={handleCopy}>
-                {copied ? t("ui.about.copied", "Đã sao chép") : t("ui.about.copy", "Sao chép")}
-              </Btn>
-            }
-            className="mb-3"
-          />
-          <dl className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-1.5 text-sm">
-            {supportInfo.map((r) => (
-              <React.Fragment key={r.label}>
-                <dt className={ui.muted}>{r.label}</dt>
-                <dd className={cx("font-medium", ui.text)}>{r.value}</dd>
-              </React.Fragment>
-            ))}
-          </dl>
+        <Card className="!px-5 !pb-3 !pt-5" aria-labelledby="about-sys">
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <h2 id="about-sys" className={cx("text-base font-semibold", ui.text)}>
+              {t("ui.about.support_info_title", "Thông tin gửi kèm khi cần hỗ trợ")}
+            </h2>
+            <Btn size="sm" onClick={handleCopy}>
+              {copied ? t("ui.about.copied", "Đã sao chép") : t("ui.about.copy", "Sao chép")}
+            </Btn>
+          </div>
+          <InfoList rows={supportInfo.map((r, i) => ({ key: String(i), label: r.label, value: r.value, mono: i === 0 }))} />
           <span className="sr-only" aria-live="polite">
             {copied ? t("ui.about.copied", "Đã sao chép") : ""}
           </span>

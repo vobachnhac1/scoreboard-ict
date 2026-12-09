@@ -264,6 +264,10 @@ class OnlineEventService {
         if (Number(link.package_version) === version) {
             return { ...base, mode: 'same_version', ex, changes: [] };
         }
+        // Nội dung đã chốt kết quả (R4): không nạp đè – mở khoá ở Kết quả & In rồi nạp lại
+        if (require('../results').lockedContents(link.competition_dk_id).length) {
+            return { ...base, mode: 'locked', ex, changes: [] };
+        }
         if (ex.other.length > 0) {
             // Loại nội dung đổi giữa Đối kháng ↔ Quyền: chỉ thay được khi chưa thi
             if (ex.played) return { ...base, mode: 'conflict', ex, changes: [] };
@@ -336,6 +340,7 @@ class OnlineEventService {
             totals,
             skipped,
             conflicts: divisions.filter((d) => d.mode === 'conflict').map((d) => ({ divisionId: d.id, divisionName: d.name })),
+            locked: divisions.filter((d) => d.mode === 'locked').map((d) => ({ divisionId: d.id, divisionName: d.name })),
             ...extra,
         };
     }

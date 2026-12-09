@@ -8,8 +8,29 @@ module.exports = {
         sans: ['"Be Vietnam Pro"', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
         // Font số lớn trên bảng điểm (điểm, đồng hồ)
         score: ['"Barlow Condensed"', '"Be Vietnam Pro"', 'sans-serif'],
+        // Phím tắt, số thứ tự, giờ (Figma: JetBrains Mono)
+        mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
       },
       colors: {
+        // Workspace (Figma): đổi theo sáng/tối qua biến CSS trong app/index.css
+        ws: {
+          bg: 'var(--ws-bg)',
+          surface: 'var(--ws-surface)',
+          subtle: 'var(--ws-subtle)',
+          line: 'var(--ws-line)',
+          control: 'var(--ws-control-border)',
+          text: 'var(--ws-text)',
+          muted: 'var(--ws-text-muted)',
+          primary: 'var(--ws-primary)',
+          'primary-hover': 'var(--ws-primary-hover)',
+          'on-primary': 'var(--ws-on-primary)',
+        },
+        status: {
+          success: 'var(--status-success)',
+          warning: 'var(--status-warning)',
+          info: 'var(--status-info)',
+          danger: 'var(--status-danger)',
+        },
         primary: '#2563eb', // Blue-600 – hành động chính
         secondary: '#64748b', // Slate-500
         danger: '#dc2626', //Red

@@ -93,8 +93,8 @@ export default defineSuite({ id: 'deploy-rehearsal', area: '95-deploy', title: '
   if (!why) {
     S.A = await createAdminWithPool(`dep${S.tag}`, { computers: 10, phones: 20 });
     // Khách hàng (USER, có mật khẩu) + giải đang mở + đơn vị đã kích hoạt mã mời → dữ liệu thật cho backend production trên DB sao
-    S.C = await setupCustomer(S.A.admin, `dep${S.tag}`, { org: `CLB Triển Khai ${S.tag}` });
-    S.C.org = `CLB Triển Khai ${S.tag}`;
+    S.C = await setupCustomer(S.A.admin, `dep${S.tag}`, { org: `CLB BTA Triển Khai ${S.tag}` });
+    S.C.org = `CLB BTA Triển Khai ${S.tag}`;
     const pw = await be.post('/portal/account/password', { newPassword: CUSTOMER_PASS }, { token: S.C.pt });
     if (pw.status >= 300) throw new Error('Đặt mật khẩu khách lỗi: ' + JSON.stringify(pw.body).slice(0, 150));
     S.C.username = (await be.get('/portal/overview', { token: S.C.pt })).body?.account?.username;
@@ -103,7 +103,7 @@ export default defineSuite({ id: 'deploy-rehearsal', area: '95-deploy', title: '
     await be.post(`/portal/events/${ev.body.id}/divisions`, { kind: 'DK', name: 'Nam 45kg', gender: 'M', weightFrom: 40, weightTo: 45 }, { token: S.C.pt });
     const op = await be.post(`/portal/events/${ev.body.id}/open`, undefined, { token: S.C.pt });
     if (op.status >= 300) throw new Error('Mở giải lỗi: ' + JSON.stringify(op.body).slice(0, 150));
-    const un = await be.post(`/portal/events/${ev.body.id}/units`, { name: `CLB Đơn Vị TK ${S.tag}` }, { token: S.C.pt });
+    const un = await be.post(`/portal/events/${ev.body.id}/units`, { name: `CLB BTA Đơn Vị TK ${S.tag}` }, { token: S.C.pt });
     if (!un.body?.account?.inviteCode) throw new Error('Mời đơn vị lỗi: ' + JSON.stringify(un.body).slice(0, 150));
     const rd = await be.post('/auth/unit/redeem', { code: un.body.account.inviteCode, username: `dvtk-${S.tag}`.slice(0, 40), password: UNIT_PASS });
     if (!rd.body?.access_token) throw new Error('Kích hoạt mã mời lỗi: ' + JSON.stringify(rd.body).slice(0, 150));
@@ -396,7 +396,7 @@ export default defineSuite({ id: 'deploy-rehearsal', area: '95-deploy', title: '
   });
 
   T({ id: 'DEP-04-A', title: 'Diễn tập: build trang quản trị (/admin/) + web khách hàng, chạy sau nginx theo deploy/nginx.conf.example', priority: 'P0',
-    steps: ['vite build trang quản trị (base /admin/) và web khách hàng (API /api/v1 cùng tên miền)', 'Mỗi bản build phục vụ như `serve -s dist`; nginx (docker, cổng riêng) dùng nguyên nginx.conf.example, chỉ đổi cổng upstream',
+    steps: ['vite build trang quản trị (VITE_BASE_PATH=/admin/ – chung tên miền; mặc định build cho tên miền riêng là /) và web khách hàng (API /api/v1 cùng tên miền)', 'Mỗi bản build phục vụ như `serve -s dist`; nginx (docker, cổng riêng) dùng nguyên nginx.conf.example, chỉ đổi cổng upstream',
       'Gọi /, /admin, /admin/dashboard, /khach-hang/dang-nhap, /auto-login?token=x, /portal, /api/v1/public/events, assets', 'Trình duyệt: đăng nhập trang quản trị + cổng khách hàng cùng tên miền, F5 ở trang con'],
     expected: 'Route SPA đều trả index.html đúng ứng dụng (không 404); /admin → 301 /admin/; /api qua backend; assets quản trị nằm ở /admin/assets, web ở /assets, đúng nội dung, không đè nhau; đăng nhập + F5 chạy, hai phiên cùng tồn tại, không lỗi JS. Phần còn làm tay: HTTPS + tên miền thật (DEP-04)' }, async (c) => {
     c.check(WEB_REPO && fs.existsSync(NGINX_EXAMPLE), 'không thấy deploy/nginx.conf.example của web khách hàng');
@@ -409,7 +409,7 @@ export default defineSuite({ id: 'deploy-rehearsal', area: '95-deploy', title: '
     const viteBin = (repo) => path.join(repo, 'node_modules/.bin/vite');
     const [ba, bw] = await Promise.all([
       runAsync(viteBin(env.ADMIN_REPO), ['build', '--outDir', adminOut, '--emptyOutDir', '--logLevel', 'warn'],
-        { cwd: env.ADMIN_REPO, env: childEnv({ VITE_API_URL: '/api/v1', VITE_SOCKET_URL: origin, VITE_BASE_PATH: null }) }),
+        { cwd: env.ADMIN_REPO, env: childEnv({ VITE_API_URL: '/api/v1', VITE_SOCKET_URL: origin, VITE_BASE_PATH: '/admin/' }) }),
       runAsync(viteBin(WEB_REPO), ['build', '--outDir', webOut, '--emptyOutDir', '--logLevel', 'warn'],
         { cwd: WEB_REPO, env: childEnv({ VITE_API_URL: '/api/v1', VITE_ADMIN_URL: '/admin' }) }),
     ]);
@@ -515,7 +515,7 @@ export default defineSuite({ id: 'deploy-rehearsal', area: '95-deploy', title: '
       await w.waitForSelector('text=/Dung lượng/', { timeout: 15000 });
       // Hai phiên cùng tồn tại (khoá localStorage riêng)
       await p.goto(origin + '/admin/dashboard');
-      await p.waitForSelector('.ant-layout-sider', { timeout: 15000 });
+      await p.waitForSelector('aside.pt-sider, .ant-layout-sider', { timeout: 15000 });
       c.check(new URL(p.url()).pathname === '/admin/dashboard', 'phiên quản trị mất sau khi khách đăng nhập: ' + p.url());
       await w.goto(origin + '/khach-hang');
       await w.waitForSelector(`text=${S.C.org}`, { timeout: 15000 });

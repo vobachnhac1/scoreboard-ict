@@ -149,7 +149,8 @@ export function decodeQrText(text) {
 
 /** Danh sách thiết bị ở màn Kết nối: mở "Tất cả thiết bị" và đọc bảng */
 export async function connectDeviceRows(page) {
-  const toggle = page.getByRole('button', { name: /Tất cả thiết bị/ });
+  // Figma M8: dòng "Tất cả thiết bị (N)" + nút "Mở danh sách / Thu gọn"
+  const toggle = page.locator('button[aria-controls="connect-all-devices"]');
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
   await sleep(200);
   return page.evaluate(() => [...document.querySelectorAll('#connect-all-devices tbody tr')].map((tr) => {

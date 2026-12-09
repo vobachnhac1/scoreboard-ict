@@ -30,6 +30,7 @@ class SyncController {
         this.deleteStagingSession = this.deleteStagingSession.bind(this);
         this.backupDatabase = this.backupDatabase.bind(this);
         this.restoreDatabase = this.restoreDatabase.bind(this);
+        this.inspectRestoreFile = this.inspectRestoreFile.bind(this);
         this.getCloudStatus = this.getCloudStatus.bind(this);
         this.authorizeCloud = this.authorizeCloud.bind(this);
         this.listCloudBackups = this.listCloudBackups.bind(this);
@@ -381,7 +382,14 @@ class SyncController {
      */
     async importToStaging(req, res) {
         try {
-            const { table, data, session_id, source_ip, meta, partial_rows } = req.body;
+            const { table, data, session_id, source_ip, partial_rows, source_name, scope } = req.body;
+            // Figma S1e: tên máy gửi + gửi đầy đủ / một phần đi kèm meta của từng bản ghi
+            let { meta } = req.body;
+            if ((source_name || scope) && (meta == null || (typeof meta === 'object' && !Array.isArray(meta)))) {
+                meta = { ...(meta || {}) };
+                if (source_name) meta.source_name = String(source_name).slice(0, 64);
+                if (scope === 'full' || scope === 'partial') meta.scope = scope;
+            }
 
             if (!table || !data || !session_id) {
                 return res.status(400).json({
@@ -429,7 +437,8 @@ class SyncController {
                         session_id,
                         table,
                         count: result.saved,
-                        source_ip: clientIP
+                        source_ip: clientIP,
+                        source_name: meta?.source_name || null
                     }
                 });
             }
@@ -603,6 +612,31 @@ class SyncController {
             console.error('Error backupDatabase:', error);
             if (!res.headersSent) {
                 res.status(error.status || 500).json({ success: false, message: 'Lỗi sao lưu CSDL', error: error.message });
+            }
+        }
+    }
+
+    /**
+     * POST /api/sync/restore/inspect
+     * Figma S2a: kiểm tra + đọc thông tin tệp sao lưu để hiện trong hộp xác nhận (không ghi gì)
+     */
+    async inspectRestoreFile(req, res) {
+        const uploadedFile = req.file?.path;
+        try {
+            if (!uploadedFile) return res.status(400).json({ success: false, message: 'Không tìm thấy file' });
+            const info = cloudBackup.inspectBackupFile(uploadedFile, req.file.originalname);
+            res.json({ success: true, data: info });
+        } catch (error) {
+            res.status(error.status || 500).json({
+                success: false,
+                message: error.status === 400 ? error.message : 'Không đọc được tệp sao lưu',
+                error: error.message,
+            });
+        } finally {
+            try {
+                if (uploadedFile && fs.existsSync(uploadedFile)) fs.unlinkSync(uploadedFile);
+            } catch (e) {
+                /* bỏ qua */
             }
         }
     }

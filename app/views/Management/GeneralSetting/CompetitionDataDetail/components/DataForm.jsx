@@ -67,7 +67,7 @@ export default function DataForm({
     return (
       <fieldset
         className={cx(
-          "rounded-xl border p-4",
+          "rounded-lg border p-4",
           red
             ? "border-red-200 bg-red-50/60 dark:border-red-900/60 dark:bg-red-950/20"
             : "border-blue-200 bg-blue-50/60 dark:border-blue-900/60 dark:bg-blue-950/20"

@@ -7,6 +7,8 @@
  * Mọi thay đổi ở đây làm đổi kết quả của màn "Tạo sơ đồ tự động" (BracketMergeTab) lẫn gói nạp,
  * và backend sinh sơ đồ "bằng đúng thuật toán desktop" (hợp đồng mục 5) → đổi thì báo backend.
  */
+const { roundName: resultRoundName } = require("./bracket-result");
+
 
 /**
  * Hàm sinh chuỗi hạt giống dựa trên số vị trí trống (slots).
@@ -235,17 +237,13 @@ function generateKnockoutMatches(athletes, byePosition = "bottom") {
         const finalRoundIndex = matches[totalMatches - 1].roundIndex;
         matches.forEach((m) => {
             const distanceFromFinal = finalRoundIndex - m.roundIndex;
+            // Tên vòng thống nhất với sơ đồ nhánh màn Kết quả (bracket-result roundName): Tứ kết, Vòng 1/8… (Figma 11:2)
+            m.roundName = resultRoundName(finalRoundIndex - distanceFromFinal, finalRoundIndex);
             if (distanceFromFinal === 0) {
-                m.roundName = "Chung kết";
                 m.roundType = "CK";
             } else if (distanceFromFinal === 1) {
-                m.roundName = "Bán kết";
                 m.roundType = "BK";
-            } else if (distanceFromFinal === 2) {
-                m.roundName = `Vòng loại ${m.roundIndex}`;
-                m.roundType = `VL${m.roundIndex}`;
             } else {
-                m.roundName = `Vòng loại ${m.roundIndex}`;
                 m.roundType = `VL${m.roundIndex}`;
             }
             // Đảm bảo sắp xếp Vòng loại -> TK -> BK -> CK bất kể số vòng của từng hạng cân khác nhau

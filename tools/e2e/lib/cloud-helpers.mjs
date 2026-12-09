@@ -182,7 +182,7 @@ export const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('h
 /** Dữ liệu giải đấu mẫu (đối kháng – định dạng mảng 2 chiều, hàng đầu là tiêu đề, ô [0][0] = 'DK') */
 export function sampleDK(n = 3, prefix = 'VĐV') {
   const rows = [['DK', 'Hạng cân', 'Loại', 'Tên đỏ', 'Đơn vị đỏ', '', 'Tên xanh', 'Đơn vị xanh']];
-  for (let i = 1; i <= n; i++) rows.push([i, `Nam ${40 + i}kg`, 'Vòng loại', `${prefix} Đỏ ${i}`, `CLB A${i}`, '', `${prefix} Xanh ${i}`, `CLB B${i}`]);
+  for (let i = 1; i <= n; i++) rows.push([i, `Nam ${40 + i}kg`, 'Vòng loại', `${prefix} Đỏ ${i}`, `CLB BTA A${i}`, '', `${prefix} Xanh ${i}`, `CLB BTA B${i}`]);
   return rows;
 }
 

@@ -2,7 +2,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowLeftIcon, PaperAirplaneIcon, XMarkIcon, TableCellsIcon } from "@heroicons/react/24/outline";
 import CompetitionDKMultiView from "./CompetitionDKMultiView";
-import { Btn, IconBtn, Pill, Card, EmptyState, cx, ui } from "../../../../components/ui";
+import { Btn, Pill, Card, EmptyState, cx, ui } from "../../../../components/ui";
 import { cleanObject } from "../utils/dataUtils";
 import { getTableLabel } from "../constants";
 
@@ -256,13 +256,10 @@ const RecordsView = ({
                   )}
                 </Btn>
                 {totalSelectedRows > 0 && (
-                  <IconBtn
-                    size="sm"
-                    variant="ghost"
-                    icon={XMarkIcon}
-                    label={t("data_sync.deselect_all_rows")}
-                    onClick={() => setSelectedDataRows({})}
-                  />
+                  // Chuẩn ERP: nút có nhãn chữ + icon
+                  <Btn size="sm" variant="ghost" icon={XMarkIcon} onClick={() => setSelectedDataRows({})}>
+                    {t("data_sync.deselect_all_rows")}
+                  </Btn>
                 )}
               </div>
             )}

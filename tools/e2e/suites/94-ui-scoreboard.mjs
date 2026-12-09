@@ -87,7 +87,7 @@ export default defineSuite({ id: 'ui-scoreboard', area: '30-connect', title: 'Gi
   const openConnect = async () => {
     if (!page.url().includes('/management/connect')) { await go(page, '#/'); await go(page, '#/management/connect'); }
     await page.getByRole('heading', { name: 'Vị trí giám định' }).waitFor({ timeout: 10000 });
-    await btn(page, 'Làm mới danh sách').click();
+    await page.getByRole('button', { name: 'Làm mới', exact: true }).click();
     await sleep(500);
   };
   /** Duyệt điện thoại đang chờ vào ghế cụ thể (chọn ghế ở hàng chờ duyệt → Duyệt) */
@@ -122,7 +122,8 @@ export default defineSuite({ id: 'ui-scoreboard', area: '30-connect', title: 'Gi
   const leaveBoard = async () => {
     for (let i = 0; i < 3 && /bang-diem/.test(page.url()); i++) {
       await page.keyboard.press('Escape');
-      await dialogClick(page, 'Xác nhận', 2500).catch(() => {});
+      // còn điểm chưa lưu → nút "Bỏ điểm, thoát" (Figma Quyền/Võ nhạc bước 7)
+      await dialogClick(page, /^(Xác nhận|Bỏ điểm, thoát)$/, 2500).catch(() => {});
       await sleep(400);
     }
     await waitFor(() => !/bang-diem/.test(page.url()), { timeout: 5000, label: 'thoát bảng điểm' });
@@ -134,7 +135,8 @@ export default defineSuite({ id: 'ui-scoreboard', area: '30-connect', title: 'Gi
     await go(page, '#/');
     await go(page, kind === 'dk' ? `#/management/competition-data/${dkId}` : `#/management/competition-data-other/${dkId}`);
     const row = page.locator('tr', { hasText: marker });
-    const enter = row.getByRole('button', { name: 'Vào trận', exact: true });
+    // Figma M5/M6: "Vào trận" (ĐK chờ) · "Vào lượt" (Quyền/Võ nhạc chờ) · "Vào lại" (đang đấu/đang thi)
+    const enter = row.getByRole('button', { name: /^(Vào trận|Vào lượt|Vào lại)$/ });
     await enter.first().waitFor({ timeout: 10000 });
     await sleep(1000); // trang danh sách nạp lại cấu hình hệ thống (fetchConfigSystem) trước khi vào trận
     await enter.first().click();
@@ -281,13 +283,13 @@ export default defineSuite({ id: 'ui-scoreboard', area: '30-connect', title: 'Gi
     c.eq(JSON.stringify([1, 2, 3, 4, 5].map((i) => S.J[i].referrer)), '[1,2,3,4,5]', 'Ghế sau Duyệt tất cả');
     const cardOf = (n) => page.locator('section[aria-labelledby="connect-seats-title"] > div > *').nth(n - 1);
     // Đổi vị trí GĐ2 → GĐ4
-    await cardOf(2).getByRole('button', { name: 'Đổi vị trí' }).click();
+    await cardOf(2).getByRole('button', { name: 'Đổi ghế' }).click();
     await page.locator('#judge_permission').selectOption('4');
     await btn(page, 'Lưu thay đổi').click();
     await waitFor(() => S.J[2].referrer === 4, { timeout: 5000, label: 'điện thoại 2 sang GĐ4' });
     // Từ chối GĐ3
     await sleep(500);
-    await cardOf(3).getByRole('button', { name: 'Đổi vị trí' }).click();
+    await cardOf(3).getByRole('button', { name: 'Đổi ghế' }).click();
     await page.getByRole('radio', { name: 'Từ chối' }).check({ force: true });
     await btn(page, 'Lưu thay đổi').click();
     await waitStatus(S.J[3], 'REJECTED');
@@ -612,6 +614,67 @@ export default defineSuite({ id: 'ui-scoreboard', area: '30-connect', title: 'Gi
   });
 
   t.test({
+    id: 'DK-M-04-CFG', area: '40-dk', kind: 'happy', priority: 'P2',
+    title: 'Cấu hình trận (F3): thời gian nhập phút:giây, chỉ áp dụng khi Lưu (Figma B2)',
+    steps: ['F3 → tab Thông tin & thời gian', 'Đổi thời gian thi đấu thành 2:30 → Hủy → F3 lại', 'Nhập 1:75'],
+    expected: 'Ô hiện dạng m:ss; Hủy không áp dụng (mở lại vẫn giá trị cũ); 1:75 báo lỗi và khoá nút Lưu',
+  }, async (c) => {
+    await page.keyboard.press('F3');
+    const f = page.locator('#dk-cfg-thoi_gian_thi_dau');
+    await f.waitFor({ timeout: 4000 });
+    const v0 = await f.inputValue();
+    c.check(/^\d+:\d\d$/.test(v0), 'Ô thời gian thi đấu không ở dạng phút:giây: ' + v0);
+    await f.fill('2:30');
+    await page.getByRole('dialog').getByRole('button', { name: /^(Hủy|Huỷ)$/ }).last().click();
+    await sleep(300);
+    await page.keyboard.press('F3');
+    await f.waitFor({ timeout: 4000 });
+    c.eq(await f.inputValue(), v0, 'Hủy nhưng thời gian vẫn bị áp dụng');
+    await f.fill('1:75');
+    c.eq(await f.getAttribute('aria-invalid'), 'true', '1:75 không báo lỗi');
+    c.check(await page.getByRole('button', { name: /Lưu thay đổi/ }).isDisabled(), 'Nút Lưu không bị khoá khi giá trị sai');
+    await page.getByRole('dialog').getByRole('button', { name: /^(Hủy|Huỷ)$/ }).last().click();
+    await sleep(300);
+  });
+
+  t.test({
+    id: 'DK-M-04-HIS', area: '40-dk', kind: 'happy', priority: 'P1',
+    title: 'Lịch sử thao tác (F4): hoàn tác / làm lại trong hộp, Esc chỉ đóng hộp (Figma B1/B1b)',
+    steps: ['Space chạy đồng hồ, P (Xanh +1), Q (Đỏ +1)', 'F4', 'Ctrl+Z hai lần, Ctrl+Y một lần', 'Esc'],
+    expected: 'F4 tự dừng đồng hồ, có dòng "Bắt đầu hiệp"; Ctrl+Z hoàn tác mới nhất trước (Đỏ rồi Xanh), dòng hiện "Đã hoàn tác" + "Làm lại"; Ctrl+Y làm lại Xanh; Esc đóng hộp, không hỏi thoát',
+  }, async (c) => {
+    if ((await dk()).red.score !== 0 || (await dk()).blue.score !== 0) await resetMatch();
+    const kp = async (keys) => { for (const k of keys) { await page.keyboard.press(k); await sleep(80); } await sleep(300); };
+    await kp(['Space']);
+    await kp(['p', 'q']);
+    let s = await dk();
+    c.check(s.red.score === 1 && s.blue.score === 1, `Điểm trước F4 phải 1–1: ${s.red.score}–${s.blue.score}`);
+    await page.keyboard.press('F4');
+    await page.getByText('Nhật ký thao tác').waitFor({ timeout: 5000 });
+    await sleep(300);
+    c.check(!(await dkRunning()), 'Mở F4 nhưng đồng hồ không tự dừng');
+    let body = await page.locator('body').innerText();
+    c.check(/Bắt đầu hiệp/.test(body), 'Nhật ký thiếu dòng "Bắt đầu hiệp"');
+    c.check((await page.getByRole('dialog').getByRole('button', { name: /Hoàn tác/ }).count()) > 0, 'Không có nút Hoàn tác trong hộp F4');
+    await kp(['Control+z']);
+    s = await dk();
+    c.check(s.red.score === 0 && s.blue.score === 1, `Ctrl+Z lần 1 phải hoàn tác Đỏ: ${s.red.score}–${s.blue.score}`);
+    body = await page.locator('body').innerText();
+    c.check(/Đã hoàn tác/.test(body) && /Làm lại/.test(body), 'Dòng đã hoàn tác thiếu "Đã hoàn tác"/"Làm lại"');
+    await kp(['Control+z']);
+    s = await dk();
+    c.check(s.red.score === 0 && s.blue.score === 0, `Ctrl+Z lần 2 phải hoàn tác Xanh: ${s.red.score}–${s.blue.score}`);
+    await kp(['Control+y']);
+    s = await dk();
+    c.check(s.red.score === 0 && s.blue.score === 1, `Ctrl+Y phải làm lại Xanh: ${s.red.score}–${s.blue.score}`);
+    await page.keyboard.press('Escape');
+    await sleep(400);
+    c.check(!(await page.getByText('Nhật ký thao tác').count()), 'Esc không đóng hộp Lịch sử');
+    c.check(!/muốn thoát/i.test(await page.locator('body').innerText()), 'Esc trong F4 lại hỏi thoát bảng điểm');
+    await resetMatch();
+  });
+
+  t.test({
     id: 'DK-M-10', area: '40-dk', kind: 'happy', priority: 'P1',
     title: 'Màn hình phụ Đối kháng (cửa sổ thứ 2): mở F2, cập nhật tức thì, đóng bằng chuột rồi F2 mở lại ngay',
     steps: ['F2 mở cửa sổ màn hình phụ', 'Bấm Q (Đỏ +1), R (nhắc nhở); 2 GĐ bấm Xanh 1 khi đồng hồ chạy; C (y tế) rồi C', 'T thắng Đỏ → Quay lại',
@@ -688,6 +751,8 @@ export default defineSuite({ id: 'ui-scoreboard', area: '30-connect', title: 'Gi
     c.eq(m.title, TITLE_RGB, 'Màu tiêu đề màn chính');
     const sec = secondaryWin();
     if (sec) {
+      // cửa sổ phụ vừa mở lại (DK-M-10): chờ nhận gói dữ liệu Đối kháng rồi mới so màu
+      await waitFor(async () => (await sec.locator('section[aria-label="Giáp đỏ"]').count()) > 0, { timeout: 4000, label: 'màn phụ nhận dữ liệu Đối kháng' }).catch(() => {});
       const s = await look(sec);
       c.eq(s.bg, BG_RGB, 'Nền màn phụ');
       c.eq(s.title, TITLE_RGB, 'Màu tiêu đề màn phụ');
@@ -729,6 +794,10 @@ export default defineSuite({ id: 'ui-scoreboard', area: '30-connect', title: 'Gi
     const s = await dk();
     c.check(s.red.winner && !s.blue.winner, 'Người thắng thay đổi sau khi bấm thêm');
     c.check(!(await dkRunning()), 'Đồng hồ chạy lại sau khi bấm thêm');
+    // Figma A6 / BUG-21: "Xác nhận" lưu kết quả ngay → trận 1 FIN; trả về chưa thi cho các case sau (DK-M-08, DK-M-07)
+    const m1 = (await app.api.get(`/competition-match/by-dk/${data.dk.dkId}`)).body?.data?.find((m) => String(m.match_no) === '1');
+    c.check(m1?.match_status === 'FIN' && /red/i.test(m1?.winner || ''), 'Xác nhận thắng tuyệt đối nhưng chưa lưu FIN/Đỏ: ' + JSON.stringify(m1 && { s: m1.match_status, w: m1.winner }));
+    if (m1?.id) await app.api.put(`/competition-match/${m1.id}/status`, { status: 'WAI', winner: 'none' });
     await resetMatch();
   });
 
@@ -842,8 +911,9 @@ export default defineSuite({ id: 'ui-scoreboard', area: '30-connect', title: 'Gi
     await sleep(400);
     await page.keyboard.press('ArrowRight');
     const w = await dialogText(page);
-    c.check(/kết thúc trận/i.test(w), 'Không hỏi xác nhận kết thúc trận: ' + w.slice(0, 100));
-    await dialogClick(page, 'Kết thúc trận đấu');
+    // Figma A6 + BUG-21: kết quả đã lưu khi Xác nhận & Kết thúc; hộp tóm tắt + trận kế tiếp
+    c.check(/Mở trận 2/.test(w) && /Đã lưu/.test(w), 'Hộp chuyển trận không theo A6 (Mở trận 2, Đã lưu lúc …): ' + w.slice(0, 160));
+    await dialogClick(page, 'Mở trận 2');
     await waitDk((x) => x.red.name === 'ĐỎ HAI', 'chuyển sang trận 2', 10000);
     await sleep(1200);
     const errs = (await toasts(page)).filter((x) => x.type === 'error' || /Lỗi/i.test(x.text));
@@ -855,7 +925,7 @@ export default defineSuite({ id: 'ui-scoreboard', area: '30-connect', title: 'Gi
     const sheet = (await app.api.get(`/competition-dk/${data.dk.dkId}`)).body?.data?.data || [];
     c.eq(sheet[3]?.[3], 'Đỏ Một', 'Trận 3 (win.1) nhận VĐV thắng');
     const s = await dk();
-    c.check(/TRẬN 2/.test(s.bodyText), 'Đầu bảng không ghi TRẬN 2');
+    c.check(/TRẬN\s*2/.test(s.bodyText), 'Đầu bảng không ghi TRẬN 2'); // ô "TRẬN" + số ở 2 dòng (header mới)
     await page.keyboard.press('F6');
     const list = page.locator('[aria-labelledby="match-list-title"]');
     await list.waitFor({ timeout: 5000 });
@@ -939,6 +1009,8 @@ export default defineSuite({ id: 'ui-scoreboard', area: '30-connect', title: 'Gi
     let st = await perfState(page);
     c.check(!st.open, 'Bảng đang mở chấm sẵn');
     c.check(st.cards.every((x) => !/\b9\b/.test(x.text.replace(/GIÁM ĐỊNH \d/, ''))), 'Chưa mở chấm mà đã nhận điểm: ' + st.cards.map((x) => x.text).join(' | '));
+    // Figma Quyền bước 2: điểm gửi sớm bị bỏ qua nhưng có ghi nhật ký
+    c.check(/GĐ\d gửi 9 khi chưa mở chấm điểm · bỏ qua/.test(await page.getByTestId('perf-log').innerText()), 'Nhật ký không ghi điểm gửi sớm bị bỏ qua');
     await page.keyboard.press('F10');
     await waitFor(async () => (await perfState(page)).open, { timeout: 3000, label: 'mở chấm' });
     await press(S.J[1], 'SCORE_QUYEN', 8); await sleep(300);
@@ -962,6 +1034,27 @@ export default defineSuite({ id: 'ui-scoreboard', area: '30-connect', title: 'Gi
     st = await perfState(page);
     c.check(st.total === '16' || /chưa|thiếu|GĐ1|giám định 1/i.test(d), `GĐ1 = 0: không tính tổng và không báo lý do (tổng ${st.total}, hộp thoại "${d}")`);
     if (d) await dialogClick(page, 'OK').catch(() => {});
+  });
+
+  t.test({
+    id: 'QY-M-05', area: '41-quyen', kind: 'error', priority: 'P1',
+    title: 'Quyền: khung Thao tác (Tiếp theo + nhật ký) và hỏi trước khi chuyển lượt còn điểm chưa lưu',
+    steps: ['(Sau QY-M-02) bài 2 đã Tính điểm nhưng chưa lưu', 'Xem khung Tiếp theo / Nhật ký', 'Bấm Lượt sau ▶ → Huỷ'],
+    expected: 'Tiếp theo nhắc "4 · Lưu kết quả"; nhật ký có Mở chấm điểm, GĐ gửi điểm, Tính điểm; Lượt sau hiện hộp "Chuyển sang lượt sau?" nêu điểm chưa lưu; Huỷ thì ở lại bài 2, điểm giữ nguyên (Figma Quy trình – Một lượt Quyền, bước 4–7)',
+  }, async (c) => {
+    c.check(page.url().includes('/bang-diem/quyen'), 'Cần đang ở bảng Quyền');
+    const before = await perfState(page);
+    const next = await page.getByTestId('perf-next').innerText();
+    c.check(/4 · Lưu kết quả/.test(next), 'Tiếp theo không nhắc lưu: ' + next);
+    const log = await page.getByTestId('perf-log').innerText();
+    for (const re of [/Mở chấm điểm \(F10\)/, /GĐ2 gửi 8/, /Tính điểm/]) c.check(re.test(log), `Nhật ký thiếu ${re}: ${log.slice(0, 300)}`);
+    await btn(page, 'Lượt sau').click();
+    const d = await dialogText(page, 3000).catch(() => '');
+    c.check(/Chuyển sang lượt sau\?/.test(d) && /chưa lưu/.test(d), 'Không hỏi khi chuyển lượt còn điểm chưa lưu: ' + d);
+    await dialogClick(page, 'Hủy').catch(() => {});
+    await sleep(500);
+    c.check(page.url().includes('/bang-diem/quyen'), 'Huỷ nhưng vẫn rời bảng');
+    c.eq((await perfState(page)).total, before.total, 'Điểm sau khi Huỷ');
   });
 
   t.test({
@@ -1026,6 +1119,23 @@ export default defineSuite({ id: 'ui-scoreboard', area: '30-connect', title: 'Gi
     c.check(/muốn thoát/i.test(await dialogText(page)), 'Esc không hỏi xác nhận');
     await dialogClick(page, 'Hủy');
     c.check(page.url().includes('/bang-diem/quyen'), 'Hủy nhưng vẫn thoát');
+  });
+
+  t.test({
+    id: 'QY-M-06', area: '41-quyen', kind: 'error', priority: 'P2',
+    title: 'Mở bảng Quyền không qua Danh sách lượt → màn "Chưa chọn lượt thi" (Figma C1)',
+    steps: ['Mở thẳng #/bang-diem/quyen (không có lượt)', 'Esc'],
+    expected: 'Hiện "Chưa chọn lượt thi" kèm nút Mở danh sách lượt (F6) và Về màn quản lý (Esc), không có nút chấm; Esc về màn quản lý',
+  }, async (c) => {
+    await leaveBoard();
+    await go(page, '#/bang-diem/quyen');
+    const el = page.getByTestId('scoreboard-no-match');
+    await el.waitFor({ timeout: 5000 });
+    c.eq(await el.innerText(), 'Chưa chọn lượt thi', 'Tiêu đề màn chưa chọn lượt');
+    c.check(await page.getByRole('button', { name: /Mở danh sách lượt/ }).isVisible(), 'Thiếu nút Mở danh sách lượt');
+    c.eq(await page.getByRole('button', { name: /Tính điểm/ }).count(), 0, 'Vẫn có nút chấm khi chưa chọn lượt');
+    await page.keyboard.press('Escape');
+    await waitFor(() => !/bang-diem/.test(page.url()), { timeout: 4000, label: 'Esc về màn quản lý' });
   });
 
   // =========================================================================================
@@ -1133,7 +1243,7 @@ export default defineSuite({ id: 'ui-scoreboard', area: '30-connect', title: 'Gi
     await dialogClick(page, 'Hủy');
     c.eq((await perfState(page)).total, before, 'Điểm sau khi Hủy');
     await page.keyboard.press('Escape');
-    await dialogClick(page, 'Xác nhận');
+    await dialogClick(page, /^(Xác nhận|Bỏ điểm, thoát)$/);
     await waitFor(() => !/bang-diem/.test(page.url()), { timeout: 5000, label: 'về danh sách' });
   });
 

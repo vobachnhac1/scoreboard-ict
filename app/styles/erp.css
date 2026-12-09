@@ -1,0 +1,139 @@
+/* =====================================================================
+   Chuẩn ERP cho KHU QUẢN LÝ – chỉ áp khi <html> có lớp `erp`
+   (ErpScope trong AdminLayout / ErrorShell bật lớp này; bảng điểm không có).
+   Đồng bộ với 2 web quản trị:
+   - Kiểu chữ: Be Vietnam Pro, thang 12 / 13 / 14 / 16 / 20, số dạng tabular.
+   - Bo góc: nút / ô nhập 6px, thẻ / modal / drawer 8px, tag 4px.
+   - Bảng: header 13px/600 nền nhạt, ô 10/12, không vạch dọc header.
+   - Modal: header / footer có vạch ngăn, chân nền kem, nút căn phải.
+   - Thông báo: viền trái 3px theo loại, KHÔNG bo góc
+     (phần tử có viền trái nhấn mạnh không dùng border-radius).
+   ===================================================================== */
+
+/* Biến kích thước cho bộ thành phần Tailwind (app/components/ui: ui.input, ui.card…) */
+html.erp {
+  --ws-ctl-h: 2rem;      /* control 32px */
+  --ws-ctl-r: 6px;       /* nút / ô nhập */
+  --ws-card-r: 8px;      /* thẻ / modal */
+  --erp-footer-bg: #f8fafc; /* chân modal / drawer (kem) */
+}
+html.erp.dark {
+  --erp-footer-bg: #172033;
+}
+
+/* .fx-mono = SỐ LIỆU: cùng họ chữ, số tabular để thẳng cột.
+   Chữ đều thật (font-mono / .fx-code) chỉ dùng cho MÃ: license key, mã máy, IP, mã nhóm… */
+html.erp .fx-mono {
+  font-family: "Be Vietnam Pro", ui-sans-serif, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+html.erp .fx-code {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.92em;
+}
+
+/* ---------- antd trong khu quản lý ---------- */
+html.erp .ant-table,
+html.erp .ant-statistic-content,
+html.erp .ant-descriptions-item-content,
+html.erp .ant-pagination {
+  font-variant-numeric: tabular-nums;
+}
+
+html.erp .ant-btn { box-shadow: none; }
+html.erp .ant-btn-sm { font-size: 13px; }
+
+html.erp .ant-table-wrapper .ant-table-thead > tr > th {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+html.erp .ant-table-wrapper .ant-table-thead > tr > th::before { display: none; }
+html.erp .ant-table-wrapper .ant-table-tbody > tr > td { vertical-align: middle; }
+
+html.erp .ant-pagination .ant-pagination-item,
+html.erp .ant-pagination .ant-pagination-prev .ant-pagination-item-link,
+html.erp .ant-pagination .ant-pagination-next .ant-pagination-item-link {
+  border-radius: 4px;
+}
+
+html.erp .ant-tag {
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 20px;
+  margin-inline-end: 4px;
+}
+
+/* Modal antd: header / footer tách bằng vạch, chân nền kem */
+html.erp .ant-modal .ant-modal-content {
+  padding: 0;
+  border-radius: 8px;
+  overflow: hidden;
+}
+html.erp .ant-modal .ant-modal-header {
+  margin: 0;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--ws-line);
+}
+html.erp .ant-modal .ant-modal-title { font-size: 16px; font-weight: 600; line-height: 24px; }
+html.erp .ant-modal .ant-modal-close { top: 12px; inset-inline-end: 12px; }
+html.erp .ant-modal .ant-modal-body { padding: 16px 20px; }
+html.erp .ant-modal .ant-modal-footer {
+  margin: 0;
+  padding: 12px 20px;
+  border-top: 1px solid var(--ws-line);
+  background: var(--erp-footer-bg);
+}
+html.erp .ant-modal .ant-modal-footer .ant-btn + .ant-btn { margin-inline-start: 8px; }
+html.erp .ant-modal.ant-modal-confirm .ant-modal-content { padding: 20px 24px 16px; }
+html.erp .ant-modal-confirm .ant-modal-confirm-title { font-size: 16px; font-weight: 600; }
+html.erp .ant-modal-confirm .ant-modal-confirm-btns { margin-top: 20px; }
+
+/* Drawer antd */
+html.erp .ant-drawer .ant-drawer-header { padding: 14px 20px; }
+html.erp .ant-drawer .ant-drawer-title { font-size: 16px; font-weight: 600; }
+html.erp .ant-drawer .ant-drawer-body { padding: 16px 20px; }
+html.erp .ant-drawer .ant-drawer-footer {
+  padding: 12px 20px;
+  border-top: 1px solid var(--ws-line);
+  background: var(--erp-footer-bg);
+}
+html.erp .ant-drawer .ant-drawer-footer .ant-space,
+html.erp .ant-drawer .ant-drawer-footer > div { flex-wrap: wrap; }
+
+/* Thông báo dạng notification: viền trái 3px, không bo góc (toast message đã có kiểu chung ở index.css) */
+html.erp .ant-notification .ant-notification-notice {
+  border-radius: 0;
+  border-left: 3px solid var(--ws-primary);
+  padding: 14px 16px;
+}
+html.erp .ant-notification .ant-notification-notice-success { border-left-color: var(--status-success); }
+html.erp .ant-notification .ant-notification-notice-error { border-left-color: var(--status-danger); }
+html.erp .ant-notification .ant-notification-notice-warning { border-left-color: var(--status-warning); }
+html.erp .ant-notification .ant-notification-notice-message { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+html.erp .ant-notification .ant-notification-notice-description { font-size: 13px; }
+
+/* Popconfirm (xác nhận thao tác nguy hiểm trên dòng) */
+html.erp .ant-popconfirm .ant-popconfirm-title { font-weight: 600; }
+html.erp .ant-popconfirm .ant-popconfirm-buttons .ant-btn { height: 28px; padding-inline: 10px; }
+
+/* Segmented */
+html.erp .ant-segmented,
+html.erp .ant-segmented .ant-segmented-item,
+html.erp .ant-segmented .ant-segmented-thumb {
+  border-radius: 6px;
+}
+
+/* antd Radio.Group đặt font-size: 0 → nội dung tự dựng bên trong bị ẩn chữ; đặt lại cỡ chữ */
+html.erp .ant-radio-group > :not(.ant-radio-wrapper):not(.ant-radio-button-wrapper) {
+  font-size: 14px;
+}
+
+/* Form antd */
+html.erp .ant-form-item-label > label { font-weight: 500; }
+
+/* ---------- RowActions / ActionBar (app/components/ui) ---------- */
+/* Nút bị khoá bọc trong span để Tooltip vẫn hiện lý do */
+html.erp .ws-act-disabled { display: inline-flex; cursor: not-allowed; }
+html.erp .ws-act-disabled > button { pointer-events: none; }

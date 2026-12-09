@@ -44,6 +44,9 @@ InitSocket = async (io) => {
     // permission: 1: cho phép gửi tin nhắn, 9: admin | 8: view client
     let list_connect = []; // danh sách kết nối
     let list_room = []; //  danh sách phòng
+    // Thông tin trận gần nhất theo phòng (DK_INFO / QUYEN_INFO, có `discipline`): gửi lại cho điện thoại
+    // vừa được xếp ghế để app giám định tự mở đúng bảng chấm (Figma app giám định – bước 4)
+    let lastMatchInfo = {};
     let isCounting = false; // biến kiểm tra trạng thái đếm
 
     // đỏ (cho REQ_MSG - legacy)
@@ -102,6 +105,14 @@ InitSocket = async (io) => {
     let MapConn ={};
     let MapConnAll = {}
     let connAdmin = {}
+    // Chuyển trận giữa các máy (N6/N9): gửi MATCH_MOVED cho điện thoại trong phòng hiện tại (app giám định 8B)
+    require('../services/court').init({
+        notify: (event, data) => {
+            const room = connAdmin?.room_id;
+            if (room) io.to(room).emit(event, { type: event, status: 200, message: 'Thực hiện thành công', data });
+        },
+        getRoomId: () => connAdmin?.room_id || null,
+    });
     connectedPhonesGetter = () => Object.values(MapConn)
         .filter((c) => c && c.device_id && c.register_status_code !== 'ADMIN' &&
             [STATE_REG_CONN.PROCESSING.CODE, STATE_REG_CONN.CONNECTED.CODE].includes(c.register_status_code))
@@ -1116,6 +1127,11 @@ InitSocket = async (io) => {
             console.log('DK_INFO: ', input);
             // io.to(client.room_id).emit(CONSTANT.DK_INFO, input);
             const client = MapConn[`${socket.id}`];
+            // Tên sân của máy này (Cài đặt › Chuyển trận) cho điện thoại hiện "Sân A · Trận 12 · Hiệp 2"
+            if (input && typeof input === 'object' && !input.location_name) {
+                try { input = { ...input, location_name: require('../services/court').getLabel() }; } catch (e) { }
+            }
+            if (client?.room_id) lastMatchInfo[client.room_id] = { event: CONSTANT.DK_INFO, data: input };
             // gửi Admin
             io.to(client?.room_id).emit(CONSTANT.DK_INFO, {
                 type: CONSTANT.DK_INFO,
@@ -1145,6 +1161,7 @@ InitSocket = async (io) => {
             console.log('QUYEN_INFO: ', input);
             // io.to(client.room_id).emit(CONSTANT.QUYEN_INFO, input);
             const client = MapConn[`${socket.id}`];
+            if (client?.room_id) lastMatchInfo[client.room_id] = { event: CONSTANT.QUYEN_INFO, data: input };
             // gửi Admin
             io.to(client?.room_id).emit(CONSTANT.QUYEN_INFO, {
                 type: CONSTANT.QUYEN_INFO,
@@ -1245,6 +1262,17 @@ InitSocket = async (io) => {
                 type: RES_TYPE.APPROVE_CONNECT, 
                 data: upt_client
             });
+
+            // Điện thoại vừa được xếp ghế: gửi thông tin trận đang mở (kèm môn) để app tự mở đúng bảng chấm
+            const lastInfo = lastMatchInfo[__room_id];
+            if (accepted === 'approved' && lastInfo) {
+                io.to(socket_id).emit(lastInfo.event, {
+                    type: lastInfo.event,
+                    status: 200,
+                    message: 'Thực hiện thành công',
+                    data: lastInfo.data
+                });
+            }
         }));
 
         // 16. lấy thông tin cấu hình: gửi all client

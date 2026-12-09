@@ -9,6 +9,7 @@ export default function RefereeAllocationSection({
   onSave,
   configSystem,
   formatType,
+  itemCount,
 }) {
   const { t } = useTranslation();
   const isVon = formatType === "VON";
@@ -28,7 +29,8 @@ export default function RefereeAllocationSection({
       initialReferrers={initialReferrers}
       onSave={onSave}
       maxReferees={maxReferees}
-      subtitle={t("ui.matches.alloc.count", "{{count}} giám định", { count: maxReferees })}
+      scopeText={itemCount ? t("ui.matches.alloc.scope_turn", { count: itemCount, defaultValue: "Áp dụng cho {{count}} lượt của nội dung này" }) : null}
+      subtitle={t("ui.matches.alloc.count_cfg", "{{count}} giám định theo Cấu hình thi đấu", { count: maxReferees })}
       seatHint={isVon ? vonHint : null}
       refereeFilter={(ref, role) => !!ref[role] || isVon}
     />

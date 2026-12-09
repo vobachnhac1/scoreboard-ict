@@ -1,7 +1,7 @@
 {
   "name": "digisports",
   "author": "NhacVB",
-  "version": "1.0.0",
+  "version": "2.0.1",
   "license": "DIGISPORTS-NHACVB",
   "description": "Phần mềm thi đấu DigiSports",
   "main": "electron.js",
@@ -36,7 +36,8 @@
       "!**/{.DS_Store,.git,.hg,.svn,CVS,RCS,SCCS,.gitignore,.gitattributes}",
       "!**/{__pycache__,thumbs.db,.flowconfig,.idea,.vs,.nyc_output}",
       "!**/{appveyor.yml,.travis.yml,circle.yml}",
-      "!**/{npm-debug.log,yarn.lock,.yarn-integrity,.yarn-metadata.json}"
+      "!**/{npm-debug.log,yarn.lock,.yarn-integrity,.yarn-metadata.json}",
+      "!node_modules/better-sqlite3/build/Release/test_extension.node"
     ],
     "asarUnpack": [
       "node_modules/better-sqlite3/**/*",
@@ -50,6 +51,13 @@
             "x64",
             "arm64"
           ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
         }
       ],
       "icon": "build/icon.icns",
@@ -58,7 +66,11 @@
       "gatekeeperAssess": false,
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
-      "type": "distribution"
+      "type": "distribution",
+      "identity": "Nhac Vo Bach (9594ARL667)",
+      "extendInfo": {
+        "NSLocalNetworkUsageDescription": "DigiSports dùng mạng nội bộ để kết nối điện thoại giám định và màn hình phụ với máy chấm điểm tại sân."
+      }
     },
     "dmg": {
       "title": "${productName} ${version}",
@@ -125,9 +137,35 @@
       "include": "build/installer.nsh"
     },
     "portable": {
-      "artifactName": "VHDScoreBoard-Portable.exe"
+      "artifactName": "${productName}-${version}-Portable.${ext}"
     },
-    "npmRebuild": true
+    "npmRebuild": true,
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://digisports.com.vn/downloads/"
+      }
+    ],
+    "mas": {
+      "appId": "com.digisports.desktop",
+      "target": [
+        {
+          "target": "mas",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "type": "distribution",
+      "identity": "Nhac Vo Bach (9594ARL667)",
+      "hardenedRuntime": false,
+      "entitlements": "build/entitlements.mas.plist",
+      "entitlementsInherit": "build/entitlements.mas.inherit.plist",
+      "provisioningProfile": "build/mas.provisionprofile",
+      "category": "public.app-category.sports",
+      "icon": "build/icon.icns"
+    },
+    "buildVersion": "2.0.1"
   },
   "scripts": {
     "start": "electron .",
@@ -159,6 +197,7 @@
     "dist:mac": "npm run prebuild:mac && electron-builder --mac",
     "dist:mac:x64": "npm run prebuild:mac && electron-builder --mac --x64",
     "dist:mac:arm64": "npm run prebuild:mac && electron-builder --mac --arm64",
+    "dist:mac:release": "npm run prebuild:mac && APPLE_KEYCHAIN_PROFILE=notary electron-builder --mac",
     "dist:mac:universal": "npm run prebuild:mac:universal && electron-builder --mac --universal",
     "dist:mac:secure": "npm run prebuild:mac:secure && electron-builder --mac && npm run obfuscate:restore",
     "fix-install": "./node_modules/.bin/electron-rebuild && node node_modules/java/postInstall.js",
@@ -167,7 +206,8 @@
     "mac:secure": "yarn dist:mac:secure",
     "win:secure": "yarn dist:win:nsis:secure",
     "win:portable:secure": "yarn dist:win:portable:secure",
-    "win:nsis:secure": "yarn dist:win:nsis:secure"
+    "win:nsis:secure": "yarn dist:win:nsis:secure",
+    "dist:mas": "npm run prebuild:mac:universal && electron-builder --mac mas --universal"
   },
   "devDependencies": {
     "@babel/core": "7.24.5",
@@ -209,6 +249,7 @@
     "@ant-design/icons": "^5.3.7",
     "@fontsource/barlow-condensed": "5.3.0",
     "@fontsource/be-vietnam-pro": "5.3.0",
+    "@fontsource/jetbrains-mono": "5.3.0",
     "@headlessui/react": "^2.0.4",
     "@hello-pangea/dnd": "^18.0.1",
     "@heroicons/react": "^2.1.3",

@@ -1,9 +1,10 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { MagnifyingGlassIcon, XMarkIcon, PlayIcon, EyeIcon, TrophyIcon } from "@heroicons/react/24/outline";
+import { MagnifyingGlassIcon, XMarkIcon, PlayIcon, EyeIcon } from "@heroicons/react/24/outline";
 import { getFlagImage } from "../../utils/flagManager";
 import { formatMatchName } from "../../utils/nameFormatter";
 import { Btn, FilterChips, Pill, EmptyState, cx, ui } from "../ui";
+import { withBodyPortal } from "../scoreboard";
 
 /**
  * Modal hiển thị danh sách trận đấu
@@ -14,6 +15,7 @@ import { Btn, FilterChips, Pill, EmptyState, cx, ui } from "../ui";
  * @param {function} onStartMatch - Callback khi bắt đầu trận
  * @param {number} currentMatchId - ID trận đang thi đấu
  * @param {boolean} isTeamMatch - True nếu là team match (SOL/TUV/DAL/DOL), false nếu là individual match (DK)
+ * @param {function} roundOf - (match_no) => { name, division, stage, medal } | null – vòng đấu (app/utils/matchRound.js)
  */
 const STATUS_GROUP = {
   PENDING: "pending",
@@ -33,6 +35,7 @@ const MatchListModal = ({
   onStartMatch,
   currentMatchId = null,
   isTeamMatch = false,
+  roundOf = null,
 }) => {
   const { t } = useTranslation();
   const [searchTerm, setSearchTerm] = useState("");
@@ -164,18 +167,27 @@ const MatchListModal = ({
             />
           ) : (
             <ul className="divide-y divide-slate-100 dark:divide-slate-700/70">
-              {filteredMatches.map((match) => (
-                <MatchRow
-                  key={match.id || match.match_no}
-                  match={match}
-                  isSelected={selectedMatch?.id === match.id}
-                  isCurrent={currentMatchId === match.id}
-                  onSelect={() => handleSelectMatch(match)}
-                  onStart={() => handleStartMatch(match)}
-                  getStatusBadge={getStatusBadge}
-                  isTeamMatch={isTeamMatch}
-                />
-              ))}
+              {filteredMatches.map((match, index) => {
+                // Figma 11:2: tiêu đề nhóm vòng (vòng · hạng cân) mỗi khi vòng đổi – thấy vòng trước khi mở trận
+                const round = roundOf ? roundOf(match.match_no) : null;
+                const key = round?.name ? `${round.name}|${round.division || ""}` : "";
+                const prev = index > 0 && roundOf ? roundOf(filteredMatches[index - 1].match_no) : null;
+                const prevKey = prev?.name ? `${prev.name}|${prev.division || ""}` : "";
+                return (
+                  <React.Fragment key={match.id || match.match_no}>
+                    {key && key !== prevKey && <RoundGroupHeader round={round} />}
+                    <MatchRow
+                      match={match}
+                      isSelected={selectedMatch?.id === match.id}
+                      isCurrent={currentMatchId === match.id}
+                      onSelect={() => handleSelectMatch(match)}
+                      onStart={() => handleStartMatch(match)}
+                      getStatusBadge={getStatusBadge}
+                      isTeamMatch={isTeamMatch}
+                    />
+                  </React.Fragment>
+                );
+              })}
             </ul>
           )}
         </div>
@@ -195,6 +207,18 @@ const MatchListModal = ({
     </div>
   );
 };
+
+/** Tiêu đề nhóm vòng trong danh sách (không nhận focus – ↑↓ bỏ qua) */
+const RoundGroupHeader = ({ round }) => (
+  <li
+    role="presentation"
+    data-round-group={round.name}
+    className="flex items-center gap-1.5 bg-slate-50 px-5 py-1.5 text-[13px] font-bold text-slate-700 dark:bg-slate-900/50 dark:text-slate-200"
+  >
+    {round.medal ? <Pill tone="amber">{round.medal}</Pill> : <span>{round.name}</span>}
+    {round.division && <span className={cx("font-medium", ui.muted)}>· {round.division}</span>}
+  </li>
+);
 
 /** Nút hành động chính của 1 dòng (giữ đúng điều kiện hiển thị cũ theo từng loại) */
 const RowAction = ({ match, isTeamMatch, onStart }) => {
@@ -232,10 +256,18 @@ const MatchRow = ({ match, isSelected, isCurrent, onSelect, onStart, getStatusBa
         ? "bg-emerald-50/70 dark:bg-emerald-950/30"
         : "hover:bg-slate-50 dark:hover:bg-slate-700/40"
   );
+  // Figma A4/A5: ↑↓ chuyển dòng, Enter chọn
   const onKeyDown = (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
       onSelect();
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      // bỏ qua tiêu đề nhóm vòng (không có tabIndex)
+      let sib = e.currentTarget;
+      do sib = e.key === "ArrowDown" ? sib.nextElementSibling : sib.previousElementSibling;
+      while (sib && sib.tabIndex < 0);
+      sib?.focus();
     }
   };
 
@@ -290,11 +322,15 @@ const MatchRow = ({ match, isSelected, isCurrent, onSelect, onStart, getStatusBa
     const name = formatMatchName(isRed ? match.red_name : match.blue_name, t) || "-";
     const unit = (isRed ? match.red_unit : match.blue_unit) || match.team_name || "-";
     const flag = getFlagImage((isRed ? match.red_country : match.blue_country) || "vietnam");
-    const winner = match.winner === (isRed ? "RED" : "BLUE");
+    const winner = String(match.winner || "").toUpperCase() === (isRed ? "RED" : "BLUE");
+    // Figma A4: "Đỏ thắng 7–5" – điểm bên thắng trước (chỉ khi có điểm cuối)
+    const rs = match.final_red_score, bs = match.final_blue_score;
+    const hasScore = rs !== null && rs !== undefined && bs !== null && bs !== undefined;
+    const scoreText = hasScore ? ` ${isRed ? rs : bs}–${isRed ? bs : rs}` : "";
     return (
       <div
         className={cx(
-          "flex min-w-0 flex-1 items-center gap-2.5 rounded-lg border-l-4 px-3 py-1.5",
+          "flex min-w-0 flex-1 items-center gap-2.5 border-l-4 px-3 py-1.5",
           isRed ? "border-red-600 bg-red-50/60 dark:bg-red-950/20" : "border-blue-600 bg-blue-50/60 dark:bg-blue-950/20"
         )}
       >
@@ -307,7 +343,13 @@ const MatchRow = ({ match, isSelected, isCurrent, onSelect, onStart, getStatusBa
           <div className="truncate text-sm font-semibold">{name}</div>
           <div className={cx("truncate text-xs", ui.muted)}>{unit}</div>
         </div>
-        {winner && <TrophyIcon className="h-5 w-5 shrink-0 text-amber-500" aria-label={t("ui.matchlist.winner", "Thắng")} />}
+        {/* Figma A4: kết quả viết bằng chữ thay biểu tượng cúp */}
+        {winner && (
+          <span className={cx("shrink-0 text-xs font-bold", isRed ? "text-red-700 dark:text-red-300" : "text-blue-700 dark:text-blue-300")}>
+            {isRed ? t("ui.matchlist.red_won", "Đỏ thắng") : t("ui.matchlist.blue_won", "Xanh thắng")}
+            <span className="tabular-nums">{scoreText}</span>
+          </span>
+        )}
       </div>
     );
   };
@@ -334,4 +376,5 @@ const MatchRow = ({ match, isSelected, isCurrent, onSelect, onStart, getStatusBa
   );
 };
 
-export default MatchListModal;
+// Render vào <body>: không co theo khung bảng điểm (yêu cầu không tràn layout)
+export default withBodyPortal(MatchListModal);

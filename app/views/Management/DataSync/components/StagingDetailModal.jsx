@@ -54,7 +54,7 @@ const StagingDetailModal = ({ record, onClose }) => {
           ))}
           rows={parsedValue.slice(1).map((row, rowIdx) => (
             <tr key={rowIdx} className="border-t border-slate-100 dark:border-slate-700/70">
-              <td className={cx(innerTd, "text-center font-mono text-slate-500")}>{rowIdx + 1}</td>
+              <td className={cx(innerTd, "text-center tabular-nums text-slate-500")}>{rowIdx + 1}</td>
               {row.map((cell, cellIdx) => (
                 <td key={cellIdx} className={innerTd}>
                   <div className="max-w-[250px] truncate" title={String(cell ?? "")}>{String(cell ?? "-")}</div>
@@ -77,7 +77,7 @@ const StagingDetailModal = ({ record, onClose }) => {
           ))}
           rows={refData.map((row, idx) => (
             <tr key={idx} className="border-t border-slate-100 dark:border-slate-700/70">
-              <td className={cx(innerTd, "text-center font-mono text-slate-500")}>{idx + 1}</td>
+              <td className={cx(innerTd, "text-center tabular-nums text-slate-500")}>{idx + 1}</td>
               {cols.map((col) => (
                 <td key={col} className={innerTd}>
                   <div className="max-w-[250px] truncate" title={String(row[col] ?? "")}>

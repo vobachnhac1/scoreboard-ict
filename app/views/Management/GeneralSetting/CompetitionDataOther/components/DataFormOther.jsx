@@ -182,7 +182,7 @@ export default function DataFormOther({
               </Field>
             ))}
           </div>
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 dark:border-blue-900 dark:bg-blue-950/40">
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 dark:border-blue-900 dark:bg-blue-950/40">
             <label htmlFor="other-total">
               <span className="block text-sm font-semibold text-blue-800 dark:text-blue-300">{t("competition_data_other.form_final_score")}</span>
               <span className={cx("block text-xs", ui.muted)}>{t("competition_data_other.form_auto_calculated")}</span>
@@ -228,7 +228,7 @@ export default function DataFormOther({
         {referrers && referrers.length > 0 && (
           <section className="flex flex-col gap-3">
             <SectionTitle title={t("competition_data_other.form_referee_council")} />
-            <ul className="flex flex-col divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-700 dark:border-slate-700">
+            <ul className="flex flex-col divide-y divide-slate-100 rounded-lg border border-slate-200 dark:divide-slate-700 dark:border-slate-700">
               {referrers.map((ref, idx) => (
                 <li key={`ref-${idx}`} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                   <span className={ui.muted}>{roleLabel(ref.role)}</span>

@@ -20,7 +20,7 @@ const require = createRequire(path.join(DESKTOP_REPO, 'package.json'));
 
 /** Khách hàng (USER) có mật khẩu đăng nhập web: key → kích hoạt máy → link cổng → SSO → đặt mật khẩu */
 async function setupCustomerLogin(adminToken, tag) {
-  const key = await createKey(adminToken, { maxComputers: 1, maxPhones: 2, userOrganization: `CLB Web ĐK ${tag}`, userEmail: `webdk-${tag}@test.local` });
+  const key = await createKey(adminToken, { maxComputers: 1, maxPhones: 2, userOrganization: `CLB BTA Web ĐK ${tag}`, userEmail: `webdk-${tag}@test.local` });
   const act = await activateDevice(key.licenseKey, `WEBDK-PC-${tag}`, { info: { hostname: `MAY-DK-${tag}` } });
   if (!act.body?.deviceToken) throw new Error('Kích hoạt máy thất bại: ' + JSON.stringify(act.body).slice(0, 150));
   const link = await be.post('/client/v1/portal-link', undefined, { token: act.body.deviceToken });
@@ -61,7 +61,7 @@ export default defineSuite({ id: 'web-registration', area: '86-registration', ti
     const A = await createAdminWithPool(`wr${S.tag}`);
     S.C = await setupCustomerLogin(A.admin, S.tag);
     S.eventName = `Giải Web ĐK ${S.tag}`;
-    S.unitName = `CLB Đơn vị ${S.tag}`;
+    S.unitName = `CLB BTA Đơn vị ${S.tag}`;
     S.divName = `Nam 45kg 12-16t ${S.tag}`;
     S.errors = [];
     S.publicJson = [];
@@ -267,7 +267,7 @@ export default defineSuite({ id: 'web-registration', area: '86-registration', ti
   });
 
   T(R({ id: 'WREG-07', title: 'Đơn vị tải file mẫu và nhập nhiều VĐV từ Excel (đọc ngay trên trình duyệt)', priority: 'P0',
-    steps: ['Vận động viên → "File mẫu" (tải .xlsx)', '"Nhập Excel" → chọn tệp 7 VĐV → "Nhập 7 VĐV"'],
+    steps: ['Vận động viên → "File mẫu" (tải .xlsx)', '"Nhập Excel" → chọn tệp 7 VĐV → "Nhập 7 dòng hợp lệ" (Figma V2)'],
     expected: 'File mẫu là .xlsx có cột "Họ và tên"; xem trước 7 dòng hợp lệ; nhập xong bảng có 7 VĐV, số định danh chỉ hiện 4 số cuối' }), async (c) => {
     const p = S.unit;
     await unitGo(p, 'Vận động viên');
@@ -280,7 +280,7 @@ export default defineSuite({ id: 'web-registration', area: '86-registration', ti
     await p.getByRole('button', { name: /Nhập Excel/ }).click();
     await p.locator('.ant-modal-wrap:visible input[type=file]').setInputFiles(S.xlsx);
     await p.waitForSelector('.ant-modal-wrap:visible >> text=/Đọc được 7 dòng/', { timeout: 10000 });
-    await p.locator('.ant-modal-wrap:visible .ant-modal-footer button', { hasText: 'Nhập 7 VĐV' }).click();
+    await p.locator('.ant-modal-wrap:visible .ant-modal-footer button', { hasText: /Nhập 7 (VĐV|dòng hợp lệ)/ }).click();
     await p.waitForSelector('.ant-modal-wrap:visible .ant-alert-success', { timeout: 15000 });
     await p.locator('.ant-modal-wrap:visible .ant-modal-footer button', { hasText: 'Đóng' }).click();
     await p.waitForSelector('.ant-modal-wrap:visible', { state: 'detached', timeout: 5000 }).catch(() => {});

@@ -1,6 +1,8 @@
 const dbCompetitionDKService = require('../services/common/db_competition_dk');
 // Nội dung Giải trực tuyến: giữ tên/đơn vị hiện tại của trận (đã thay win.N) cho kết quả lên cổng – không chặn phản hồi
 const onlineEvents = require('../services/online/online.service');
+// Nhóm sân (Figma N5): báo dòng sheet thay đổi để tự đồng bộ
+const courtSync = () => require('../services/court/sync');
 
 class CompetitionController {
 
@@ -118,6 +120,7 @@ class CompetitionController {
                 });
             }
 
+            const beforeDk = await dbCompetitionDKService.getCompetitionDKById(id).catch(() => null);
             const result = await dbCompetitionDKService.updateCompetitionDK(id, {
                 sheet_name,
                 file_name,
@@ -125,6 +128,14 @@ class CompetitionController {
                 referrers
             });
             onlineEvents.syncLater(id);
+            // Chỉ gửi các dòng đổi (gửi cả sheet sẽ đè thay đổi máy khác vừa làm ở dòng khác); đổi số dòng thì gửi cả sheet
+            try {
+                let oldRows = beforeDk?.data;
+                if (typeof oldRows === 'string') oldRows = JSON.parse(oldRows);
+                const newRows = typeof data === 'string' ? JSON.parse(data) : data;
+                if (!Array.isArray(oldRows) || !Array.isArray(newRows) || oldRows.length !== newRows.length) courtSync().markDk(Number(id));
+                else newRows.forEach((r, i) => { if (i > 0 && JSON.stringify(r) !== JSON.stringify(oldRows[i])) courtSync().markDk(Number(id), i - 1); });
+            } catch (e) { courtSync().markDk(Number(id)); }
 
             res.json({
                 success: true,
@@ -191,6 +202,7 @@ class CompetitionController {
                 referrers: competition.referrers
             });
             onlineEvents.syncLater(id);
+            courtSync().markDk(Number(id), parseInt(rowIndex));
 
             res.json({
                 success: true,

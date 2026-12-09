@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import axios from "axios";
-import { useNavigate } from "react-router-dom";
-import { ArrowUpTrayIcon, CloudArrowDownIcon, RectangleGroupIcon, UserGroupIcon } from "@heroicons/react/24/outline";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import useConfirmModal from "../../../../hooks/useConfirmModal";
 import ConfirmModal from "../../../../components/ConfirmModal";
 import { Btn, PageHeader } from "../../../../components/ui";
@@ -41,13 +40,26 @@ export default function CompetitionManagement() {
   const { t } = useTranslation();
 
   // Khu đang xem: "list" | "referees" | "bracket" | "import" | "online"
-  const [view, setView] = useState("list");
+  // ?view=bracket|import|online|referees: mở thẳng màn con (thanh bên "Bốc thăm", nút "Nhập từ Excel" ở Tổng quan)
+  const [searchParams, setSearchParams] = useSearchParams();
+  const VIEWS = ["referees", "bracket", "import", "online"];
+  const viewParam = searchParams.get("view");
+  const [view, setViewState] = useState(VIEWS.includes(viewParam) ? viewParam : "list");
+  useEffect(() => {
+    setViewState(VIEWS.includes(viewParam) ? viewParam : "list");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewParam]);
+  const setView = (v) => {
+    setViewState(v);
+    const next = new URLSearchParams(searchParams);
+    if (v === "list") next.delete("view");
+    else next.set("view", v);
+    setSearchParams(next, { replace: true });
+  };
 
   // State quản lý dữ liệu
   const [savedData, setSavedData] = useState([]);
   const [loadingData, setLoadingData] = useState(false);
-  const [viewMode, setViewMode] = useState("list"); // "grid" hoặc "list"
-  const [dataTypeFilter, setDataTypeFilter] = useState("all"); // "all", "excel", "auto"
 
   // State for Referee Management
   const [referees, setReferees] = useState([]);
@@ -58,6 +70,9 @@ export default function CompetitionManagement() {
   const [isRefModalOpen, setIsRefModalOpen] = useState(false);
   const [refModalMode, setRefModalMode] = useState("add"); // "add" or "edit"
   const [currentRef, setCurrentRef] = useState(EMPTY_REF);
+
+  // Chỗ gắn nút ở PageHeader cho màn con (createPortal)
+  const [headerSlot, setHeaderSlot] = useState(null);
 
   // Modal hook
   const { modalProps, showConfirm, showError, showSuccess } = useConfirmModal();
@@ -283,8 +298,10 @@ export default function CompetitionManagement() {
 
 
   // Lấy danh sách dữ liệu đã lưu
+  const [loadError, setLoadError] = useState(null);
   const fetchSavedData = async () => {
     setLoadingData(true);
+    setLoadError(null);
     try {
       const response = await axios.get(
         "http://localhost:6789/api/competition-dk",
@@ -294,6 +311,8 @@ export default function CompetitionManagement() {
       }
     } catch (error) {
       console.error("Error fetching saved data:", error);
+      // Figma M2: báo lỗi tải kèm Thử lại (bản cũ: hiện "Chưa có dữ liệu")
+      setLoadError(error?.response?.data?.message || error.message || t("common.error", "Lỗi"));
     } finally {
       setLoadingData(false);
     }
@@ -399,6 +418,8 @@ export default function CompetitionManagement() {
         setReferees((prev) =>
           prev.map((r) => (r.id === ref.id ? { ...r, ...updatedFields } : r)),
         );
+        // Figma M3b: phản hồi khi lưu vai trò thành công
+        showSuccess(t("ui.competition.role_saved", "Đã lưu vai trò"));
       }
     } catch (error) {
       console.error("Error updating referee:", error);
@@ -497,11 +518,11 @@ export default function CompetitionManagement() {
       subtitle: t("competition_management.referee_list_desc"),
     },
     bracket: {
-      label: t("ui.competition.auto_bracket", "Tạo sơ đồ tự động"),
+      label: t("ui.competition.merge_bracket", "Tạo sơ đồ gộp từ Excel"),
       subtitle: t("bracket_merge.step_1_desc"),
     },
     import: {
-      label: t("ui.competition.import_title", "Nhập danh sách từ Excel"),
+      label: t("ui.competition.import_excel", "Nhập từ Excel"),
       subtitle: t("ui.competition.import_subtitle", "Kiểm tra dữ liệu trước khi ghi – chỉ ghi khi bạn xác nhận."),
     },
     online: {
@@ -515,20 +536,16 @@ export default function CompetitionManagement() {
     <div>
       {view === "list" ? (
         <PageHeader
+          eyebrow={t("ui.nav.group_prepare", "Chuẩn bị giải")}
           title={pageTitle}
-          subtitle={t("ui.competition.subtitle", "Các nội dung thi đã nhập hoặc tạo tự động, trọng tài của giải.")}
           actions={
             <>
-              <Btn icon={UserGroupIcon} onClick={() => setView("referees")}>
-                {t("ui.competition.referees", "Trọng tài")}
-              </Btn>
-              <Btn icon={CloudArrowDownIcon} onClick={() => setView("online")}>
-                {t("ui.online.title", "Giải trực tuyến")}
-              </Btn>
-              <Btn icon={RectangleGroupIcon} onClick={() => setView("bracket")}>
-                {t("ui.competition.auto_bracket", "Tạo sơ đồ tự động")}
-              </Btn>
-              <Btn variant="primary" icon={ArrowUpTrayIcon} onClick={() => setView("import")}>
+              <Btn onClick={() => setView("referees")}>{t("ui.competition.referees", "Trọng tài")}</Btn>
+              <Btn onClick={() => setView("online")}>{t("ui.online.title", "Giải trực tuyến")}</Btn>
+              <Btn onClick={() => navigate("/management/draw")}>{t("ui.competition.auto_bracket", "Bốc thăm")}</Btn>
+              {/* Figma N1: chia trận Đối kháng cho nhiều sân */}
+              <Btn onClick={() => navigate("/management/court-split")}>{t("ui.split.title_short", "Chia sân")}</Btn>
+              <Btn variant="primary" onClick={() => setView("import")}>
                 {t("ui.competition.import_excel", "Nhập từ Excel")}
               </Btn>
             </>
@@ -537,19 +554,39 @@ export default function CompetitionManagement() {
       ) : (
         <PageHeader
           breadcrumb={[{ label: pageTitle, onClick: () => setView("list") }, { label: current.label }]}
-          title={current.label}
-          subtitle={current.subtitle}
+          title={view === "referees" ? `${current.label} (${referees.length})` : current.label}
           actions={
-            <Btn variant="ghost" onClick={() => setView("list")}>
-              ‹ {t("ui.competition.back_to_list", "Về danh sách nội dung")}
-            </Btn>
+            view === "referees" ? (
+              <>
+                {referees.length > 0 && (
+                  <Btn variant="danger-outline" onClick={handleDeleteAllReferees}>
+                    {t("competition_management.delete_all")}
+                  </Btn>
+                )}
+                <Btn onClick={() => setView("import")}>{t("ui.competition.import_excel", "Nhập từ Excel")}</Btn>
+                <Btn variant="primary" onClick={() => handleOpenRefModal("add")}>
+                  {t("competition_management.add_referee")}
+                </Btn>
+              </>
+            ) : view === "import" ? (
+              <a
+                href="/exports/FILE_DIGISPORTS_TEMPLATE.xlsx"
+                download="FILE_DIGISPORTS_TEMPLATE.xlsx"
+                className="inline-flex h-10 items-center rounded-lg px-4 text-sm font-medium text-ws-text hover:bg-ws-subtle"
+              >
+                {t("competition_management.download_template")}
+              </a>
+            ) : (
+              // Màn con tự gắn nút của mình vào đây (Giải trực tuyến: Nhập gói từ file · Tải lại)
+              <div ref={setHeaderSlot} className="flex flex-wrap items-center gap-3" />
+            )
           }
         />
       )}
 
       {view === "list" && (
         <DataManagementPanel
-          {...{ viewMode, setViewMode, dataTypeFilter, setDataTypeFilter, savedData, loadingData, fetchSavedData, handleDelete, handleViewDetail }}
+          {...{ savedData, loadingData, loadError, fetchSavedData, handleDelete, handleViewDetail }}
           refereeCount={refSearch ? null : referees.length}
           onOpenImport={() => setView("import")}
         />
@@ -577,7 +614,7 @@ export default function CompetitionManagement() {
       )}
 
       {view === "online" && (
-        <OnlineEventsPanel onImported={fetchSavedData} showError={showError} showSuccess={showSuccess} />
+        <OnlineEventsPanel onImported={fetchSavedData} showError={showError} showSuccess={showSuccess} headerSlot={headerSlot} onOpenList={() => setView("list")} />
       )}
 
       {view === "bracket" && (

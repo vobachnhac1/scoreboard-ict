@@ -471,6 +471,8 @@ InitSocket = async (io) => {
         socket.on(CONSTANT.DISCONNECT_CLIENT, safeSocketHandler('DISCONNECT_CLIENT', (input) => {
             if (!requireAdmin(CONSTANT.DISCONNECT_CLIENT)) return;
             console.log('|------ INPUT DISCONNECT_CLIENT: ', input);
+            // Điện thoại chưa đăng ký chưa có room_id → dùng phòng của bảng điểm để báo lại danh sách
+            input = { ...input, room_id: input?.room_id || connAdmin?.room_id || null };
             const client = MapConn[`${input.socket_id}`];
             if(!client){
                 io.to(input?.room_id).emit('RES_ROOM_ADMIN', {

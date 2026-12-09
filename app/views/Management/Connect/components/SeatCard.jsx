@@ -15,6 +15,7 @@ export const ApprovalPill = ({ accepted }) => {
     approved: { tone: "green", label: t("connection.approved") },
     pending: { tone: "amber", label: t("connection.pending") },
     rejected: { tone: "red", label: t("connection.rejected") },
+    unregistered: { tone: "slate", label: t("ui.connect.unregistered", { defaultValue: "Chưa đăng ký" }) },
     admin: { tone: "purple", label: t("ui.connect.admin_device", { defaultValue: "Máy quản trị" }) },
   };
   const st = map[accepted] || map.rejected;
@@ -38,6 +39,7 @@ const APPROVAL_TEXT = {
   approved: "connection.approved",
   pending: "connection.pending",
   rejected: "connection.rejected",
+  unregistered: "ui.connect.unregistered",
 };
 
 /** "2 phút" / "40 giây" kể từ mốc `at` */

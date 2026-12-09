@@ -208,7 +208,8 @@
     "win:secure": "yarn dist:win:nsis:secure",
     "win:portable:secure": "yarn dist:win:portable:secure",
     "win:nsis:secure": "yarn dist:win:nsis:secure",
-    "dist:mas": "npm run prebuild:mac:universal && electron-builder --mac mas --universal"
+    "dist:mas": "npm run prebuild:mac:universal && electron-builder --mac mas --universal",
+    "release:mas": "bash scripts/build-mas.sh"
   },
   "devDependencies": {
     "@babel/core": "7.24.5",

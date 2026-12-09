@@ -39,7 +39,6 @@ const APPROVAL_TEXT = {
   approved: "connection.approved",
   pending: "connection.pending",
   rejected: "connection.rejected",
-  unregistered: "ui.connect.unregistered",
 };
 
 /** "2 phút" / "40 giây" kể từ mốc `at` */

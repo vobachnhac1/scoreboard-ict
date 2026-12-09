@@ -197,16 +197,16 @@ export default function ManagementConnectionSocket() {
     ...(serverIp !== undefined ? { server_ip: serverIp } : {}),
     status: conn.connect_status_code === "CONNECTED" ? "active" : "inactive",
     accepted:
-      // Mới kết nối, chưa bấm Đăng ký: chưa có phòng. Trước đây rơi vào "Từ chối" gây hiểu nhầm
-      conn.register_status_code === "DISCONNECT" && !conn.room_id
-        ? "unregistered"
-        : conn.register_status_code === "CONNECTED"
+      conn.register_status_code === "CONNECTED"
         ? "approved"
         : conn.register_status_code === "PROCESSING"
           ? "pending"
           : conn.register_status_code === "ADMIN"
             ? "admin"
             : "rejected",
+    // Mới kết nối, chưa vào phòng: chỉ đổi nhãn hiển thị ("Chưa đăng ký" thay cho "Từ chối"),
+    // giữ nguyên accepted để các thao tác Đổi vị trí / Duyệt lại không đổi hành vi
+    unregistered: conn.register_status_code === "DISCONNECT" && !conn.room_id,
     // Lưu thêm thông tin gốc để sử dụng cho các action
     socket_id: conn.socket_id,
     room_id: conn.room_id,
@@ -1078,7 +1078,7 @@ export default function ManagementConnectionSocket() {
                           <ConnectionPill status={row.status} />
                         </td>
                         <td className={ui.td}>
-                          <ApprovalPill accepted={row.accepted} />
+                          <ApprovalPill accepted={row.unregistered ? "unregistered" : row.accepted} />
                         </td>
                         {/* Cột thao tác ghim bên phải – không bị đẩy khuất khi bảng cuộn ngang */}
                         <td className={cx(ui.td, "sticky right-0 bg-ws-surface text-right shadow-[-1px_0_0_var(--ws-line)]")}>
@@ -1089,7 +1089,7 @@ export default function ManagementConnectionSocket() {
                               actions={[
                                 row.accepted === "pending" && { key: "approve", label: t("ui.connect.approve", { defaultValue: "Duyệt" }), icon: CheckCircleIcon, onClick: () => onApproveInfoClient(row) },
                                 row.accepted === "rejected" && row.status === "active" && { key: "resume", label: t("ui.connect.resume", { defaultValue: "Duyệt lại" }), icon: CheckCircleIcon, onClick: () => handleResume(row) },
-                                row.accepted !== "unregistered" && { key: "move", label: t("ui.connect.move_seat", { defaultValue: "Đổi vị trí" }), icon: ArrowsRightLeftIcon, onClick: () => openAction(Constants.ACTION_UPDATE, row) },
+                                { key: "move", label: t("ui.connect.move_seat", { defaultValue: "Đổi vị trí" }), icon: ArrowsRightLeftIcon, onClick: () => openAction(Constants.ACTION_UPDATE, row) },
                                 row.accepted === "approved" && { key: "suspend", label: t("ui.connect.suspend", { defaultValue: "Tạm ngưng" }), icon: PauseCircleIcon, onClick: () => handleSuspend(row) },
                                 // Figma S7a: gửi tin tới giám định – máy chủ/ứng dụng giám định chưa hỗ trợ → khoá có lý do
                                 { key: "msg", label: t("ui.connect.send_msg", { defaultValue: "Gửi tin" }), icon: ChatBubbleLeftEllipsisIcon, disabled: true, disabledReason: notSupported },

@@ -257,6 +257,16 @@ export default function ManagementConnectionSocket() {
       }
     }
 
+    // Máy chủ tự trả ghế cho giám định vừa nối lại sau khi rớt mạng → bỏ cảnh báo mất kết nối của ghế đó
+    const restored = response.data?.restored;
+    if (restored && Number(restored.referrer) > 0) {
+      setLostSeats((m) => {
+        const n = { ...m };
+        delete n[Number(restored.referrer)];
+        return n;
+      });
+    }
+
     if (response.status === 200 && response.data?.ls_conn) {
       // Refresh lại danh sách sau khi thực hiện action
       const deviceList = response.data.ls_conn || {};

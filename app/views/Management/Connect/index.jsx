@@ -1,14 +1,22 @@
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useMemo, useState, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import CustomTable from "../../../components/CustomTable";
-import Button from "../../../components/Button";
-import Modal from "../../../components/Modal";
+import {
+  ArrowPathIcon,
+  ArrowsRightLeftIcon,
+  ArrowDownTrayIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  PowerIcon,
+  QrCodeIcon,
+} from "@heroicons/react/24/outline";
 import DisconnectForm from "./Forms/DisconnectForm";
 import NotificationForm from "./Forms/NotificationForm";
 import UpdateForm from "./Forms/UpdateForm";
 import CreateRoomForm from "./Forms/CreateRoomForm";
+import SeatCard, { ApprovalPill, ConnectionPill } from "./components/SeatCard";
+import { fetchRoomQr, downloadRoomQr } from "./components/roomQr";
+import PanelModal from "../DataSync/components/PanelModal";
 import { Constants, LIST_JUDGE_PRORMISSION } from "../../../common/Constants";
-import Utils from "../../../common/Utils";
 import IpMasker from "../../../common/IpMasker";
 import { useSelector, useDispatch } from "react-redux";
 import {
@@ -25,21 +33,30 @@ import {
 import { useStore } from "react-redux";
 import useConfirmModal from "../../../hooks/useConfirmModal";
 import ConfirmModal from "../../../components/ConfirmModal";
+import { Btn, Card, EmptyState, PageHeader, Pill, SectionTitle, cx, ui } from "../../../components/ui";
+
+const MAX_SEATS = 7;
+const DEFAULT_SEATS = 5;
 
 export default function ManagementConnectionSocket() {
   const { t } = useTranslation();
   // @ts-ignore
   const socket = useSelector((state) => state.socket);
+  // Số giám định theo cấu hình hệ thống (nếu đã tải)
+  // @ts-ignore
+  const configJudgeCount = useSelector((state) => state.configSystem?.data?.so_giam_dinh);
   const dispatch = useDispatch();
   const store = useStore();
 
-  const [page, setPage] = useState(1);
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(false);
   const [openActions, setOpenActions] = useState(null);
   const [isReconnecting, setIsReconnecting] = useState(false);
   const [showCreateRoom, setShowCreateRoom] = useState(false);
   const [currentRoom, setCurrentRoom] = useState(null);
+  const [roomQr, setRoomQr] = useState("");
+  const [showAllDevices, setShowAllDevices] = useState(false);
+  const [pendingSeat, setPendingSeat] = useState({}); // { socket_id: seat }
 
   // Modal hook
   const { modalProps, showConfirm, showAlert, showError, showSuccess } =
@@ -66,7 +83,6 @@ export default function ManagementConnectionSocket() {
           setupSocketListeners(store);
         } else {
           console.log("Socket already connected");
-          // await dispatch(connectSocket('admin'));
         }
 
         // Load room từ localStorage
@@ -105,19 +121,58 @@ export default function ManagementConnectionSocket() {
     };
 
     initSocket();
-
-    // Cleanup function
-    return () => {
-      // Không disconnect socket khi unmount vì có thể cần dùng ở component khác
-    };
   }, [dispatch, store]); // Chỉ chạy 1 lần khi mount
+
+  // Lấy mã QR của phòng hiện tại cho thẻ phòng
+  useEffect(() => {
+    let cancelled = false;
+    setRoomQr("");
+    if (!currentRoom?.room_id) return undefined;
+    fetchRoomQr(currentRoom.room_id)
+      .then((qr) => {
+        if (!cancelled) setRoomQr(qr || null); // null = không tạo được
+      })
+      .catch((error) => {
+        console.error("Error generating QR code:", error);
+        if (!cancelled) setRoomQr(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentRoom?.room_id]);
+
+  const mapDevice = (conn, index, serverIp) => ({
+    order: index + 1,
+    device_name: conn.device_name ?? "",
+    judge_permission: conn.referrer
+      ? LIST_JUDGE_PRORMISSION.find((item) => item.key === Number(conn.referrer))?.label
+      : t("connection.not_assigned"),
+    device_code: conn.device_id || conn.socket_id,
+    device_ip: conn.client_ip || "N/A",
+    ...(serverIp !== undefined ? { server_ip: serverIp } : {}),
+    status: conn.connect_status_code === "CONNECTED" ? "active" : "inactive",
+    accepted:
+      conn.register_status_code === "CONNECTED"
+        ? "approved"
+        : conn.register_status_code === "PROCESSING"
+          ? "pending"
+          : conn.register_status_code === "ADMIN"
+            ? "admin"
+            : "rejected",
+    // Lưu thêm thông tin gốc để sử dụng cho các action
+    socket_id: conn.socket_id,
+    room_id: conn.room_id,
+    permission: conn.permission,
+    token: conn.token,
+    rawData: conn,
+    referrer: conn.referrer,
+  });
 
   // Lắng nghe response từ server khi fetch danh sách thiết bị
   const serverIpHash = useRef();
   useSocketEvent("RES_ROOM_ADMIN", (response) => {
     // Kiểm tra nếu response từ ADMIN_FETCH_CONN
     if (response.path === "ADMIN_FETCH_CONN" && response.status === 200) {
-      // Chuyển đổi MapConn object thành array
       const deviceList = response.data.ls_conn || {};
       // Tìm admin_ip từ item có register_status_code === "ADMIN"
       const adminItem = Object.values(deviceList).find(
@@ -131,35 +186,7 @@ export default function ManagementConnectionSocket() {
           (ele) =>
             ele?.register_status_code !== "ADMIN" || ele?.device_ip != "::1",
         )
-        .map((conn, index) => ({
-          order: index + 1,
-          device_name: conn.device_name ?? "",
-          judge_permission: conn.referrer
-            ? LIST_JUDGE_PRORMISSION.find(
-              (item) => item.key === Number(conn.referrer),
-            ).label
-            : t("connection.not_assigned"),
-          device_code: conn.device_id || conn.socket_id,
-          device_ip: conn.client_ip || "N/A",
-          server_ip: serverIp, // Thêm server IP
-          status:
-            conn.connect_status_code === "CONNECTED" ? "active" : "inactive",
-          accepted:
-            conn.register_status_code === "CONNECTED"
-              ? "approved"
-              : conn.register_status_code === "PROCESSING"
-                ? "pending"
-                : conn.register_status_code === "ADMIN"
-                  ? "admin"
-                  : "rejected",
-          // Lưu thêm thông tin gốc để sử dụng cho các action
-          socket_id: conn.socket_id,
-          room_id: conn.room_id,
-          permission: conn.permission,
-          token: conn.token,
-          rawData: conn,
-          referrer: conn.referrer,
-        }));
+        .map((conn, index) => mapDevice(conn, index, serverIp));
 
       setData(devices);
       setLoading(false);
@@ -171,33 +198,7 @@ export default function ManagementConnectionSocket() {
       const deviceList = response.data.ls_conn || {};
       const devices = Object.values(deviceList)
         ?.filter((ele) => ele?.register_status_code !== "ADMIN")
-        .map((conn, index) => ({
-          order: index + 1,
-          device_name: conn.device_name ?? "",
-          judge_permission: conn.referrer
-            ? LIST_JUDGE_PRORMISSION.find(
-              (item) => item.key === Number(conn.referrer),
-            ).label
-            : t("connection.not_assigned"),
-          device_code: conn.device_id || conn.socket_id,
-          device_ip: conn.client_ip || "N/A",
-          status:
-            conn.connect_status_code === "CONNECTED" ? "active" : "inactive",
-          accepted:
-            conn.register_status_code === "CONNECTED"
-              ? "approved"
-              : conn.register_status_code === "PROCESSING"
-                ? "pending"
-                : conn.register_status_code === "ADMIN"
-                  ? "admin"
-                  : "rejected",
-          socket_id: conn.socket_id,
-          room_id: conn.room_id,
-          permission: conn.permission,
-          token: conn.token,
-          rawData: conn,
-          referrer: conn.referrer,
-        }));
+        .map((conn, index) => mapDevice(conn, index));
       setData(devices);
       setLoading(false);
     }
@@ -208,370 +209,66 @@ export default function ManagementConnectionSocket() {
     console.log("Receive from client:", response);
   });
 
-  // Action configurations với icons và colors - Redesigned
-  const listActions = [
-    {
-      key: Constants.ACTION_CONNECT_KH,
-      btnText: t("connection.activate"),
-      titleModal: t("connection.activate_device"),
-      icon: (
-        <svg
-          className="w-4 h-4"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2.5}
-            d="M5 13l4 4L19 7"
-          />
-        </svg>
-      ),
-      color: "bg-emerald-600 hover:bg-emerald-700 shadow-emerald-500/20",
-      textColor: "text-white",
-      description: t("connection.activate_mobile"),
-      callback: (row) => onApproveInfoClient(row),
-    },
-    {
-      key: Constants.ACTION_CONNECT_GD,
-      titleModal: t("connection.register_referee"),
-      btnText: t("connection.register_referee_short"),
-      icon: (
-        <svg
-          className="w-4 h-4"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2.5}
-            d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-          />
-        </svg>
-      ),
-      color: "bg-blue-600 hover:bg-blue-700 shadow-blue-500/20",
-      textColor: "text-white",
-      description: t("connection.register_referee_desc"),
-      callback: (row) => {
-        setOpenActions({
-          isOpen: true,
-          key: Constants.ACTION_UPDATE,
-          row: row,
-        });
-      },
-    },
-    {
-      key: Constants.ACTION_CONNECT_DIS,
-      titleModal: t("connection.disconnect_device"),
-      btnText: t("connection.disconnect"),
-      icon: (
-        <svg
-          className="w-4 h-4"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2.5}
-            d="M6 18L18 6M6 6l12 12"
-          />
-        </svg>
-      ),
-      color: "bg-rose-500 hover:bg-rose-600 shadow-rose-500/20",
-      textColor: "text-white",
-      description: t("connection.disconnect_device"),
-      callback: (row) => {
-        setOpenActions({
-          isOpen: true,
-          key: Constants.ACTION_CONNECT_DIS,
-          row: row,
-        });
-      },
-    },
-    {
-      key: Constants.ACTION_CONNECT_MSG,
-      titleModal: t("connection.send_notification"),
-      btnText: t("connection.notification"),
-      icon: (
-        <svg
-          className="w-4 h-4"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2.5}
-            d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z"
-          />
-        </svg>
-      ),
-      color: "bg-blue-600 hover:bg-blue-700 shadow-blue-500/20",
-      textColor: "text-white",
-      description: t("connection.send_notification_to_referee"),
-      callback: (row) => {
-        setOpenActions({
-          isOpen: true,
-          key: Constants.ACTION_CONNECT_MSG,
-          row: row,
-        });
-      },
-    },
-  ];
+  // ----- Dữ liệu suy ra cho giao diện -----
+  const clientDevices = useMemo(() => data.filter((d) => d.accepted !== "admin"), [data]);
+  const pendingDevices = useMemo(() => clientDevices.filter((d) => d.accepted === "pending"), [clientDevices]);
 
-  // Helper: Tìm action config theo key (tránh duplicate code)
-  const getActionConfig = (key) => {
-    return listActions.find((action) => action.key === key);
+  const maxAssigned = useMemo(
+    () => clientDevices.reduce((m, d) => Math.max(m, Number(d.referrer) || 0), 0),
+    [clientDevices],
+  );
+  const seatCount = Math.min(
+    MAX_SEATS,
+    Math.max(Number(configJudgeCount) || 0, maxAssigned) || DEFAULT_SEATS,
+  );
+  const seats = useMemo(() => Array.from({ length: seatCount }, (_, i) => i + 1), [seatCount]);
+
+  // Thiết bị (đã duyệt / không phải chờ) đang giữ từng vị trí – ưu tiên thiết bị đã duyệt & trực tuyến
+  const seatDevice = useMemo(() => {
+    const map = {};
+    const rank = (d) => (d.accepted === "approved" ? 2 : 0) + (d.status === "active" ? 1 : 0);
+    clientDevices.forEach((d) => {
+      const s = Number(d.referrer) || 0;
+      if (!s || d.accepted === "pending" || d.accepted === "rejected") return;
+      if (!map[s] || rank(d) > rank(map[s])) map[s] = d;
+    });
+    return map;
+  }, [clientDevices]);
+
+  const emptySeats = seats.filter((s) => !seatDevice[s]);
+  const onlineCount = seats.filter((s) => seatDevice[s]?.status === "active").length;
+  const offlineCount = seats.filter((s) => seatDevice[s] && seatDevice[s].status !== "active").length;
+
+  // Gợi ý vị trí mặc định cho thiết bị chờ duyệt: lần lượt các ghế trống
+  const defaultSeatFor = (device) => {
+    const idx = pendingDevices.findIndex((d) => d.socket_id === device.socket_id);
+    return emptySeats[idx] ?? "";
+  };
+  const getPendingSeat = (device) =>
+    pendingSeat[device.socket_id] !== undefined ? pendingSeat[device.socket_id] : defaultSeatFor(device);
+
+  const maskId = (device, index) => IpMasker.mask(device?.device_ip, "hash", index, device?.device_name);
+
+  const openAction = (key, row) => setOpenActions({ isOpen: true, key, row });
+  const closeAction = () => setOpenActions({ ...openActions, isOpen: false });
+
+  const ACTION_TITLES = {
+    [Constants.ACTION_CONNECT_DIS]: t("connection.disconnect_device"),
+    [Constants.ACTION_CONNECT_MSG]: t("connection.send_notification_to_referee"),
+    [Constants.ACTION_UPDATE]: t("ui.connect.update_title", { defaultValue: "Đổi vị trí / cập nhật thiết bị" }),
   };
 
-  const columns = [
-    {
-      title: "STT",
-      key: "order",
-      render: (row) => (
-        <span className="font-bold text-blue-900 dark:text-blue-100 opacity-60">
-          {row.order}
-        </span>
-      ),
-    },
-    {
-      title: t("connection.referee"),
-      key: "judge_permission",
-      render: (row) => (
-        <div className="flex items-center gap-2">
-          {row.referrer ? (
-            <div className="px-3 py-1 bg-blue-600 text-white text-[10px] font-black uppercase rounded shadow-sm">
-              {t("connection.referee")} {row.referrer}
-            </div>
-          ) : (
-            <div className="px-3 py-1 bg-gray-100 dark:bg-gray-800 text-gray-400 text-[10px] font-black uppercase rounded border border-gray-200 dark:border-gray-700">
-              {t("connection.not_assigned")}
-            </div>
-          )}
-        </div>
-      ),
-    },
-    {
-      title: t("connection.device_name"),
-      key: "device_name",
-      render: (row) => (
-        <span className="font-black text-blue-900 dark:text-blue-100 tracking-tight">
-          {row.device_name || t("connection.device_unnamed")}
-        </span>
-      ),
-    },
-    {
-      title: "Mã định danh",
-      key: "device_ip",
-      render: (row, index) => {
-        const maskedIp = IpMasker.mask(
-          row.device_ip,
-          "hash",
-          index,
-          row.device_name,
-        );
-        return (
-          <span
-            className="inline-flex items-center gap-2 px-3 py-1.5 bg-blue-50/50 dark:bg-blue-900/20 border border-blue-100 dark:border-blue-800/50 rounded text-[10px] font-black font-mono text-blue-600 dark:text-blue-400 shadow-inner"
-            title={maskedIp.tooltip}
-          >
-            <svg
-              className="w-3.5 h-3.5"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2.5}
-                d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
-              />
-            </svg>
-            {maskedIp.display}
-          </span>
-        );
-      },
-    },
-    {
-      title: t("connection.connection_status"),
-      key: "status",
-      render: (row) => {
-        const isActive = row.status === "active";
-        return (
-          <div className="flex items-center gap-2">
-            <span className={`relative flex h-2 w-2`}>
-              {isActive && (
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              )}
-              <span
-                className={`relative inline-flex rounded-full h-2 w-2 ${isActive ? "bg-emerald-500" : "bg-gray-400"
-                  }`}
-              ></span>
-            </span>
-            <span
-              className={`text-[10px] font-black uppercase tracking-widest ${isActive
-                ? "text-emerald-600 dark:text-emerald-400"
-                : "text-gray-400"
-                }`}
-            >
-              {isActive ? t("connection.online") : t("connection.offline")}
-            </span>
-          </div>
-        );
-      },
-    },
-    {
-      title: t("connection.approval_status"),
-      key: "accepted",
-      render: (row) => {
-        const statusConfig = {
-          approved: {
-            bg: "bg-emerald-50 dark:bg-emerald-950/20",
-            text: "text-emerald-600 dark:text-emerald-400",
-            border: "border-emerald-100 dark:border-emerald-900/50",
-            label: t("connection.approved"),
-          },
-          pending: {
-            bg: "bg-amber-50 dark:bg-amber-950/20",
-            text: "text-amber-600 dark:text-amber-400",
-            border: "border-amber-100 dark:border-amber-900/50",
-            label: t("connection.pending"),
-          },
-          rejected: {
-            bg: "bg-rose-50 dark:bg-rose-950/20",
-            text: "text-rose-600 dark:text-rose-400",
-            border: "border-rose-100 dark:border-rose-900/50",
-            label: t("connection.rejected"),
-          },
-        };
-        const st = statusConfig[row.accepted] || statusConfig.rejected;
-        return (
-          <span
-            className={`px-3 py-1 rounded text-[9px] font-black uppercase tracking-widest border ${st.bg} ${st.text} ${st.border}`}
-          >
-            {st.label}
-          </span>
-        );
-      },
-    },
-    {
-      title: t("connection.actions"),
-      key: "action",
-      align: "center",
-      render: (row) => {
-        if (row?.accepted == "admin") return null;
-        return (
-          <div className="flex items-center justify-center gap-2">
-            {listActions.map((action) => (
-              <button
-                key={action.key}
-                onClick={() => {
-                  console.log("🎯 Action clicked:", action.key, row);
-                  action.callback(row);
-                }}
-                className={`
-                  relative
-                  flex items-center justify-center
-                  h-9 w-9
-                  ${action.color}
-                  text-white
-                  rounded shadow-sm
-                  transition-all duration-300
-                  hover:scale-110 active:scale-90
-                  group
-                `}
-                title={action.description}
-              >
-                {/* Icon */}
-                <span className="flex-shrink-0">{action.icon}</span>
-
-                {/* Tooltip on hover */}
-                <div
-                  className="
-                    absolute bottom-full left-1/2 -translate-x-1/2 mb-2
-                    px-3 py-1.5 bg-gray-900 text-white text-[10px] font-black uppercase tracking-widest rounded
-                    opacity-0 group-hover:opacity-100
-                    pointer-events-none transition-all duration-300
-                    whitespace-nowrap z-50
-                    shadow-xl scale-90 group-hover:scale-100
-                    after:content-[''] after:absolute after:top-full after:left-1/2 after:-translate-x-1/2
-                    after:border-4 after:border-transparent after:border-t-gray-900
-                  "
-                >
-                  {action.description}
-                </div>
-              </button>
-            ))}
-          </div>
-        );
-      },
-    },
-  ];
-
   const renderContentModal = (openActions) => {
-    // console.log("openActions", openActions);
     switch (openActions?.key) {
-      case Constants.ACTION_CONNECT_KH:
-        return (
-          <div className="text-center">
-            <div className="">{t("connection.activate_mobile")}</div>
-            <div className="flex items-center justify-center my-6">
-              {/* fake QR code */}
-              {false ? (
-                <div className="bg-slate-400 min-h-24 min-w-24 rounded border-2 border-black flex items-center justify-center">
-                  QR
-                </div>
-              ) : (
-                <div className="bg-slate-400 min-h-24 min-w-24 rounded border-2 border-black flex items-center justify-center">
-                  QR
-                </div>
-              )}
-            </div>
-            <Button
-              className="min-w-32"
-              variant="secondary"
-              onClick={() => setOpenActions({ ...openActions, isOpen: false })}
-            >
-              {t("common.close")}
-            </Button>
-          </div>
-        );
-      case Constants.ACTION_CONNECT_GD:
-        return (
-          <div className="text-center">
-            <div className="">{t("connection.register_referee")}</div>
-            <div className="flex items-center justify-center my-6">
-              {/* fake QR code */}
-              <div className="bg-slate-400 min-h-24 min-w-24 rounded border-2 border-black flex items-center justify-center">
-                QR
-              </div>
-            </div>
-            <Button
-              className="min-w-32"
-              variant="secondary"
-              onClick={() => setOpenActions({ ...openActions, isOpen: false })}
-            >
-              {t("common.close")}
-            </Button>
-          </div>
-        );
       case Constants.ACTION_CONNECT_DIS:
         return (
           <DisconnectForm
             data={openActions?.row}
-            onAgree={(formData) => {
-              setOpenActions({ ...openActions, isOpen: false });
+            onAgree={() => {
+              closeAction();
               handleRefresh();
             }}
-            onGoBack={() => setOpenActions({ ...openActions, isOpen: false })}
+            onGoBack={closeAction}
           />
         );
       case Constants.ACTION_CONNECT_MSG:
@@ -580,10 +277,10 @@ export default function ManagementConnectionSocket() {
             data={openActions?.row}
             onAgree={(formData) => {
               console.log("NotificationForm", formData);
-              setOpenActions({ ...openActions, isOpen: false });
+              closeAction();
               handleRefresh();
             }}
-            onGoBack={() => setOpenActions({ ...openActions, isOpen: false })}
+            onGoBack={closeAction}
           />
         );
       case Constants.ACTION_UPDATE:
@@ -591,7 +288,7 @@ export default function ManagementConnectionSocket() {
           <UpdateForm
             data={openActions?.row}
             onAgree={(formData) => onUpdateInfoClient(formData, openActions)}
-            onGoBack={() => setOpenActions({ ...openActions, isOpen: false })}
+            onGoBack={closeAction}
           />
         );
       default:
@@ -599,9 +296,8 @@ export default function ManagementConnectionSocket() {
     }
   };
 
-  // 1. Kích hoạt client/mobile
+  // 1. Kích hoạt (phê duyệt) thiết bị
   const onApproveInfoClient = (row) => {
-    // Phê duyệt kết nối thiết bị
     if (row && row?.socket_id && row?.room_id) {
       emitSocketEvent("APPROVED", {
         socket_id: row.socket_id,
@@ -611,7 +307,71 @@ export default function ManagementConnectionSocket() {
     }
   };
 
-  // 2. Cập nhật thông tin kết nối client/mobile
+  // 1b. Phê duyệt + xếp vào vị trí giám định (2 bước tuần tự: APPROVED rồi REQ_MSG_ADMIN gán referrer)
+  const approveToSeat = (row, seat) => {
+    if (!row?.socket_id || !row?.room_id) return;
+    emitSocketEvent("APPROVED", {
+      socket_id: row.socket_id,
+      room_id: row.room_id,
+    });
+    if (seat) {
+      emitSocketEvent("REQ_MSG_ADMIN", {
+        referrer: Number(seat),
+        socket_id: row.socket_id,
+        room_id: row.room_id,
+        device_name: row.device_name,
+        accepted: "approved",
+        status: "active",
+      });
+    }
+  };
+
+  const handleApprovePending = (row) => {
+    approveToSeat(row, getPendingSeat(row));
+    setPendingSeat((prev) => {
+      const next = { ...prev };
+      delete next[row.socket_id];
+      return next;
+    });
+    handleRefresh();
+  };
+
+  // Duyệt tất cả: lần lượt, tự xếp vào ghế trống theo thứ tự (hết ghế trống thì chỉ duyệt)
+  const handleApproveAll = () => {
+    const free = [...emptySeats];
+    pendingDevices.forEach((row) => {
+      approveToSeat(row, free.shift() || null);
+    });
+    setPendingSeat({});
+    handleRefresh();
+  };
+
+  // Từ chối thiết bị chờ duyệt (cùng luồng "Mức độ phê duyệt = Từ chối" của form cập nhật)
+  const handleRejectPending = async (row) => {
+    const ok = await showConfirm(
+      t("ui.connect.confirm_reject", {
+        name: row.device_name || t("connection.device_unnamed"),
+        defaultValue: "Từ chối thiết bị “{{name}}”?",
+      }),
+      {
+        title: t("connection.reject"),
+        confirmText: t("connection.reject"),
+        cancelText: t("common.cancel"),
+      },
+    );
+    if (!ok || !row?.socket_id || !row?.room_id) return;
+    emitSocketEvent("REQ_MSG_ADMIN", {
+      referrer: row.referrer,
+      socket_id: row.socket_id,
+      room_id: row.room_id,
+      device_name: row.device_name,
+      accepted: "rejected",
+      status: row.status,
+    });
+    handleRefresh();
+  };
+
+  // 2. Cập nhật thông tin kết nối thiết bị
   const onUpdateInfoClient = (formData, openActions) => {
     setOpenActions({ ...openActions, isOpen: false });
     emitSocketEvent("REQ_MSG_ADMIN", {
@@ -632,15 +392,15 @@ export default function ManagementConnectionSocket() {
     setLoading(false);
   };
 
-  // Hàm ngắt tất cả kết nối thiết bị
+  // Hàm ngắt tất cả kết nối thiết bị (không đụng tới máy quản trị)
   const handleTurnOffAll = async () => {
-    if (data.length === 0) {
+    if (clientDevices.length === 0) {
       await showAlert(t("connection.no_devices_to_disconnect"));
       return;
     }
 
     const confirmDisconnect = await showConfirm(
-      t("connection.confirm_disconnect_all", { count: data.length }),
+      t("connection.confirm_disconnect_all", { count: clientDevices.length }),
       {
         title: t("connection.confirm_disconnect"),
         confirmText: t("connection.disconnect"),
@@ -651,7 +411,7 @@ export default function ManagementConnectionSocket() {
     if (confirmDisconnect) {
       setLoading(true);
       // Ngắt kết nối từng thiết bị
-      data.forEach((device) => {
+      clientDevices.forEach((device) => {
         if (device.socket_id && device.room_id) {
           emitSocketEvent("DISCONNECT_CLIENT", {
             socket_id: device.socket_id,
@@ -672,8 +432,14 @@ export default function ManagementConnectionSocket() {
 
   // Hàm tạo lại kết nối socket
   const handleRecreateConnection = async () => {
+    // Cảnh báo rõ: khởi động lại kết nối của bảng điểm làm máy chủ ngắt TOÀN BỘ giám định trong phòng
+    const judgeCount = clientDevices.filter((d) => d.status === "active").length;
     const confirmReconnect = await showConfirm(
-      t("connection.confirm_reconnect_message"),
+      t("ui.connect.confirm_restart_judges", {
+        count: judgeCount,
+        defaultValue:
+          "Khởi động lại kết nối sẽ NGẮT tất cả {{count}} điện thoại giám định đang kết nối.\n\nSau đó mỗi giám định phải mở lại ứng dụng (quét lại mã QR nếu cần), bấm Đăng ký và được duyệt lại vào vị trí.",
+      }),
       {
         title: t("connection.confirm_reconnect"),
         confirmText: t("connection.recreate"),
@@ -686,24 +452,10 @@ export default function ManagementConnectionSocket() {
       setLoading(true);
 
       try {
-        console.log("Bắt đầu tạo lại kết nối socket...");
-
-        // Bước 1: Ngắt kết nối hiện tại
-        console.log("1. Ngắt kết nối socket hiện tại...");
         await dispatch(disconnectSocket());
-
-        // Đợi 500ms để đảm bảo socket đã ngắt hoàn toàn
         await new Promise((resolve) => setTimeout(resolve, 500));
-
-        // Bước 2: Tạo kết nối mới
-        console.log("2. Tạo kết nối socket mới...");
         await dispatch(connectSocket("admin"));
-
-        // Đợi 500ms để socket kết nối
         await new Promise((resolve) => setTimeout(resolve, 500));
-
-        // Bước 3: Đăng ký lại admin vào room
-        console.log("3. Đăng ký admin vào room...");
         if (currentRoom) {
           emitSocketEvent("REGISTER_ROOM_ADMIN", {
             room_id: currentRoom.room_id,
@@ -711,12 +463,7 @@ export default function ManagementConnectionSocket() {
             permission: 9,
           });
         }
-
-        // Đợi 500ms rồi refresh
         await new Promise((resolve) => setTimeout(resolve, 500));
-
-        // Bước 4: Refresh danh sách
-        console.log("4. Refresh danh sách thiết bị...");
         emitSocketEvent("ADMIN_FETCH_CONN", {});
       } catch (error) {
         console.error("Lỗi khi tạo lại kết nối:", error);
@@ -730,332 +477,415 @@ export default function ManagementConnectionSocket() {
 
   // Hàm tạo/sử dụng room
   const handleCreateRoom = async (roomData) => {
-    // Lưu vào localStorage
     localStorage.setItem("admin_room", JSON.stringify(roomData));
     setCurrentRoom(roomData);
     setShowCreateRoom(false);
-    // Kết nối đến room
     setLoading(true);
     try {
-      console.log("Bắt đầu tạo lại kết nối socket...");
-
-      // Bước 1: Ngắt kết nối hiện tại
-      console.log("1. Ngắt kết nối socket hiện tại...");
       await dispatch(disconnectSocket());
-
-      // Đợi 500ms để đảm bảo socket đã ngắt hoàn toàn
       await new Promise((resolve) => setTimeout(resolve, 500));
-
-      // Bước 2: Tạo kết nối mới
-      console.log("2. Tạo kết nối socket mới...");
       await dispatch(connectSocket("admin"));
-
-      // Đợi 500ms để socket kết nối
       await new Promise((resolve) => setTimeout(resolve, 500));
-
-      // Bước 3: Đăng ký lại admin vào room
-      console.log("3. Đăng ký admin vào room...");
-      if (currentRoom) {
+      // Đăng ký admin vào phòng vừa chọn (dùng roomData – state currentRoom chưa kịp cập nhật)
+      if (roomData) {
         emitSocketEvent("REGISTER_ROOM_ADMIN", {
-          room_id: currentRoom.room_id,
-          uuid_desktop: currentRoom.uuid_desktop,
+          room_id: roomData.room_id,
+          uuid_desktop: roomData.uuid_desktop,
           permission: 9,
         });
       }
-
-      // Đợi 500ms rồi refresh
       await new Promise((resolve) => setTimeout(resolve, 500));
-
-      // Bước 4: Refresh danh sách
-      console.log("4. Refresh danh sách thiết bị...");
       emitSocketEvent("ADMIN_FETCH_CONN", {});
-
-      console.log("Tạo lại kết nối socket thành công!");
       await showSuccess(t("connection.reconnect_success"));
     } catch (error) {
       console.error("Lỗi khi tạo lại kết nối:", error);
-      await showError("Lỗi khi tạo lại kết nối socket. Vui lòng thử lại.");
+      await showError(t("connection.reconnect_error"));
     } finally {
       setLoading(false);
     }
   };
 
-  // Hàm mở modal tạo room mới
-  const handleOpenCreateRoom = () => {
-    setShowCreateRoom(true);
-  };
+  const handleOpenCreateRoom = () => setShowCreateRoom(true);
 
-  // Hàm xóa room hiện tại
-  const handleDeleteRoom = async () => {
-    const confirmDelete = await showConfirm(
-      t("connection.confirm_delete_room_message"),
-      {
-        title: t("connection.confirm_delete_room"),
-        confirmText: t("common.delete"),
-        cancelText: t("common.cancel"),
-      },
-    );
-    if (confirmDelete) {
-      localStorage.removeItem("admin_room");
-      setCurrentRoom(null);
-      setData([]);
-
-      // Disconnect socket
-      // dispatch(disconnectSocket());
-
-      // Hiển thị modal tạo room mới
-      setShowCreateRoom(true);
-      console.log("Deleted room");
+  const handleCloseCreateRoom = async () => {
+    // Chỉ cho phép đóng nếu đã có room
+    if (currentRoom) {
+      setShowCreateRoom(false);
+    } else {
+      await showAlert(t("connection.setup_room_required"));
     }
   };
 
+  const seatOptionLabel = (s) => {
+    const holder = seatDevice[s];
+    const name = t("ui.connect.seat_short", { n: s, defaultValue: "GĐ{{n}}" });
+    return holder
+      ? t("ui.connect.seat_taken", {
+          seat: name,
+          name: holder.device_name || t("connection.device_unnamed"),
+          defaultValue: "{{seat}} – đang có {{name}}",
+        })
+      : t("ui.connect.seat_free", { seat: name, defaultValue: "{{seat}} (đang trống)" });
+  };
+
   return (
-    <div className="w-full h-auto overflow-auto p-1 py-1">
-      {/* Room Info Bar - Premium Design */}
-      {currentRoom && (
-        <div className="bg-white dark:bg-gray-800 border-2 border-blue-50 dark:border-blue-900/30 rounded p-6 mb-6 shadow-xl shadow-blue-500/10 overflow-hidden relative group">
-          {/* Decorative background elements */}
-          <div className="absolute top-0 right-0 -translate-y-1/2 translate-x-1/4 w-64 h-64 bg-blue-600/5 dark:bg-blue-600/10 rounded-full blur-3xl group-hover:scale-125 transition-transform duration-700"></div>
-          <div className="absolute bottom-0 left-0 translate-y-1/2 -translate-x-1/4 w-48 h-48 bg-blue-600/5 dark:bg-blue-600/10 rounded-full blur-2xl group-hover:scale-125 transition-transform duration-700"></div>
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        className="!mb-0"
+        title={t("ui.connect.title", { defaultValue: "Kết nối giám định" })}
+        subtitle={t("ui.connect.subtitle", {
+          defaultValue: "Duyệt thiết bị, xếp vị trí giám định và theo dõi trạng thái kết nối",
+        })}
+        actions={
+          <>
+            {socket.connected ? (
+              <Pill tone="green" dot>
+                {t("ui.connect.server_online", { defaultValue: "Máy chủ trực tuyến" })}
+              </Pill>
+            ) : (
+              <Pill tone="red" dot>
+                {t("connection.server_disconnected")}
+              </Pill>
+            )}
+            <Btn icon={ArrowPathIcon} onClick={handleRefresh} disabled={loading}>
+              {loading ? t("connection.scanning") : t("connection.refresh_list")}
+            </Btn>
+            <Btn
+              icon={ArrowsRightLeftIcon}
+              onClick={handleRecreateConnection}
+              loading={isReconnecting}
+              disabled={loading || !currentRoom}
+            >
+              {isReconnecting ? t("connection.processing") : t("connection.restart_connection")}
+            </Btn>
+            <Btn icon={PowerIcon} variant="danger-outline" onClick={handleTurnOffAll}>
+              {t("ui.connect.disconnect_all", { defaultValue: "Ngắt tất cả" })}
+            </Btn>
+          </>
+        }
+      />
 
-          <div className="relative z-10 flex flex-col md:flex-row justify-between items-center gap-6">
-            <div className="flex flex-col md:flex-row items-center gap-10">
-              {/* Server Details */}
-              <div className="flex items-center gap-4">
-                <div className="w-14 h-14 bg-blue-600 rounded flex items-center justify-center text-white shadow-2xl shadow-blue-500/10 rotate-3 group-hover:rotate-0 transition-all duration-500">
-                  <svg
-                    className="w-8 h-8"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2.5}
-                      d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01"
-                    />
-                  </svg>
-                </div>
-                <div>
-                  <div className="text-[10px] font-black text-blue-400 uppercase tracking-widest mb-1.5 opacity-60">
-                    {t("connection.server_address")}
-                  </div>
-                  <div className="font-mono font-black text-blue-900 dark:text-blue-100 text-xl tracking-tight leading-none">
-                    {serverIpHash.current?.display}
-                  </div>
-                </div>
-              </div>
-
-              {/* Status Section */}
-              <div className="flex flex-col items-center md:items-start">
-                <div className="text-[10px] font-black text-blue-400 uppercase tracking-widest mb-2 opacity-60">
-                  {t("connection.system_status")}
-                </div>
-                {socket.connected ? (
-                  <div className="flex items-center gap-2.5 px-4 py-2 bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-900/50 rounded shadow-inner shadow-emerald-500/5">
-                    <div className="relative flex h-2.5 w-2.5">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
-                    </div>
-                    <span className="text-[11px] font-black text-emerald-700 dark:text-emerald-400 uppercase tracking-widest">
-                      {t("connection.online_connected")}
-                    </span>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-2.5 px-4 py-2 bg-rose-50 dark:bg-rose-950/20 border border-rose-100 dark:border-rose-900/50 rounded">
-                    <div className="w-2.5 h-2.5 bg-rose-500 rounded-full shadow-lg shadow-rose-500/10"></div>
-                    <span className="text-[11px] font-black text-rose-700 dark:text-rose-400 uppercase tracking-widest">
-                      {t("connection.server_disconnected")}
-                    </span>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Room ID Badge */}
-            {/* <div className="px-6 py-4 bg-blue-50/50 dark:bg-blue-900/10 border-2 border-dashed border-blue-200 dark:border-blue-800 rounded flex flex-col items-center md:items-end justify-center min-w-[200px]">
-              <div className="text-[10px] font-black text-blue-400 uppercase tracking-widest mb-1.5 opacity-60">
-                Mã định danh Room
-              </div>
-              <div className="text-2xl font-black text-blue-600 dark:text-blue-400 tracking-[0.2em] leading-none">
-                {currentRoom.room_id || "N/A"}
-              </div>
-            </div> */}
+      {/* Phòng + QR */}
+      {currentRoom ? (
+        <Card className="flex flex-wrap items-center gap-5">
+          <div className="flex h-[132px] w-[132px] shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-600">
+            {roomQr ? (
+              <img src={roomQr} alt={t("connection.qr_code")} className="h-full w-full object-contain" />
+            ) : roomQr === null ? (
+              <span className="px-2 text-center text-xs font-medium text-amber-700 dark:text-amber-300">
+                {t("ui.connect.qr_failed", { defaultValue: "Không tạo được mã QR – kiểm tra license" })}
+              </span>
+            ) : (
+              <span className={cx("px-2 text-center text-xs", ui.muted)}>
+                {t("ui.connect.qr_loading", { defaultValue: "Đang tạo mã QR…" })}
+              </span>
+            )}
           </div>
-        </div>
+          <div className="flex min-w-[240px] flex-1 flex-col gap-1.5">
+            <div className={cx("text-[13px] font-semibold", ui.muted)}>
+              {t("ui.connect.scan_hint", { defaultValue: "Giám định quét mã để vào phòng" })}
+            </div>
+            <div className={cx("text-xl font-bold", ui.text)}>
+              {t("connection.server_address")}:{" "}
+              <span className="font-mono" title={serverIpHash.current?.tooltip}>
+                {serverIpHash.current?.display || "—"}
+              </span>
+            </div>
+            <div className={cx("text-sm", ui.muted)}>
+              {t("ui.connect.summary_seats", { count: seatCount, defaultValue: "{{count}} vị trí" })}
+              {" · "}
+              <b className="text-emerald-700 dark:text-emerald-400">
+                {t("ui.connect.summary_online", { count: onlineCount, defaultValue: "{{count}} trực tuyến" })}
+              </b>
+              {" · "}
+              <b className={offlineCount ? "text-red-700 dark:text-red-400" : ""}>
+                {t("ui.connect.summary_offline", { count: offlineCount, defaultValue: "{{count}} mất kết nối" })}
+              </b>
+              {" · "}
+              {t("ui.connect.summary_empty", { count: emptySeats.length, defaultValue: "{{count}} ghế trống" })}
+              {" · "}
+              <b className={pendingDevices.length ? "text-amber-700 dark:text-amber-400" : ""}>
+                {t("ui.connect.summary_pending", { count: pendingDevices.length, defaultValue: "{{count}} chờ duyệt" })}
+              </b>
+            </div>
+            <div className="mt-1.5 flex flex-wrap gap-2">
+              <Btn
+                size="sm"
+                icon={ArrowDownTrayIcon}
+                disabled={!roomQr}
+                onClick={() => downloadRoomQr(currentRoom.room_id, roomQr)}
+              >
+                {t("ui.connect.download_qr", { defaultValue: "Tải mã QR" })}
+              </Btn>
+              <Btn size="sm" icon={QrCodeIcon} onClick={handleOpenCreateRoom}>
+                {t("ui.connect.change_room", { defaultValue: "Đổi mã phòng" })}
+              </Btn>
+            </div>
+          </div>
+        </Card>
+      ) : (
+        <Card>
+          <EmptyState
+            icon={QrCodeIcon}
+            title={t("ui.connect.no_room", { defaultValue: "Chưa thiết lập phòng" })}
+            description={t("connection.setup_room_required")}
+            action={
+              <Btn variant="primary" icon={QrCodeIcon} onClick={handleOpenCreateRoom}>
+                {t("ui.connect.setup_room", { defaultValue: "Thiết lập phòng" })}
+              </Btn>
+            }
+          />
+        </Card>
       )}
 
-      {/* Action Toolbar - Premium Design */}
-      <div className="bg-white dark:bg-gray-800 rounded p-5 mb-8 shadow-xl shadow-blue-500/10 border border-blue-50 dark:border-blue-900/30">
-        <div className="flex flex-col lg:flex-row justify-between items-center gap-6">
-          {/* Left: Device Statistic */}
-          <div className="flex items-center gap-5">
-            <div className="w-12 h-12 bg-blue-100 dark:bg-blue-950 rounded flex items-center justify-center text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800/50">
-              <svg
-                className="w-6 h-6"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2.5}
-                  d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"
-                />
-              </svg>
-            </div>
-            <div>
-              <p className="text-[10px] font-black text-blue-400 uppercase tracking-widest leading-none mb-1.5">
-                {t("connection.connected_devices")}
-              </p>
-              <p className="text-2xl font-black text-blue-900 dark:text-blue-100 leading-none">
-                {data.length} <span className="text-xs font-bold text-blue-400">client</span>
-              </p>
-            </div>
+      {/* Chờ duyệt */}
+      {pendingDevices.length > 0 && (
+        <section
+          aria-labelledby="connect-pending-title"
+          className="flex flex-col gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/30"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="connect-pending-title" className="text-[15px] font-bold text-amber-900 dark:text-amber-200">
+              {t("ui.connect.pending_title", { count: pendingDevices.length, defaultValue: "Chờ duyệt ({{count}})" })}
+            </h2>
+            <Btn size="sm" variant="warning" onClick={handleApproveAll}>
+              {t("ui.connect.approve_all", { defaultValue: "Duyệt tất cả" })}
+            </Btn>
           </div>
-
-          {/* Right: Action Buttons Group */}
-          <div className="flex items-center gap-3">
-            {/* Refresh Button */}
-            <button
-              onClick={handleRefresh}
-              disabled={loading}
-              className="flex items-center gap-2.5 px-6 py-3.5 bg-blue-50 hover:bg-white dark:bg-blue-950 dark:hover:bg-blue-900 text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-800 rounded text-[10px] font-black uppercase tracking-widest shadow-sm hover:shadow-xl transition-all duration-300 active:scale-95 disabled:opacity-50"
-            >
-              <svg
-                className={`w-4 h-4 ${loading ? "animate-spin" : ""}`}
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
+          {pendingDevices.map((row) => {
+            const selectId = `seat-${row.socket_id}`;
+            const masked = maskId(row, row.order - 1);
+            const freeOpts = seats.filter((s) => !seatDevice[s]);
+            const takenOpts = seats.filter((s) => seatDevice[s]);
+            return (
+              <div
+                key={row.socket_id}
+                className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-white px-3 py-2.5 dark:border-amber-900/60 dark:bg-slate-800"
               >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={3}
-                  d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                />
-              </svg>
-              <span>{loading ? t("connection.scanning") : t("connection.refresh_list")}</span>
-            </button>
+                <div className="min-w-[200px] flex-1">
+                  <div className={cx("font-semibold", ui.text)}>
+                    {row.device_name || t("connection.device_unnamed")}
+                  </div>
+                  <div className={cx("text-[13px]", ui.muted)}>
+                    <span className="font-mono" title={masked.tooltip}>
+                      {masked.display}
+                    </span>
+                    {" · "}
+                    {row.status === "active"
+                      ? t("connection.online")
+                      : t("ui.connect.lost", { defaultValue: "Mất kết nối" })}
+                  </div>
+                </div>
+                <label htmlFor={selectId} className={cx("text-sm font-semibold", ui.muted)}>
+                  {t("ui.connect.assign_to", { defaultValue: "Xếp vào" })}
+                </label>
+                <select
+                  id={selectId}
+                  className={cx(ui.select, "!w-auto min-w-[180px]")}
+                  value={getPendingSeat(row)}
+                  onChange={(e) =>
+                    setPendingSeat((prev) => ({
+                      ...prev,
+                      [row.socket_id]: e.target.value ? Number(e.target.value) : "",
+                    }))
+                  }
+                >
+                  <option value="">{t("ui.connect.no_seat", { defaultValue: "Chưa xếp vị trí" })}</option>
+                  {freeOpts.map((s) => (
+                    <option key={s} value={s}>
+                      {seatOptionLabel(s)}
+                    </option>
+                  ))}
+                  {takenOpts.map((s) => (
+                    <option key={s} value={s}>
+                      {seatOptionLabel(s)}
+                    </option>
+                  ))}
+                </select>
+                <Btn size="sm" variant="success" onClick={() => handleApprovePending(row)}>
+                  {t("ui.connect.approve", { defaultValue: "Duyệt" })}
+                </Btn>
+                <Btn size="sm" variant="danger-outline" onClick={() => handleRejectPending(row)}>
+                  {t("connection.reject")}
+                </Btn>
+              </div>
+            );
+          })}
+        </section>
+      )}
 
-            {/* Scan QR Button */}
-            <button
-              onClick={handleOpenCreateRoom}
-              className="flex items-center gap-2.5 px-6 py-3.5 bg-blue-50 hover:bg-white dark:bg-blue-950 dark:hover:bg-blue-900 text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-800 rounded text-[10px] font-black uppercase tracking-widest shadow-sm hover:shadow-xl transition-all duration-300 active:scale-95"
-            >
-              <svg
-                className="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={3}
-                  d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"
-                />
-              </svg>
-              <span>{t("connection.create_room")}</span>
-            </button>
-
-            <div className="w-px h-10 bg-blue-50 dark:bg-blue-900 mx-2"></div>
-
-            {/* Reconnect Button */}
-            <button
-              onClick={handleRecreateConnection}
-              disabled={isReconnecting || loading || !currentRoom}
-              className="flex items-center gap-2.5 px-8 py-3.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-[10px] font-black uppercase tracking-widest shadow-xl shadow-blue-500/10 transition-all duration-300 active:scale-95 disabled:bg-gray-400 disabled:shadow-none"
-            >
-              <svg
-                className={`w-4 h-4 ${isReconnecting ? "animate-spin" : ""}`}
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={3}
-                  d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"
-                />
-              </svg>
-              <span>
-                {isReconnecting ? t("connection.processing") : t("connection.restart_connection")}
-              </span>
-            </button>
-          </div>
+      {/* Vị trí giám định */}
+      <section aria-labelledby="connect-seats-title" className="flex flex-col gap-2.5">
+        <h2 id="connect-seats-title" className={cx("text-[15px] font-semibold", ui.text)}>
+          {t("ui.connect.seats_title", { defaultValue: "Vị trí giám định" })}
+        </h2>
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
+          {seats.map((s) => {
+            const device = seatDevice[s];
+            return (
+              <SeatCard
+                key={s}
+                seat={s}
+                device={device}
+                maskedId={device ? maskId(device, device.order - 1) : null}
+                onMove={(row) => openAction(Constants.ACTION_UPDATE, row)}
+                onMessage={(row) => openAction(Constants.ACTION_CONNECT_MSG, row)}
+                onDisconnect={(row) => openAction(Constants.ACTION_CONNECT_DIS, row)}
+              />
+            );
+          })}
         </div>
-      </div>
-      <CustomTable
-        columns={columns}
-        data={data}
-        loading={loading}
-        page={page}
-        onPageChange={setPage}
-      // onRowDoubleClick={(row) => {
-      //   setOpenActions({ isOpen: true, key: Constants.ACTION_UPDATE, row: row });
-      // }}
-      />
-      {/* Action Modals */}
-      <Modal
-        isOpen={openActions?.isOpen || false}
-        onClose={() => setOpenActions({ ...openActions, isOpen: false })}
-        title={
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 bg-white/20 rounded flex items-center justify-center">
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-              </svg>
-            </div>
-            <span className="text-[11px] font-black uppercase tracking-[0.2em]">{getActionConfig(openActions?.key)?.titleModal || t("connection.update_data")}</span>
+      </section>
+
+      {/* Tất cả thiết bị (thu gọn) */}
+      <Card padded={false}>
+        <button
+          type="button"
+          aria-expanded={showAllDevices}
+          aria-controls="connect-all-devices"
+          onClick={() => setShowAllDevices((v) => !v)}
+          className="flex w-full items-center gap-2 px-4 py-3 text-left"
+        >
+          {showAllDevices ? (
+            <ChevronDownIcon className="h-4 w-4 text-slate-500" />
+          ) : (
+            <ChevronRightIcon className="h-4 w-4 text-slate-500" />
+          )}
+          <span className={cx("flex-1 text-[15px] font-semibold", ui.text)}>
+            {t("ui.connect.all_devices", { defaultValue: "Tất cả thiết bị" })}
+          </span>
+          <Pill tone="slate">{data.length}</Pill>
+        </button>
+        {showAllDevices && (
+          <div id="connect-all-devices" className="overflow-x-auto border-t border-slate-200 dark:border-slate-700">
+            {data.length === 0 ? (
+              <EmptyState
+                title={t("ui.connect.no_devices", { defaultValue: "Chưa có thiết bị nào kết nối" })}
+                description={t("ui.connect.scan_hint", { defaultValue: "Giám định quét mã để vào phòng" })}
+              />
+            ) : (
+              <table className={cx(ui.table, "min-w-[760px]")}>
+                <thead>
+                  <tr>
+                    <th scope="col" className={ui.th}>
+                      {t("connection.stt")}
+                    </th>
+                    <th scope="col" className={ui.th}>
+                      {t("ui.connect.seat_col", { defaultValue: "Vị trí" })}
+                    </th>
+                    <th scope="col" className={ui.th}>
+                      {t("connection.device_name")}
+                    </th>
+                    <th scope="col" className={ui.th}>
+                      {t("connection.device_id")}
+                    </th>
+                    <th scope="col" className={ui.th}>
+                      {t("connection.connection_status")}
+                    </th>
+                    <th scope="col" className={ui.th}>
+                      {t("connection.approval_status")}
+                    </th>
+                    <th scope="col" className={cx(ui.th, "text-right")}>
+                      {t("connection.actions")}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.map((row, index) => {
+                    const masked = maskId(row, index);
+                    return (
+                      <tr key={row.socket_id || index} className={ui.tr}>
+                        <td className={cx(ui.td, "tabular-nums")}>{row.order}</td>
+                        <td className={ui.td}>
+                          {Number(row.referrer) ? (
+                            <Pill tone="blue">
+                              {t("ui.connect.seat_short", { n: Number(row.referrer), defaultValue: "GĐ{{n}}" })}
+                            </Pill>
+                          ) : (
+                            <Pill tone="slate">{t("connection.not_assigned")}</Pill>
+                          )}
+                        </td>
+                        <td className={cx(ui.td, "font-semibold")}>
+                          {row.device_name || t("connection.device_unnamed")}
+                        </td>
+                        <td className={cx(ui.td, "font-mono")} title={masked.tooltip}>
+                          {masked.display}
+                        </td>
+                        <td className={ui.td}>
+                          <ConnectionPill status={row.status} />
+                        </td>
+                        <td className={ui.td}>
+                          <ApprovalPill accepted={row.accepted} />
+                        </td>
+                        <td className={cx(ui.td, "text-right")}>
+                          {row.accepted !== "admin" && (
+                            <div className="flex flex-wrap justify-end gap-1.5">
+                              {row.accepted === "pending" && (
+                                <Btn size="xs" variant="success" onClick={() => onApproveInfoClient(row)}>
+                                  {t("ui.connect.approve", { defaultValue: "Duyệt" })}
+                                </Btn>
+                              )}
+                              <Btn size="xs" onClick={() => openAction(Constants.ACTION_UPDATE, row)}>
+                                {t("ui.connect.move_seat", { defaultValue: "Đổi vị trí" })}
+                              </Btn>
+                              <Btn size="xs" onClick={() => openAction(Constants.ACTION_CONNECT_MSG, row)}>
+                                {t("ui.connect.send_msg", { defaultValue: "Gửi tin" })}
+                              </Btn>
+                              <Btn
+                                size="xs"
+                                variant="danger-outline"
+                                onClick={() => openAction(Constants.ACTION_CONNECT_DIS, row)}
+                              >
+                                {t("ui.connect.disconnect_short", { defaultValue: "Ngắt" })}
+                              </Btn>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
           </div>
+        )}
+      </Card>
+
+      {/* Hộp thoại thao tác trên thiết bị */}
+      <PanelModal
+        open={openActions?.isOpen || false}
+        onClose={closeAction}
+        title={ACTION_TITLES[openActions?.key] || t("connection.update_data")}
+        description={
+          openActions?.row
+            ? openActions.row.device_name || t("connection.device_unnamed")
+            : undefined
         }
-        headerClass="bg-gradient-to-r from-blue-600 to-blue-600 text-white !py-6 border-b-0"
+        closeLabel={t("common.close")}
       >
         {renderContentModal(openActions)}
-      </Modal>
+      </PanelModal>
 
-      {/* Create Room Modal */}
-      <Modal
-        isOpen={showCreateRoom}
-        onClose={async () => {
-          // Chỉ cho phép đóng nếu đã có room
-          if (currentRoom) {
-            setShowCreateRoom(false);
-          } else {
-            await showAlert(t("connection.setup_room_required"));
-          }
-        }}
+      {/* Thiết lập / đổi mã phòng */}
+      <PanelModal
+        open={showCreateRoom}
+        onClose={handleCloseCreateRoom}
+        size="xl"
         title={
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 bg-white/20 rounded flex items-center justify-center">
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01" />
-              </svg>
-            </div>
-            <span className="text-[11px] font-black uppercase tracking-[0.2em]">Cấu hình & Thiết lập máy chủ</span>
-          </div>
+          currentRoom
+            ? t("ui.connect.change_room", { defaultValue: "Đổi mã phòng" })
+            : t("ui.connect.setup_room", { defaultValue: "Thiết lập phòng" })
         }
-        headerClass="bg-gradient-to-r from-blue-700 to-blue-700 text-white !py-8 border-b-0"
-        width="1200px"
+        description={t("connection.server_setup")}
+        closeLabel={t("common.close")}
       >
         <CreateRoomForm
           onSubmit={handleCreateRoom}
-          onClose={async () => {
-            if (currentRoom) {
-              setShowCreateRoom(false);
-            } else {
-              await showAlert("Hệ thống yêu cầu Room ID để khởi chạy dịch vụ!");
-            }
-          }}
+          onClose={handleCloseCreateRoom}
           existingRoom={currentRoom}
         />
-      </Modal>
+      </PanelModal>
 
-      {/* Confirm Modal */}
       <ConfirmModal {...modalProps} />
     </div>
   );

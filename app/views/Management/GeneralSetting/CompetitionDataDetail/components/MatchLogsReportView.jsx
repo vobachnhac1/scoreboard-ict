@@ -32,9 +32,8 @@ export default function MatchLogsReportView({ row }) {
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 bg-white">
-        <div className="w-10 h-10 border-4 border-gray-100 border-t-black rounded-full animate-spin"></div>
-        <p className="mt-4 text-gray-500 font-bold uppercase text-[7pt] tracking-widest">{t("competition_detail.modals.preparing_logs")}</p>
+      <div className="py-16 text-center text-sm text-slate-500 dark:text-slate-400">
+        {t("competition_detail.modals.preparing_logs")}
       </div>
     );
   }

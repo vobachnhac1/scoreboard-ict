@@ -1,5 +1,5 @@
 ; ==========================================================
-; DIGISPORTS PROFESSIONAL INSTALLER SCRIPT
+; DigiSports professional installer script
 ; ==========================================================
 ; Tác giả: NhacVB
 ; Cập nhật ngày: 12/03/2026

@@ -40,12 +40,8 @@ export default function MatchReportView({ row, onClose }) {
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 bg-white dark:bg-gray-800">
-        <div className="relative w-16 h-16">
-          <div className="absolute inset-0 border-4 border-blue-600/20 rounded-full"></div>
-          <div className="absolute inset-0 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-        </div>
-        <p className="mt-6 text-gray-500 font-bold uppercase tracking-widest text-xs animate-pulse">{t("competition_detail.modals.preparing_report")}</p>
+      <div className="py-16 text-center text-sm text-slate-500 dark:text-slate-400">
+        {t("competition_detail.modals.preparing_report")}
       </div>
     );
   }

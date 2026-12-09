@@ -1,14 +1,34 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
-  activateLicense,
+  ArrowPathIcon,
+  CheckCircleIcon,
+  ArrowTopRightOnSquareIcon,
+  CheckIcon,
+  CloudIcon,
+  ExclamationTriangleIcon,
+  WifiIcon,
+  KeyIcon,
+  MinusIcon,
+  ShieldExclamationIcon,
+  TrashIcon,
+  XCircleIcon,
+} from "@heroicons/react/24/outline";
+import {
   checkLicenseStatus,
   setLicenseStatus,
   clearErrors,
+  revokeDeviceLicense,
 } from "../../config/redux/controller/licenseSlice";
-import LicenseStatus from "../../components/LicenseStatus";
+import { getPackageTier } from "../../components/FeatureLock";
+import { Btn, Card, Pill, ProgressBar, SectionTitle, cx, ui } from "../../components/ui";
+import { SUPPORT_PHONE, SUPPORT_PHONE_TEL, WEBSITE_URL } from "../../common/contact";
+import LicenseActivationForm, { Notice } from "./LicenseActivationForm";
+import ConfirmDialog from "./ConfirmDialog";
+import { PLAN_TIERS, fmtDate, getPlanFeatures, maskKey, remainingPercent, tierLabel } from "./licenseUtils";
+import { cloudApi, fmtDateTime, openCustomerPortal } from "../../common/cloudApi";
 
 export default function LicenseActivation() {
   const dispatch = useDispatch();
@@ -18,7 +38,7 @@ export default function LicenseActivation() {
   const {
     valid,
     activating,
-    activationError,
+    loading,
     daysRemaining,
     expirationDate,
     packageName,
@@ -26,13 +46,57 @@ export default function LicenseActivation() {
     licenseKey: currentLicenseKey,
     activationDate,
     online,
+    requireOnline,
+    deviceRemoved,
   } = useSelector((state) => state.license);
 
-  const [licenseKey, setLicenseKey] = useState("");
+  const isActivated = valid && !revoked;
+
   const [showSuccess, setShowSuccess] = useState(false);
   const [showActivationForm, setShowActivationForm] = useState(!valid);
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const [revokeMsg, setRevokeMsg] = useState(null); // { success, text }
+  const timers = useRef([]);
 
-  // Listen to license status from Electron
+  // Thông tin đám mây: khách hàng, lần xác thực online cuối, điện thoại giám định dùng chung
+  const [cloud, setCloud] = useState(null);
+  const [portalLoading, setPortalLoading] = useState(false);
+  const [portalError, setPortalError] = useState(null);
+  const [rechecking, setRechecking] = useState(false);
+  const loadCloud = useCallback(() => {
+    cloudApi.status().then(setCloud).catch(() => setCloud(null));
+  }, []);
+  useEffect(() => {
+    loadCloud();
+  }, [loadCloud, valid]);
+
+  const handleOpenPortal = async () => {
+    setPortalLoading(true);
+    setPortalError(null);
+    try {
+      await openCustomerPortal();
+    } catch (e) {
+      setPortalError(e.message);
+    } finally {
+      setPortalLoading(false);
+    }
+  };
+
+  // Kiểm tra lại online (heartbeat + kiểm tra bản quyền)
+  const handleRecheckOnline = async () => {
+    setRechecking(true);
+    try {
+      await cloudApi.heartbeat().catch(() => null);
+      await dispatch(checkLicenseStatus());
+      loadCloud();
+      // Thông báo / lệnh vừa nhận qua heartbeat → CloudNotifier hỏi lại ngay
+      window.dispatchEvent(new Event("cloud:refresh"));
+    } finally {
+      setRechecking(false);
+    }
+  };
+
+  // Listen to license status from Electron (+ kiểm tra lại khi đã có license – trước đây do LicenseStatus làm)
   useEffect(() => {
     if (window.electron && window.electron.onLicenseStatus) {
       window.electron.onLicenseStatus((data) => {
@@ -40,13 +104,15 @@ export default function LicenseActivation() {
         dispatch(setLicenseStatus(data));
       });
     }
+    if (valid) dispatch(checkLicenseStatus());
 
-    // Cleanup
     return () => {
       if (window.electron && window.electron.removeLicenseListeners) {
         window.electron.removeLicenseListeners();
       }
+      timers.current.forEach(clearTimeout);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dispatch]);
 
   // Update form visibility based on license status
@@ -54,30 +120,11 @@ export default function LicenseActivation() {
     setShowActivationForm(!valid || revoked);
   }, [valid, revoked]);
 
-  const handleActivate = async () => {
-    if (!licenseKey.trim()) {
-      return;
-    }
-
-    dispatch(clearErrors());
-    const result = await dispatch(activateLicense(licenseKey));
-
-    if (result.type === "license/activate/fulfilled") {
-      setShowSuccess(true);
-      setShowActivationForm(false);
-      setLicenseKey("");
-      
-      // Tự động chuyển về trang chủ sau 2 giây
-      setTimeout(() => {
-        navigate("/");
-      }, 2000);
-    }
-  };
-
-  const handleKeyPress = (e) => {
-    if (e.key === "Enter") {
-      handleActivate();
-    }
+  const handleActivated = () => {
+    setShowSuccess(true);
+    setShowActivationForm(false);
+    // Tự động chuyển về trang chủ sau 2 giây
+    timers.current.push(setTimeout(() => navigate("/"), 2000));
   };
 
   const handleChangeKey = () => {
@@ -86,211 +133,307 @@ export default function LicenseActivation() {
     dispatch(clearErrors());
   };
 
+  const handleCancelChange = () => {
+    setShowActivationForm(false);
+    dispatch(clearErrors());
+  };
+
+  const closeConfirm = useCallback(() => setConfirmRevoke(false), []);
+
+  const handleRevokeKey = async () => {
+    setConfirmRevoke(false);
+    const result = await dispatch(revokeDeviceLicense());
+    if (result.type === "license/revokeDevice/fulfilled") {
+      setRevokeMsg({ success: true, text: t("dashboard.revoke_success") });
+    } else {
+      setRevokeMsg({ success: false, text: result.payload || t("dashboard.revoke_error_default") });
+    }
+    timers.current.push(setTimeout(() => setRevokeMsg(null), 5000));
+  };
+
+  const currentTier = isActivated ? getPackageTier(packageName) : null;
+  const pct = remainingPercent(activationDate, expirationDate);
+  const planFeatures = getPlanFeatures(t);
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 dark:from-gray-900 dark:to-gray-800 p-4">
-      <div className="max-w-4xl mx-auto py-8">
-        {/* Logo & Title */}
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-20 h-20 bg-blue-600 rounded-full mb-4">
-            <svg
-              className="w-10 h-10 text-white"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
-              />
-            </svg>
-          </div>
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-2">
-            {t("license_activation.title")}
-          </h1>
-          <p className="text-gray-600 dark:text-gray-400">
-            {valid && !revoked
-              ? t("license_activation.manage_your_license")
-              : t("license_activation.enter_license_key")}
+    <div className="mx-auto flex max-w-5xl flex-col gap-4">
+      {revokeMsg && (
+        <Notice tone={revokeMsg.success ? "success" : "danger"} icon={revokeMsg.success ? CheckCircleIcon : XCircleIcon}>
+          {String(revokeMsg.text)}
+        </Notice>
+      )}
+      {requireOnline && (
+        <Notice
+          tone="warning"
+          icon={WifiIcon}
+          title={t("ui.cloud.require_online", "Cần kết nối internet để xác thực bản quyền")}
+        >
+          <p>
+            {t(
+              "ui.cloud.require_online_desc",
+              "Máy đã dùng ngoại tuyến quá lâu hoặc đồng hồ máy bị chỉnh lùi. Hãy kết nối internet rồi bấm Kiểm tra lại."
+            )}
           </p>
-        </div>
+          <Btn size="sm" className="mt-2" icon={ArrowPathIcon} onClick={handleRecheckOnline} loading={rechecking}>
+            {t("ui.cloud.recheck", "Kiểm tra lại")}
+          </Btn>
+        </Notice>
+      )}
+      {deviceRemoved && (
+        <Notice tone="danger" icon={ShieldExclamationIcon} title={t("ui.cloud.device_removed_title", "Máy này đã bị gỡ khỏi bản quyền")}>
+          {t("ui.cloud.device_removed_desc", "Bản quyền trên máy chủ không còn gắn với máy này. Dữ liệu giải đấu vẫn được giữ nguyên – vui lòng nhập lại mã để kích hoạt.")}
+        </Notice>
+      )}
+      {showSuccess && (
+        <Notice tone="success" icon={CheckCircleIcon} title={t("license_activation.activation_success")}>
+          {t("license_activation.loading")}
+        </Notice>
+      )}
 
-        {/* License Status - Hiển thị khi có thông tin */}
-        {valid && !revoked && currentLicenseKey && (
-          <div className="mb-6">
-            <LicenseStatus />
-            <div className="mt-4 flex justify-center gap-4">
-              <button
-                onClick={() => navigate("/")}
-                className="px-6 py-2 bg-gray-600 hover:bg-gray-700 text-white rounded  font-medium transition-colors"
-              >
-                ← {t("license_activation.back_to_dashboard")}
-              </button>
-              <button
-                onClick={handleChangeKey}
-                className="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded  font-medium transition-colors"
-              >
-                {t("license_activation.change_license_key")}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Activation Card - Hiển thị khi cần activate hoặc user muốn đổi key */}
-        {showActivationForm && (
-          <div className="bg-white dark:bg-gray-800 rounded  shadow-xl p-8">
-            {/* Success Message */}
-            {showSuccess && (
-              <div className="mb-6 p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded  ">
-                <div className="flex items-center gap-3">
-                  <svg
-                    className="w-5 h-5 text-green-600"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-                    />
-                  </svg>
-                  <div>
-                    <p className="text-green-700 dark:text-green-300 font-medium">
-                      {t("license_activation.activation_success")}
-                    </p>
-                    <p className="text-sm text-green-600 dark:text-green-400 mt-1">
-                      {t("license_activation.loading")}
-                    </p>
-                  </div>
-                </div>
+      {/* Gói đang dùng */}
+      {isActivated && currentLicenseKey && (
+        <Card padded={false} aria-labelledby="lic-current" className="p-5">
+          <div className="flex flex-wrap items-start gap-6">
+            <div className="min-w-[240px] flex-1">
+              <h2 id="lic-current" className={cx("text-xs font-semibold uppercase tracking-wide", ui.muted)}>
+                {t("ui.license.current_plan", "Gói đang dùng")}
+              </h2>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <span className={cx("text-2xl font-bold", ui.text)}>{packageName || tierLabel(t, currentTier)}</span>
+                <Pill tone="green" dot>
+                  {t("ui.license.activated", "Đã kích hoạt")}
+                </Pill>
               </div>
-            )}
-
-            {/* Revoked Warning */}
-            {revoked && (
-              <div className="mb-6">
-                <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded  p-4">
-                  <div className="flex items-start gap-3">
-                    <svg
-                      className="w-6 h-6 text-red-600 flex-shrink-0 mt-0.5"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-                      />
-                    </svg>
-                    <div>
-                      <p className="text-red-700 dark:text-red-300 font-semibold mb-1">
-                        {t("license_activation.license_revoked")}
-                      </p>
-                      <p className="text-sm text-red-600 dark:text-red-400">
-                        {t("license_activation.license_revoked_message")}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Error Message */}
-            {activationError && !revoked && !showSuccess && (
-              <div className="mb-6 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded  ">
-                <div className="flex items-center gap-3">
-                  <svg
-                    className="w-5 h-5 text-red-600"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                    />
-                  </svg>
-                  <p className="text-red-700 dark:text-red-300 font-medium">
-                    {activationError}
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {/* License Key Input */}
-            <div className="mb-6">
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                {t("license_activation.enter_license_code")}
-              </label>
-              <input
-                type="text"
-                value={licenseKey}
-                onChange={(e) => setLicenseKey(e.target.value)}
-                onKeyPress={handleKeyPress}
-                placeholder={t("license_activation.license_key_placeholder")}
-                className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded  focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:bg-gray-700 dark:text-white"
-                disabled={activating || showSuccess}
-              />
-            </div>
-
-            {/* Activate Button */}
-            <button
-              onClick={handleActivate}
-              disabled={activating || showSuccess || !licenseKey.trim()}
-              className="w-full px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded  font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-            >
-              {activating ? (
-                <>
-                  <svg
-                    className="animate-spin h-5 w-5"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                  >
-                    <circle
-                      className="opacity-25"
-                      cx="12"
-                      cy="12"
-                      r="10"
-                      stroke="currentColor"
-                      strokeWidth="4"
-                    />
-                    <path
-                      className="opacity-75"
-                      fill="currentColor"
-                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                    />
-                  </svg>
-                  {t("license_activation.activating")}
-                </>
-              ) : (
-                t("license_activation.activate")
+              {expirationDate && (
+                <p className={cx("mt-2 text-sm", ui.muted)}>
+                  {t("ui.license.expires_on", "Hết hạn")} <b className={ui.text}>{fmtDate(expirationDate)}</b>
+                  {" · "}
+                  {t("ui.license.days_left", "còn {{days}} ngày", { days: daysRemaining })}
+                </p>
               )}
-            </button>
+              {pct != null && <ProgressBar value={pct} className="mt-2 max-w-sm" label={t("ui.license.time_left", "Thời hạn còn lại")} />}
+            </div>
 
-            {/* Help Text */}
-            <div className="mt-6 text-center">
-              <p className="text-sm text-gray-600 dark:text-gray-400">
-                {t("license_activation.no_license_key")}{" "}
-                <a
-                  href="https://digisports.com.vn"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-blue-600 hover:text-blue-700 font-medium"
-                >
-                  {t("license_activation.contact_purchase_license")}
-                </a>
+            <dl className="grid min-w-[240px] flex-1 grid-cols-[auto,1fr] gap-x-4 gap-y-1.5 text-sm">
+              <dt className={ui.muted}>{t("license_status.license_key")}</dt>
+              <dd className={cx("font-mono", ui.text)} title={t("ui.license.key_masked", "Mã đã được che bớt")}>
+                {maskKey(currentLicenseKey)}
+              </dd>
+              {activationDate && (
+                <>
+                  <dt className={ui.muted}>{t("license_status.activation_date")}</dt>
+                  <dd className={ui.text}>{fmtDate(activationDate)}</dd>
+                </>
+              )}
+              {online !== undefined && (
+                <>
+                  <dt className={ui.muted}>{t("license_status.check_status")}</dt>
+                  <dd className={ui.text}>{online ? t("license_status.checked_online") : t("license_status.checked_offline")}</dd>
+                </>
+              )}
+            </dl>
+          </div>
+
+          {daysRemaining <= 30 && daysRemaining > 0 && (
+            <Notice tone="warning" icon={ExclamationTriangleIcon} title={t("license_status.license_expiring_soon")} className="mt-4">
+              {t("license_status.please_renew_license")}
+            </Notice>
+          )}
+
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Btn variant="primary" onClick={() => navigate("/about-us")}>
+              {t("ui.license.renew", "Gia hạn / nâng gói")}
+            </Btn>
+            <Btn icon={KeyIcon} onClick={handleChangeKey} disabled={showActivationForm}>
+              {t("ui.license.change_key", "Nhập key khác")}
+            </Btn>
+            {/* Làm mới = gửi heartbeat (nhận lệnh/thông báo, phát hiện bị thu hồi/gỡ máy) + kiểm tra lại bản quyền */}
+            <Btn variant="ghost" icon={ArrowPathIcon} onClick={handleRecheckOnline} loading={loading || rechecking}>
+              {loading || rechecking ? t("license_status.checking") : t("license_status.refresh")}
+            </Btn>
+          </div>
+        </Card>
+      )}
+
+      {/* Tài khoản khách hàng & kết nối đám mây */}
+      {cloud?.license && (
+        <Card padded={false} aria-labelledby="lic-cloud" className="p-5">
+          <SectionTitle
+            title={
+              <span id="lic-cloud" className="inline-flex items-center gap-2">
+                <CloudIcon className="h-5 w-5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                {t("ui.cloud.account_title", "Tài khoản khách hàng")}
+              </span>
+            }
+            description={t("ui.cloud.account_desc", "Quản lý máy, điện thoại giám định và bản sao lưu trên cổng khách hàng.")}
+            actions={
+              <Btn
+                variant="primary"
+                icon={ArrowTopRightOnSquareIcon}
+                onClick={handleOpenPortal}
+                loading={portalLoading}
+                disabled={!cloud.connected}
+                title={!cloud.connected ? t("ui.cloud.portal_need_online", "Cần internet và bản quyền đã kích hoạt") : undefined}
+              >
+                {t("ui.cloud.portal", "Cổng khách hàng")}
+              </Btn>
+            }
+            className="mb-4"
+          />
+          {portalError && (
+            <Notice tone="danger" icon={XCircleIcon} className="mb-3">
+              {portalError}
+            </Notice>
+          )}
+          <dl className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[auto,1fr,auto,1fr]">
+            <dt className={ui.muted}>{t("ui.cloud.customer", "Khách hàng")}</dt>
+            <dd className={cx("font-semibold", ui.text)}>{cloud.customer?.name || "—"}</dd>
+            <dt className={ui.muted}>{t("ui.cloud.last_online", "Xác thực online lần cuối")}</dt>
+            <dd className={ui.text}>
+              {fmtDateTime(cloud.lastOnlineAt)}
+              {cloud.offline && !cloud.offline.requireOnline && cloud.offline.daysLeft != null && (
+                <span className={cx("ml-1", ui.muted)}>
+                  ({t("ui.cloud.offline_days_left", "còn dùng ngoại tuyến {{days}} ngày", { days: cloud.offline.daysLeft })})
+                </span>
+              )}
+            </dd>
+            <dt className={ui.muted}>{t("ui.cloud.phones", "Điện thoại giám định")}</dt>
+            <dd className={ui.text}>
+              {t("ui.cloud.phones_value", "{{connected}} đang kết nối · tối đa {{max}} máy dùng chung", {
+                connected: (cloud.phones || []).filter((p) => p.connected).length,
+                max: cloud.maxPhones ?? "—",
+              })}
+            </dd>
+            <dt className={ui.muted}>{t("ui.cloud.server_link", "Kết nối máy chủ")}</dt>
+            <dd>
+              {cloud.connected ? (
+                <Pill tone="green" dot>{t("ui.cloud.connected", "Đã kết nối")}</Pill>
+              ) : (
+                <Pill tone="amber" dot>{t("ui.cloud.not_connected_short", "Chưa kết nối máy chủ")}</Pill>
+              )}
+            </dd>
+          </dl>
+        </Card>
+      )}
+
+      {/* Form kích hoạt (chưa có license / đổi key) */}
+      {showActivationForm && (
+        <Card padded={false} className="p-5">
+          <div className="mb-4 flex items-start gap-3">
+            <div
+              className={cx(
+                "flex h-10 w-10 shrink-0 items-center justify-center rounded-full",
+                isActivated ? "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300" : "bg-red-100 text-red-600 dark:bg-red-950 dark:text-red-300"
+              )}
+            >
+              {isActivated ? <KeyIcon className="h-5 w-5" aria-hidden="true" /> : <ShieldExclamationIcon className="h-5 w-5" aria-hidden="true" />}
+            </div>
+            <div>
+              <h2 className={cx("text-base font-semibold", ui.text)}>
+                {isActivated ? t("license_activation.change_license_key") : t("license_activation.title")}
+              </h2>
+              <p className={cx("text-sm", ui.muted)}>
+                {isActivated ? t("dashboard.update_package_desc") : t("license_activation.enter_license_key")}
               </p>
             </div>
           </div>
-        )}
-      </div>
+          <LicenseActivationForm
+            id="license-page-key"
+            autoFocus
+            disabled={showSuccess}
+            onSuccess={handleActivated}
+            onCancel={isActivated ? handleCancelChange : undefined}
+          />
+          <p className={cx("mt-4 text-sm", ui.muted)}>
+            {t("license_activation.no_license_key")}{" "}
+            <a href={SUPPORT_PHONE_TEL} className="font-semibold text-blue-600 hover:underline dark:text-blue-400">
+              {SUPPORT_PHONE}
+            </a>
+            {" · "}
+            <a href={WEBSITE_URL} target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-600 hover:underline dark:text-blue-400">
+              {t("license_activation.contact_purchase_license")}
+            </a>
+          </p>
+        </Card>
+      )}
+
+      {/* Tính năng theo gói */}
+      <Card padded={false} className="p-5">
+        <SectionTitle
+          title={t("ui.license.plans_title", "Tính năng theo gói")}
+          description={t("ui.license.plans_desc", "Tính năng bị khoá sẽ mở khi nâng lên gói tương ứng.")}
+          className="mb-4"
+        />
+        <div className="grid gap-3 md:grid-cols-3">
+          {PLAN_TIERS.map((tier) => {
+            const isCurrent = currentTier === tier;
+            return (
+              <div
+                key={tier}
+                className={cx(
+                  "rounded-lg border p-4",
+                  isCurrent ? "border-blue-500 ring-1 ring-blue-500 dark:border-blue-400 dark:ring-blue-400" : "border-slate-200 dark:border-slate-700"
+                )}
+              >
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <b className={ui.text}>{tierLabel(t, tier)}</b>
+                  {isCurrent && <Pill tone="blue">{t("ui.license.in_use", "Đang dùng")}</Pill>}
+                </div>
+                <ul className="flex flex-col gap-1.5 text-sm">
+                  {planFeatures.map((f) => {
+                    const has = tier >= f.tier;
+                    return (
+                      <li key={f.key} className={cx("flex items-start gap-2", has ? ui.text : "text-slate-400 dark:text-slate-500")}>
+                        {has ? (
+                          <CheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                        ) : (
+                          <MinusIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                        )}
+                        <span>
+                          {f.label}
+                          {!has && <span className="sr-only"> ({t("ui.license.not_included", "không có")})</span>}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+
+      {/* Vùng nguy hiểm */}
+      {isActivated && (
+        <section
+          aria-labelledby="lic-danger"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-white p-5 dark:border-red-900 dark:bg-slate-800"
+        >
+          <div className="min-w-[240px] flex-1">
+            <h2 id="lic-danger" className="text-[15px] font-semibold text-red-700 dark:text-red-300">
+              {t("ui.license.danger_title", "Huỷ kích hoạt trên máy này")}
+            </h2>
+            <p className={cx("mt-0.5 text-sm", ui.muted)}>
+              {t("ui.license.danger_desc", "Giải phóng license để dùng trên máy khác. Các chức năng quản lý sẽ bị khoá cho tới khi kích hoạt lại.")}
+            </p>
+          </div>
+          <Btn variant="danger-outline" icon={TrashIcon} onClick={() => setConfirmRevoke(true)} disabled={activating}>
+            {t("ui.license.revoke", "Huỷ kích hoạt…")}
+          </Btn>
+        </section>
+      )}
+
+      <ConfirmDialog
+        open={confirmRevoke}
+        title={t("dashboard.confirm_revoke_title")}
+        description={t("dashboard.confirm_revoke_desc")}
+        note={t("dashboard.confirm_revoke_note")}
+        cancelLabel={t("dashboard.confirm_revoke_no")}
+        confirmLabel={t("dashboard.confirm_revoke_yes")}
+        onCancel={closeConfirm}
+        onConfirm={handleRevokeKey}
+        loading={activating}
+      />
     </div>
   );
 }

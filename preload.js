@@ -37,6 +37,9 @@ contextBridge.exposeInMainWorld('electron', {
     ipcRenderer.removeAllListeners('update-error');
   },
 
+  // Mở liên kết ngoài bằng trình duyệt mặc định
+  openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
+
   // License APIs
   checkLicenseStatus: () => ipcRenderer.invoke('license:check-status'),
   activateLicense: (licenseKey) => ipcRenderer.invoke('license:activate', licenseKey),

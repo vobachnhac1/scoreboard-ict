@@ -1,5 +1,5 @@
 import React from 'react';
-import { Routes, Route, useNavigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 
 // Config Socket.IO
 import socketClient from './socket/SocketClient';
@@ -44,7 +44,7 @@ export { socketClient };
 const Routers = () => {
   const routes = [
     // License Activation - Không cần AdminLayout
-    { path: '/license-activation', element: <LicenseActivation />, sidebar: false },
+    { path: '/license-activation', element: <AdminLayout><LicenseActivation /></AdminLayout> },
 
     // Secondary Display - Màn hình phụ (Electron BrowserWindow riêng)
     { path: '/secondary-display', element: <SecondaryDisplay />, sidebar: false, requiredTier: PACKAGE_TIERS.ADVANCED },
@@ -52,11 +52,11 @@ const Routers = () => {
     { path: '/', element: <AdminLayout><Dashboard /></AdminLayout> },
     { path: '/user-guide', element: <AdminLayout><UserGuide /></AdminLayout> },
     // { path: '/user-guide', element: <UserGuide /> },
-    { path: '/about-us', element: <AboutUs /> },
+    { path: '/about-us', element: <AdminLayout><AboutUs /></AdminLayout> },
     { path: '/update-manager', element: <AdminLayout><UpdateManager /></AdminLayout> },
     // { path: '/test-error', element: <AdminLayout><TestError /></AdminLayout> },
     { path: '/management/connect', element: <AdminLayout><Connect /></AdminLayout> },
-    { path: '/management/general-setting', element: <AdminLayout><div>QUẢN LÝ CÀI ĐẶT CHUNG</div></AdminLayout> },
+    { path: '/management/general-setting', element: <Navigate to="/management/general-setting/competition-management" replace /> },
     { path: '/management/general-setting/config-system', element: <AdminLayout><ConfigSystem /></AdminLayout> },
     { path: '/management/general-setting/competition-management', element: <AdminLayout><CompetitionManagement /></AdminLayout> },
     { path: '/management/data-sync', element: <AdminLayout><DataSync /></AdminLayout>, requiredTier: PACKAGE_TIERS.ENTERPRISE },

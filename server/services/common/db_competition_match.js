@@ -7,6 +7,46 @@ const { DB_SCHEME } = require('./constant_sql');
  * - Lưu lịch sử kết quả thi đấu
  * - Lưu config system cho mỗi cặp thi đấu
  */
+// Số trận lưu ở cột TEXT: better-sqlite3 ghi số JS dạng số thực ("1.0") → luôn ghi chuỗi số nguyên
+const normalizeMatchNo = (v) => String(parseInt(v, 10) || 0);
+
+const MATCH_INSERT_COLS = `competition_dk_id, match_no, row_index, red_name, blue_name, match_name, team_name, match_type, config_system, referrers`;
+const matchInsertValues = (match) => [
+    match.competition_dk_id,
+    normalizeMatchNo(match.match_no),
+    match.row_index,
+    match.red_name || null,
+    match.blue_name || null,
+    match.match_name || null,
+    match.team_name || null,
+    match.match_type || 'DK',
+    JSON.stringify(match.config_system || {}),
+    JSON.stringify(match.referrers || [])
+];
+
+/**
+ * Ghi nhiều trận (competition_match) – đồng bộ, trên kết nối better-sqlite3 `rawDb` bất kỳ
+ * (chạy được trong transaction của nơi gọi). Chia lô để không vượt giới hạn tham số của SQLite.
+ */
+function bulkInsertMatchesSync(rawDb, matches) {
+    const CHUNK = 500;
+    let count = 0;
+    let lastID = 0;
+    // Tất cả hoặc không (lồng được trong transaction của nơi gọi – better-sqlite3 dùng savepoint)
+    rawDb.transaction(() => {
+        for (let i = 0; i < matches.length; i += CHUNK) {
+            const part = matches.slice(i, i + CHUNK);
+            const placeholders = part.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
+            const values = [];
+            part.forEach((match) => values.push(...matchInsertValues(match)));
+            const info = rawDb.prepare(`INSERT INTO competition_match (${MATCH_INSERT_COLS}) VALUES ${placeholders}`).run(...values);
+            count += info.changes;
+            lastID = Number(info.lastInsertRowid);
+        }
+    })();
+    return { count, lastID };
+}
+
 class DBCompetitionMatchService {
     constructor() {
         this.db = new BetterSQLiteWrapper(DB_SCHEME);
@@ -34,6 +74,11 @@ class DBCompetitionMatchService {
                     FOREIGN KEY (competition_dk_id) REFERENCES competition_dk(id) ON DELETE CASCADE
                 )
             `);
+
+            // Migration: match_no từng bị lưu dạng số thực ("1.0") → chuẩn hoá về "1"
+            try {
+                this.db.run(`UPDATE competition_match SET match_no = CAST(CAST(match_no AS REAL) AS INTEGER) WHERE match_no GLOB '*[0-9].0'`);
+            } catch (e) { }
 
             // Migration: Add referrers column if missing
             const columns = this.db.all("PRAGMA table_info(competition_match)");
@@ -125,7 +170,7 @@ class DBCompetitionMatchService {
 
             this.db.run(query, [
                 competition_dk_id,
-                parseInt(match_no) || 0,
+                normalizeMatchNo(match_no),
                 row_index,
                 red_name || null,
                 blue_name || null,
@@ -144,46 +189,11 @@ class DBCompetitionMatchService {
     // Bulk create matches
     bulkCreateMatches(matches) {
         return new Promise((resolve, reject) => {
-            const placeholders = matches.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
-            const query = `
-                INSERT INTO competition_match (
-                    competition_dk_id,
-                    match_no,
-                    row_index,
-                    red_name,
-                    blue_name,
-                    match_name,
-                    team_name,
-                    match_type,
-                    config_system,
-                    referrers
-                )
-                VALUES ${placeholders}
-            `;
-
-            const values = [];
-            matches.forEach(match => {
-                values.push(
-                    match.competition_dk_id,
-                    parseInt(match.match_no) || 0,
-                    match.row_index,
-                    match.red_name || null,
-                    match.blue_name || null,
-                    match.match_name || null,
-                    match.team_name || null,
-                    match.match_type || 'DK',
-                    JSON.stringify(match.config_system || {}),
-                    JSON.stringify(match.referrers || [])
-                );
-            });
-
-            this.db.run(query, values, function (err) {
-                if (err) return reject(err);
-                resolve({
-                    count: this.changes,
-                    lastID: this.lastID
-                });
-            });
+            try {
+                resolve(bulkInsertMatchesSync(this.db.getRawDB(), matches));
+            } catch (err) {
+                reject(err);
+            }
         });
     }
 
@@ -199,7 +209,7 @@ class DBCompetitionMatchService {
                         WHERE id = ?
                     `;
                     await new Promise((res, rej) => {
-                        this.db.run(query, [match.match_no, match.red_name, match.blue_name, match.id], function (err) {
+                        this.db.run(query, [normalizeMatchNo(match.match_no), match.red_name, match.blue_name, match.id], function (err) {
                             if (err) return rej(err);
                             count++;
                             res();
@@ -216,7 +226,7 @@ class DBCompetitionMatchService {
     // Lấy match theo competition_dk_id
     getMatchesByCompetitionDKId(competition_dk_id) {
         return new Promise((resolve, reject) => {
-            const query = `SELECT * FROM competition_match WHERE competition_dk_id = ? ORDER BY match_no`;
+            const query = `SELECT * FROM competition_match WHERE competition_dk_id = ? ORDER BY CAST(match_no AS INTEGER), row_index`;
             this.db.all(query, [competition_dk_id], (err, rows) => {
                 if (err) return reject(err);
                 const parsedRows = rows.map(row => ({
@@ -425,5 +435,7 @@ class DBCompetitionMatchService {
 }
 
 const instance = new DBCompetitionMatchService();
+instance.bulkInsertMatchesSync = bulkInsertMatchesSync;
+instance.normalizeMatchNo = normalizeMatchNo;
 module.exports = instance;
 

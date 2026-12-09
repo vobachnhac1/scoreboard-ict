@@ -20,18 +20,22 @@
     "version": "1.0.1",
     "notes": {
       "vi": [
-        "Khi thư ký gỡ máy, điện thoại báo rõ và không tự kết nối lại",
-        "Sửa lỗi thoát ứng dụng khi quay lại từ màn chấm điểm",
-        "Màn chấm điểm luôn nằm ngang, điểm số không còn bị cắt hai đầu",
+        "Thư ký gỡ máy: điện thoại báo rõ và không tự kết nối lại",
+        "Rớt Wi-Fi rồi kết nối lại: tự về đúng ghế cũ (máy chấm Bảng Điểm 2.0.2 trở lên)",
+        "Màn chấm điểm luôn nằm ngang, điểm số không bị cắt",
         "Che địa chỉ máy chủ trên màn hình",
-        "Chế độ dùng thử không cần máy chấm"
+        "Chế độ dùng thử không cần máy chấm",
+        "Hiện \"Có gì mới\" khi cần cập nhật app",
+        "Sửa lỗi thoát ứng dụng khi quay lại từ màn chấm điểm"
       ],
       "en": [
-        "When the secretary removes the device, the phone shows a clear message and stops reconnecting",
-        "Fixed the app closing when going back from the scoring screen",
-        "Scoring screens always stay in landscape and scores are no longer cut off",
-        "The server address is masked on screen",
-        "Try-out mode without a scoring server"
+        "Removed by the secretary: the phone shows a clear message and stops reconnecting",
+        "Back on Wi-Fi after a dropout: returns to the same seat (Scoreboard 2.0.2 or later)",
+        "Scoring screens stay in landscape, scores are no longer cut off",
+        "Server address is masked on screen",
+        "Try-out mode without a scoring computer",
+        "\"What's new\" shown when an update is required",
+        "Fixed the app closing when going back from the scoring screen"
       ]
     }
   }

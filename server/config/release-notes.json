@@ -1,0 +1,40 @@
+{
+  "desktop": {
+    "version": "2.0.2",
+    "notes": {
+      "vi": [
+        "Kết nối giám định ổn định hơn: điện thoại tự trở lại ghế khi rớt mạng",
+        "Điện thoại giám định mất Wi-Fi rồi kết nối lại trong vòng 10 phút sẽ tự về đúng ghế cũ và chấm tiếp, thư ký không cần xếp lại",
+        "Nút \"Ngắt\" hoạt động với cả điện thoại vừa quét mã, chưa được xếp ghế",
+        "Điện thoại chưa xếp ghế hiện nhãn \"Chưa đăng ký\" thay cho \"Từ chối\"",
+        "Nên cập nhật app Chấm Điểm 1.0.1 (12): khi bị ngắt, điện thoại báo rõ và không tự kết nối lại"
+      ],
+      "en": [
+        "More reliable judge connections: phones return to their seat after a dropout",
+        "A judge's phone that loses Wi-Fi and reconnects within 10 minutes goes back to the same seat and keeps scoring, with no need to reassign it",
+        "\"Disconnect\" now also works for phones that scanned the code but have no seat yet",
+        "Phones without a seat are now labeled \"Not registered\" instead of \"Rejected\"",
+        "Update the Judge app to 1.0.1 (12): when disconnected, the phone shows a clear message and stops reconnecting"
+      ]
+    }
+  },
+  "judge": {
+    "version": "1.0.1",
+    "notes": {
+      "vi": [
+        "Khi thư ký gỡ máy, điện thoại báo rõ và không tự kết nối lại",
+        "Sửa lỗi thoát ứng dụng khi quay lại từ màn chấm điểm",
+        "Màn chấm điểm luôn nằm ngang, điểm số không còn bị cắt hai đầu",
+        "Che địa chỉ máy chủ trên màn hình",
+        "Chế độ dùng thử không cần máy chấm"
+      ],
+      "en": [
+        "When the secretary removes the device, the phone shows a clear message and stops reconnecting",
+        "Fixed the app closing when going back from the scoring screen",
+        "Scoring screens always stay in landscape and scores are no longer cut off",
+        "The server address is masked on screen",
+        "Try-out mode without a scoring server"
+      ]
+    }
+  }
+}

@@ -178,6 +178,7 @@
     "clean:cache": "rimraf .webpack-cache node_modules/.cache",
     "clean:all": "rimraf ./public .webpack-cache node_modules/.cache dist build",
     "check": "node scripts/check-build-ready.js",
+    "release:notes": "node scripts/release-notes.js",
     "rebuild:native": "node scripts/rebuild-native.js",
     "rebuild:native:universal": "node scripts/rebuild-native.js --universal",
     "obfuscate": "node scripts/compile-server.js",

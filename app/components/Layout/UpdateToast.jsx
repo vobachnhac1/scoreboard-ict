@@ -3,17 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { XMarkIcon } from '@heroicons/react/24/outline';
 import { Btn } from '../ui';
+import { useSelector } from 'react-redux';
 import { hasNewUpdate, useUpdateState } from '../../common/updateStore';
+import { pickReleaseNotes } from '../../common/releaseNotes';
 
 const DISMISS_KEY = 'ds.update.toastDismissed';
-const noteLine = (notes) => {
-  if (!notes) return '';
-  const first = Array.isArray(notes) ? notes[0]?.note || notes[0] : notes;
-  return String(first || '')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-};
 
 /**
  * Figma S4a: thông báo nhỏ góc phải khi có bản mới (kiểm tra 3 giây sau khi mở và mỗi 6 giờ).
@@ -25,6 +19,7 @@ export default function UpdateToast() {
   const navigate = useNavigate();
   const location = useLocation();
   const upd = useUpdateState();
+  const language = useSelector((s) => s.language?.language);
   const [dismissed, setDismissed] = useState(() => {
     try {
       return sessionStorage.getItem(DISMISS_KEY);
@@ -57,7 +52,8 @@ export default function UpdateToast() {
       /* bỏ qua */
     }
   };
-  const note = noteLine(upd.releaseNotes);
+  // Dòng đầu của ghi chú theo ngôn ngữ giao diện (dòng đầu là câu tóm tắt)
+  const note = pickReleaseNotes(upd, language)[0] || '';
 
   return (
     <div

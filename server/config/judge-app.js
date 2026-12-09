@@ -43,10 +43,27 @@ const getApkInfo = () => {
   }
 };
 
+/**
+ * Ghi chú phát hành của app giám định, gửi kèm cho điện thoại qua mạng LAN (sân không cần internet).
+ * Nguồn: release-notes.json (mục "judge"), có cả tiếng Việt và tiếng Anh; điện thoại tự chọn theo
+ * ngôn ngữ giao diện. Thiết kế: docs/release-notes.md
+ */
+const getJudgeRelease = () => {
+  try {
+    const judge = require('./release-notes.json').judge;
+    if (!judge?.version || !judge?.notes) return null;
+    return { version: judge.version, notes: judge.notes };
+  } catch {
+    return null;
+  }
+};
+
 /** Phần trả kèm check-active cho app giám định */
 const judgeAppRequirement = (appVersion) => ({
   min_app_version: MIN_JUDGE_APP_VERSION,
   app_version_ok: isAppVersionOk(appVersion),
+  // Bản app giám định mới nhất + ghi chú { vi: [...], en: [...] } (app bản cũ bỏ qua trường này)
+  app_release: getJudgeRelease(),
   ...getApkInfo(),
 });
 
